@@ -16,17 +16,17 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
-  # The coverage group runs in 4 slices of about equal recorded duration; each keeps its raw V8 coverage merged over its own processes (lcov reports cannot be merged: a process
+  # The coverage group runs in 6 slices of about equal recorded duration; each keeps its raw V8 coverage merged over its own processes (lcov reports cannot be merged: a process
   # only reports the ranges it compiled). `unit` merges the slices with c8 and applies the floors once, and keeps the name of the check that branch protection requires.
   unit-shard:
-    name: unit tests, slice ${{ matrix.shard }}/4 (ubuntu, node ${{ matrix.node }})
+    name: unit tests, slice ${{ matrix.shard }}/6 (ubuntu, node ${{ matrix.node }})
     runs-on: ubuntu-26.04
-    timeout-minutes: 30 # a quarter of the 18 to 30 minutes the whole group took on one runner
+    timeout-minutes: 30 # a sixth of the 18 to 30 minutes the whole group took on one runner
     strategy:
       fail-fast: false
       matrix:
         node: ['26'] # the floor major (engines.node is >=26.0); add a newer major here to test it too
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,7 +42,17 @@ jobs:
       - name: coverage tools, pinned, in a folder of their own (not dependencies of the package)
         run: npm install --prefix "$RUNNER_TEMP/covtools" --ignore-scripts --no-fund --no-audit c8@12.0.0 @bcoe/v8-coverage@1.0.2
       - name: one slice of the coverage group (no threshold here, the floors are checked on the merged ranges by the unit job)
-        run: COVERAGE_TOOLS="$RUNNER_TEMP/covtools" node scripts/coverage-shard.ts run ${{ matrix.shard }}/4
+        env:
+          TIMINGS_OUT: ${{ runner.temp }}/timings.json
+        run: |
+          COVERAGE_TOOLS="$RUNNER_TEMP/covtools" node scripts/coverage-shard.ts run ${{ matrix.shard }}/6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: timings-linux-unit-${{ matrix.shard }}
+          path: ${{ runner.temp }}/timings.json
+          if-no-files-found: ignore
+          retention-days: 14
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-shard-${{ matrix.shard }}
@@ -75,15 +85,15 @@ jobs:
       - name: unit tests with coverage ratchet (merge the slices, then the floors in scripts/coverage-shard.ts, raise them when coverage rises and never lower)
         run: COVERAGE_TOOLS="$RUNNER_TEMP/covtools" node scripts/coverage-shard.ts merge slices
   slow:
-    name: solver, evals and icon tests, smoke (ubuntu, python ${{ matrix.python }})
+    name: solver, evals and icon tests, smoke (ubuntu, ${{ matrix.leg }})
     runs-on: ubuntu-26.04
-    timeout-minutes: 30 # 8 to 12 minutes observed on shared runners; the limit leaves room for a slow runner
+    timeout-minutes: 30 # one serial group each; the three together took 8 to 12 minutes on one runner
     strategy:
       fail-fast: false
       matrix:
-        python: ['3.10', '3.14'] # requires-python of bin/plangraph-solve is >=3.10,<3.15: both bounds
+        leg: [nocoverage, timing, slow]
     env:
-      UV_PYTHON: ${{ matrix.python }}
+      UV_PYTHON: '3.14' # requires-python of bin/plangraph-solve is >=3.10,<3.15: the upper bound; the lower one is the second smoke below
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -98,7 +108,13 @@ jobs:
           enable-cache: false
       - name: smoke (first, so it also builds the solver environment the solver tests reuse)
         run: npm run smoke
+      - name: smoke on the oldest supported Python (3.10)
+        if: matrix.leg == 'nocoverage'
+        env:
+          UV_PYTHON: '3.10'
+        run: npm run smoke
       - name: hostile working directory (the uv run fallback never runs a planted interpreter; real uv)
+        if: matrix.leg == 'nocoverage'
         env:
           PLANGRAPH_SOLVE_LAUNCH: uv-run
           UV_OFFLINE: '1'
@@ -119,22 +135,22 @@ jobs:
           printf 'index-url = "https://evil.invalid/simple"\n' > uv.toml
           HOME="$base/home" UV_CACHE_DIR="$base/cache" "$GITHUB_WORKSPACE/bin/plangraph-solve-run" --help >/dev/null 2>&1 || true
           test -z "$(ls -A "$base/marks")" || { echo "a planted interpreter ran:"; ls "$base/marks"; exit 1; }
-      - name: no-coverage test group (slow files that reach no lib/ or src/ code the coverage group does not; one Python leg is enough)
-        if: matrix.python == '3.14'
+      - name: no-coverage test group (slow files that reach no lib/ or src/ code the coverage group does not)
+        if: matrix.leg == 'nocoverage'
         run: |
           files=$(node scripts/ci-tests.ts nocoverage)
           test -n "$files"
           # shellcheck disable=SC2086 # the list is split on purpose: one argument per test file (no spaces in test file names)
           node --test $files
       - name: timing group (size-ratio tests, run alone and serially so parallel load cannot fail them; no coverage and no npm ci because they read no node_modules)
-        if: matrix.python == '3.14'
+        if: matrix.leg == 'timing'
         run: |
           files=$(node scripts/ci-tests.ts timing)
           test -n "$files"
           # shellcheck disable=SC2086 # the list is split on purpose: one argument per test file (no spaces in test file names)
           node --test --test-concurrency=1 $files
       - name: slow group (every test file that reads CI_SLOW, found by content; the large-input and wall-clock tests, run alone and serially with CI_SLOW=1, no coverage)
-        if: matrix.python == '3.14'
+        if: matrix.leg == 'slow'
         run: |
           files=$(node scripts/ci-tests.ts slow)
           test -n "$files"
@@ -303,6 +319,10 @@ jobs:
         run: npm run smoke
   compat:
     name: portable tests on node ${{ matrix.node }}, shard ${{ matrix.shard }}/4 (ubuntu, no runtime warning)
+    # This repeats the unit job's files on the exact floor Node, so an ordinary pull request does not pay for it: it runs on release pull
+    # requests, pushes to main, tags, weekly and on demand. The floor job's smoke keeps a floor-Node proof on every pull request.
+    needs: release-scope
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.release-scope.outputs.release == 'true') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30 # a quarter of the portable group by recorded duration (2 shards made this the longest job, 16 minutes); the limit leaves room for a slow runner
     strategy:
@@ -326,62 +346,61 @@ jobs:
       - name: portable test group, one shard; any Node runtime warning fails
         env:
           NODE_OPTIONS: --redirect-warnings=${{ runner.temp }}/w.log
+          BASELINE_FULL: '1' # the double capture of test/baseline.test.ts takes minutes: it runs here only
         run: |
           files=$(node scripts/ci-tests.ts portable --shard ${{ matrix.shard }}/4)
           test -n "$files"
           # shellcheck disable=SC2086 # the list is split on purpose: one argument per test file (no spaces in test file names)
-          node --test $files
+          node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./scripts/timing-reporter.ts --test-reporter-destination="$RUNNER_TEMP/timings.json" $files
           if [ -s "$RUNNER_TEMP/w.log" ]; then echo "Node runtime warnings:"; cat "$RUNNER_TEMP/w.log"; exit 1; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: timings-linux-compat-${{ matrix.shard }}
+          path: ${{ runner.temp }}/timings.json
+          if-no-files-found: ignore
+          retention-days: 14
   floor:
-    name: session hook on node ${{ matrix.node }} (ubuntu, below the floor)
+    name: below-floor Node (session hook and MCP server) and smoke on the floor Node
     runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    strategy:
-      fail-fast: false
-      matrix:
-        node: ['18', '20.9.0', '24.22.3']
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # No npm ci: the hook runs where nothing was installed (scripts/floor-check.sh says what it asserts).
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: ${{ matrix.node }}
-      # No npm ci: the hook runs where nothing was installed. It must exit 0, write nothing, and print at most the one floor line in total
-      # (T11 prints it on stdout only), never anything else. The hook runs src/entry.js: the extensionless launcher is refused on Node 18 and 20.0 to 20.9 before any code runs.
-      - name: SessionStart hook exits 0 with at most the floor line
-        run: |
-          out="$RUNNER_TEMP/hook.out"; err="$RUNNER_TEMP/hook.err"
-          rc=0
-          node src/entry.js maintain card --if-present --refresh --fast >"$out" 2>"$err" || rc=$?
-          echo "exit $rc"; echo "--- stdout"; cat "$out"; echo "--- stderr"; cat "$err"
-          test "$rc" = 0
-          test ! -s "$err"
-          test "$(grep -c '' "$out")" = 1
-          grep -Eq '^plangraph: needs Node >= 26\.0, found v' "$out"
-          test -z "$(git status --porcelain)"
-      # The bundled MCP server starts in every session. A server that exits at once is shown as a failed connection, so below the floor it must answer the handshake with no tools.
-      - name: MCP server answers the handshake with no tools and exits 0
-        run: |
-          out="$RUNNER_TEMP/mcp.out"; err="$RUNNER_TEMP/mcp.err"
-          rc=0
-          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | node mcp/entry.js >"$out" 2>"$err" || rc=$?
-          echo "exit $rc"; echo "--- stdout"; cat "$out"; echo "--- stderr"; cat "$err"
-          test "$rc" = 0
-          test ! -s "$err"
-          test "$(grep -c '' "$out")" = 2
-          grep -Eq '"instructions":"plangraph needs Node >= 26\.0 \(found v' "$out"
-          grep -Fq '"tools":[]' "$out"
-          test -z "$(git status --porcelain)"
-  # The 273 mutants run in 3 slices balanced by the recorded duration of their tests (scripts/mutate.ts --shard); `mutation` below keeps the name of the required check.
+          node-version: '18'
+      - name: session hook and MCP server on Node 18 (below the floor)
+        run: bash scripts/floor-check.sh
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '20.9.0'
+      - name: session hook and MCP server on Node 20.9.0 (below the floor)
+        run: bash scripts/floor-check.sh
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.22.3'
+      - name: session hook and MCP server on Node 24.22.3 (below the floor)
+        run: bash scripts/floor-check.sh
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.0.0'
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - name: smoke on the floor Node (26.0.0)
+        run: npm run smoke
+  # The 273 mutants run in 4 slices balanced by the recorded duration of their tests (scripts/mutate.ts --shard); `mutation` below keeps the name of the required check.
   mutation-shard:
-    name: mutation, slice ${{ matrix.shard }}/3
+    name: mutation, slice ${{ matrix.shard }}/4
     runs-on: ubuntu-26.04
-    timeout-minutes: 30 # 17 minutes observed for the whole list on one runner: about 3 minutes of unmutated baseline (limit 10 in scripts/mutate.ts), then the mutants on min(cores, 4) workers; a slice is a third of the mutants
+    timeout-minutes: 30 # 17 minutes observed for the whole list on one runner: about 3 minutes of unmutated baseline (limit 10 in scripts/mutate.ts), then the mutants on min(cores, 4) workers; a slice is a quarter of the mutants
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -408,7 +427,7 @@ jobs:
           enable-cache: false
       - name: mutation run (every listed mutant must be killed; exits non-zero on a survivor or a stale mutation)
         if: steps.scope.outputs.run == 'true'
-        run: npm run mutate -- --shard ${{ matrix.shard }}/3
+        run: npm run mutate -- --shard ${{ matrix.shard }}/4
   mutation:
     name: mutation
     needs: mutation-shard
@@ -462,7 +481,13 @@ jobs:
   # Same-repository pull requests only: the gate also checks that the artifact came from this repository, never from a fork's own copy of this file.
   green:
     name: record the tested tree
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    # a record lets release.yml skip CI for this tree, so only a run that included compat (a release pull request) may leave one;
+    # otherwise the release gate waits for the run on main, which includes it
+    if: >-
+      ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
+      needs.unit.result == 'success' && needs.slow.result == 'success' && needs.static.result == 'success' && needs.macos-smoke.result == 'success' &&
+      needs.windows-smoke.result == 'success' && needs.floor.result == 'success' && needs.mutation.result == 'success' && needs['secrets'].result == 'success' &&
+      needs.release-dry-run.result == 'success' && needs.compat.result == 'success' }}
     needs: [unit, slow, static, macos-smoke, windows-smoke, compat, floor, mutation, secrets, release-dry-run]
     runs-on: ubuntu-26.04
     timeout-minutes: 5

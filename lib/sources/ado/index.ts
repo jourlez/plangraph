@@ -138,7 +138,8 @@ export function adoSource(o: AdoOptions): AdoSource {
     for (const r of repos) {
       const name = str(r.name), guid = str(r.id), disabled = r.isDisabled === true;
       const rid = name === undefined ? undefined : repoIdOf(org, project, name);
-      const stats = !disabled && o.branchStats !== false && guid !== undefined && rid !== undefined ? await t.guard(rid, 'the branches', 'Read access to the code of the project', () => api.branchStats(project, guid), true) : undefined;
+      // a repository nobody has pushed to has no default branch and no statistics: asking is an error, not a finding
+      const stats = !disabled && str(r.defaultBranch) !== undefined && o.branchStats !== false && guid !== undefined && rid !== undefined ? await t.guard(rid, 'the branches', 'Read access to the code of the project', () => api.branchStats(project, guid), true) : undefined;
       repoRows.push(mapRepo({ org, project, repo: r, pipelines: rid === undefined ? [] : pipelinesOfRepo.get(rid) ?? [], policies: guid === undefined ? [] : policiesFor(configs, guid), ...(stats !== undefined ? { stats } : {}), now, person: ctx.person }));
     }
 
@@ -173,8 +174,9 @@ export function adoSource(o: AdoOptions): AdoSource {
       if (since === undefined) listed = (await t.guard(repoId, 'the pull requests', need, () => api.pullRequests(project, guid, { status: 'all' }))) ?? [];
       else {
         const open = await t.guard(repoId, 'the open pull requests', need, () => api.pullRequests(project, guid, { status: 'active' }));
-        const closed = await t.guard(repoId, 'the closed pull requests', need, () => api.pullRequests(project, guid, { status: 'closed', closedSince: since }));
-        listed = [...(open ?? []), ...(closed ?? [])];
+        // there is no `closed` status (Azure DevOps takes an unknown one for `active`), and `active` with a closed-time range is refused
+        listed = [...(open ?? [])];
+        for (const status of ['completed', 'abandoned'] as const) listed.push(...((await t.guard(repoId, `the ${status} pull requests`, need, () => api.pullRequests(project, guid, { status, closedSince: since }))) ?? []));
       }
     }
     const byId = new Map<number, J>();
@@ -183,9 +185,12 @@ export function adoSource(o: AdoOptions): AdoSource {
     if (guid !== undefined) {
       for (const [n, pr] of [...byId.entries()].sort((a, b) => a[0] - b[0])) {
         const sub = prIdOf(repoId, n), need = 'Read access to the code of the project';
-        const threads = (await t.guard(sub, 'the pull request threads', need, () => api.prThreads(project, guid, n))) ?? [];
-        const commits = (await t.guard(sub, 'the pull request commits', need, () => api.prCommits(project, guid, n))) ?? [];
-        const links = (await t.guard(sub, 'the pull request work item links', need, () => api.prWorkItems(project, guid, n))) ?? [];
+        // three independent reads of one pull request, together: by far the most requests of a run
+        const [threads = [], commits = [], links = []] = await Promise.all([
+          t.guard(sub, 'the pull request threads', need, () => api.prThreads(project, guid, n)),
+          t.guard(sub, 'the pull request commits', need, () => api.prCommits(project, guid, n)),
+          t.guard(sub, 'the pull request work item links', need, () => api.prWorkItems(project, guid, n)),
+        ]);
         const m = mapPullRequest({ org, project, repoName, pr, threads, commits, links, person: ctx.person, keys, caps });
         prRows.push(m?.pr);
         if (m !== undefined) edgeRows.push(...m.edges);

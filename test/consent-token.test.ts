@@ -229,8 +229,11 @@ const ACCOUNT_HOME = new URL('./helpers/account-home.ts', import.meta.url).href;
 const node = (args: string[], cwd: string, env: Record<string, string>, input = '') => spawnSync(process.execPath, ['--import', ACCOUNT_HOME, ENTRY, ...args], { cwd, env, input, encoding: 'utf8', timeout: 30000 });
 test('end to end: the hook mints and attaches a token, the rewritten command trusts once and fails the second time', () => {
   const { env, repo } = trustWorld();
+  // The bound is the hook's real timeout, not a speed target: 1500 ms around a spawned Node process failed on a shared Windows runner (run 51269424265).
+  const hooks = JSON.parse(fs.readFileSync(new URL('../hooks/hooks.json', import.meta.url), 'utf8')).hooks.PreToolUse as Array<{ hooks: Array<{ args: string[]; timeout: number }> }>;
+  const timeout = hooks.flatMap((g) => g.hooks).find((x) => x.args.includes('consent-hook'))?.timeout ?? 0;
   const t0 = Date.now(), h = node(['maintain', 'consent-hook'], repo, env, bash('plangraph setup trust jira:e2e.example', repo));
-  assert.ok(Date.now() - t0 < 1500, 'the hook answers well under its timeout');
+  assert.ok(Date.now() - t0 < timeout * 1000, 'the hook answers under its timeout');
   const o = JSON.parse(h.stdout) as Out, cmd = String(o.hookSpecificOutput?.updatedInput?.command);
   assert.equal(o.hookSpecificOutput?.permissionDecision, 'ask');
   const words = cmd.split(' ').slice(1); // plangraph setup trust jira:e2e.example --consent TOKEN

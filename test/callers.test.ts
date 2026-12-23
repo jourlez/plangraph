@@ -77,11 +77,19 @@ const decls = new Map(libFiles.map((f) => [f, declsOf(text.get(f) as string)]));
 const imports = new Map([...text].map(([f, t]) => [f, new Set(specsOf(t, f))]));
 const importsFrom = (user: string, lib: string): boolean => imports.get(user)?.has(lib) === true || imports.get(user)?.has(lib.replace(/\.ts$/, '.js')) === true || imports.get(user)?.has(lib.replace(/\.ts$/, '')) === true;
 
+// lib file -> (module it re-exports from -> names): a user of the re-exporting file is a user of that module for those names
+const forwards = new Map(libFiles.map((f) => {
+  const out = new Map<string, Set<string>>();
+  for (const m of (text.get(f) as string).matchAll(/^export\s*\{([^}]*)\}\s*from\s*['"](\.[^'"]+)['"]/gm)) out.set(path.resolve(path.dirname(f), m[2] as string), new Set((m[1] as string).split(',').map((x) => x.trim().split(/\s+as\s+/)[0] as string)));
+  return [f, out] as const;
+}));
+const importsName = (user: string, lib: string, name: string): boolean => importsFrom(user, lib) || libFiles.some((f) => f !== user && forwards.get(f)?.get(lib)?.has(name) === true && importsFrom(user, f));
+
 /** The set of live exported functions as `file#name`. */
 function liveSet(): { live: Set<string>; dead: string[] } {
   const live = new Set<string>();
   // (1) a production file imports the module and mentions the name (a re-export through a lib file is followed in the next step)
-  for (const lib of libFiles) for (const d of (decls.get(lib) as { all: Decl[] }).all) for (const p of prodFiles) if (importsFrom(p, lib) && word(text.get(p) as string, d.name)) live.add(`${lib}#${d.name}`);
+  for (const lib of libFiles) for (const d of (decls.get(lib) as { all: Decl[] }).all) for (const p of prodFiles) if (importsName(p, lib, d.name) && word(text.get(p) as string, d.name)) live.add(`${lib}#${d.name}`);
   for (let changed = true; changed;) {
     changed = false;
     for (const lib of libFiles) {
@@ -90,10 +98,10 @@ function liveSet(): { live: Set<string>; dead: string[] } {
       const exportedRanges = own.all.map((d) => [d.start, d.end] as const);
       const fileLevel = (() => { let s = ''; let at = 0; for (const [a, b] of [...exportedRanges].sort((x, y) => x[0] - y[0])) { s += t.slice(at, a); at = b; } return s + t.slice(at); })();
       for (const other of libFiles) {
-        if (other === lib || !importsFrom(lib, other)) continue;
+        if (other === lib) continue;
         for (const d of (decls.get(other) as { all: Decl[] }).all) {
           const key = `${other}#${d.name}`;
-          if (live.has(key)) continue;
+          if (live.has(key) || !importsName(lib, other, d.name)) continue;
           const byExport = own.all.some((m) => live.has(`${lib}#${m.name}`) && word(t.slice(m.start, m.end), d.name));
           if (byExport || (hasLive && word(fileLevel, d.name)) || (reexports(t).includes(d.name) && hasLive)) { live.add(key); changed = true; }
         }

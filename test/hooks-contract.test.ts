@@ -103,5 +103,5 @@ test('SessionStart: the card handler is the only sync one; the bootstrap handler
   assert.equal(card?.hooks[0]?.async, undefined);
   assert.equal(boot?.matcher, 'startup|resume'); assert.equal(boot?.hooks[0]?.async, true); assert.equal(boot?.hooks[0]?.onFailure, undefined);
   assert.deepEqual(boot?.hooks[0]?.args, ['${CLAUDE_PLUGIN_ROOT}/src/entry.js', 'maintain', 'bootstrap', '--hook-json', 'SessionStart']);
-  assert.deepEqual(hooks.PreToolUse, [{ matcher: 'Bash|Write|Edit|MultiEdit|NotebookEdit', hooks: [{ type: 'command', command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/src/entry.js', 'maintain', 'consent-hook'], timeout: 5, onFailure: 'block' }] }]);
+  assert.deepEqual(hooks.PreToolUse, [{ matcher: 'Bash|Write|Edit|MultiEdit|NotebookEdit', hooks: [{ type: 'command', command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/src/entry.js', 'maintain', 'consent-hook'], timeout: 15, onFailure: 'block' }] }]);
 });

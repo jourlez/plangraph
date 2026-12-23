@@ -208,7 +208,7 @@ test('incremental pull request load: open pull requests plus those closed since 
   assert.deepEqual(sink.gone('pull_request'), []);
   assert.ok(sink.batches.filter((b) => b.kind === 'pull_request' || b.kind === 'edge').every((b) => b.complete === false));
   assert.ok(w.calls.some((u) => /searchCriteria\.status=active/.test(u)));
-  assert.ok(w.calls.some((u) => /searchCriteria\.status=closed/.test(u) && /searchCriteria\.queryTimeRangeType=closed/.test(u) && /minTime=2026-04-10T00%3A00%3A00\.000Z/.test(u)));
+  assert.ok(w.calls.some((u) => /searchCriteria\.status=completed/.test(u) && /searchCriteria\.queryTimeRangeType=closed/.test(u) && /minTime=2026-04-10T00%3A00%3A00\.000Z/.test(u)));
   // a full load ignores the watermark and does mark the missing one gone
   const full = await make(adoWorld(), { watermark: () => '2026-04-10T00:00:00.000Z', full: true }).load({ id: 'prs:platform/acme-api', label: 'x' }, sink, ctxFor());
   assert.equal(full.mode, 'full');
@@ -282,4 +282,19 @@ test('options: a bad organization name is refused at construction; branch statis
   assert.equal(w.calls.some((u) => /stats\/branches|\/items\?/.test(u)), false);
   assert.ok(sink.rows('repo').every((r) => r.branches === undefined));
   assert.ok(sink.rows('pipeline').every((r) => r.definition === undefined));
+});
+
+test('a delta run asks only for statuses Azure DevOps has, and never a closed-time range on open pull requests', async () => {
+  const w = adoWorld(), a = make(w, { watermark: () => '2026-04-10T00:00:00.000Z' });
+  await a.load({ id: 'prs:platform/acme-api', label: 'x' }, memorySink(), ctxFor());
+  const asked = w.calls.filter((u) => /\/pullrequests\?/i.test(u)).map((u) => new URL(u).searchParams);
+  assert.deepEqual(asked.map((q) => `${q.get('searchCriteria.status')}:${q.get('searchCriteria.queryTimeRangeType') ?? '-'}`), ['active:-', 'completed:closed', 'abandoned:closed']);
+});
+
+test('a repository with no default branch is empty: no branch statistics are asked for', async () => {
+  const w = adoWorld();
+  w.override((u) => (/_apis\/git\/repositories$/.test(u.pathname) ? { count: 1, value: [{ id: '00000000-0000-4000-8000-000000000000', name: 'acme-empty', project: { name: 'platform' } }] } : undefined));
+  const sink = memorySink();
+  await make(w, { definitions: false }).load({ id: 'project:platform', label: 'x' }, sink, ctxFor());
+  assert.equal(w.calls.some((u) => /stats\/branches/.test(u)), false);
 });

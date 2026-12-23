@@ -202,12 +202,12 @@ test('a delta load reads open and recently closed pull requests, is never comple
   assert.equal(run.mode, 'delta');
   assert.equal(run.watermark, '2026-06-14T23:59:59.000Z');
   assert.ok(r.calls.some((c) => c.includes('searchCriteria.status=active')));
-  assert.ok(r.calls.some((c) => c.includes('searchCriteria.status=closed') && c.includes('searchCriteria.minTime=2026-06-01')));
+  assert.ok(r.calls.some((c) => c.includes('searchCriteria.status=completed') && c.includes('searchCriteria.minTime=2026-06-01')));
   assert.equal(sink.rows('pull_request').length, 2);
   assert.deepEqual(sink.gone('pull_request'), []);
   const full = rig(prRoutes([PR(1)]), { watermark: () => stamp, full: true });
   assert.equal((await load(full, 'prs:p/r1')).run.mode, 'full');
-  const failing = rig((p, u) => (p.endsWith('/pullrequests') && u.searchParams.get('searchCriteria.status') === 'closed' ? auth() : prRoutes([PR(1)])(p, u)), { watermark: () => stamp });
+  const failing = rig((p, u) => (p.endsWith('/pullrequests') && u.searchParams.get('searchCriteria.status') === 'completed' ? auth() : prRoutes([PR(1)])(p, u)), { watermark: () => stamp });
   const f = await load(failing, 'prs:p/r1');
   assert.equal(f.run.complete, false);
   assert.equal(f.run.watermark, undefined);

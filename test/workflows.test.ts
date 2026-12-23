@@ -4,7 +4,7 @@
 // pull_request_target, persist-credentials: false after every checkout, the parallel CI jobs (unit with the coverage floors, slow, static,
 // macos shards, compat, floor, mutation, gitleaks, release dry run) and their steps, the Node, Python and tool-version matrices, the checked
 // tool tarballs, the hostile-uv step, the floor assertions, the weekly informational mutation smoke, dependabot covers github-actions, CODEOWNERS
-// holds no invented owner.
+// holds no invented owner, CodeQL and Scorecard run on main and weekly only with security-events: write on their job.
 // NOT covered: that the pinned SHAs exist upstream (needs the network; resolved with `gh api` when written) or that the workflows run on GitHub.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,7 +13,7 @@ import path from 'node:path';
 
 const ROOT = path.join(import.meta.dirname, '..');
 const GH = path.join(ROOT, '.github');
-const WF = ['ci.yml', 'release.yml', 'mutation.yml'];
+const WF = ['ci.yml', 'release.yml', 'mutation.yml', 'codeql.yml', 'scorecard.yml'];
 const read = (...p: string[]) => fs.readFileSync(path.join(GH, ...p), 'utf8');
 const lines = (t: string): string[] => t.split('\n');
 const usesLines = (t: string) => lines(t).map((l, i): [number, string] => [i, l]).filter(([, l]) => /^\s*(-\s+)?uses:/.test(l));
@@ -90,8 +90,8 @@ test('ci.yml: the parallel jobs, their commands and gates', () => {
   const t = read('workflows', 'ci.yml');
   assert.match(t, /workflow_call:/);
   assert.deepEqual(jobNames(t), ['unit-shard', 'unit', 'slow', 'static', 'macos', 'macos-smoke', 'windows-smoke', 'compat', 'floor', 'mutation-shard', 'mutation', 'secrets', 'release-dry-run', 'green', 'release-scope', 'windows-full', 'windows-record']);
-  assert.deepEqual(jobNames(t).filter((n) => /^ {4}needs:/m.test(job(t, n))), ['unit', 'mutation', 'release-dry-run', 'green', 'windows-full', 'windows-record'], 'every CI job starts at once but the Windows suite of a release pull request, the merges of the unit and mutation slices, the dry run and the record of the tested tree');
-  assert.deepEqual(jobNames(t).filter((n) => /^ {4}if:/m.test(job(t, n))), ['macos', 'release-dry-run', 'green', 'release-scope', 'windows-full'], 'every other CI job always runs; the full macos suite is weekly and on demand only');
+  assert.deepEqual(jobNames(t).filter((n) => /^ {4}needs:/m.test(job(t, n))), ['unit', 'compat', 'mutation', 'release-dry-run', 'green', 'windows-full', 'windows-record'], 'every CI job starts at once but the Windows suite of a release pull request, the merges of the unit and mutation slices, the dry run and the record of the tested tree');
+  assert.deepEqual(jobNames(t).filter((n) => /^ {4}if:/m.test(job(t, n))), ['macos', 'compat', 'release-dry-run', 'green', 'release-scope', 'windows-full'], 'every other CI job always runs; the full macos suite is weekly and on demand only');
   for (const [name, cmds] of ([
     ['unit-shard', ['node scripts/coverage-shard.ts run']],
     ['unit', ['node scripts/coverage-shard.ts merge slices', 'actions/download-artifact@']],
@@ -100,8 +100,8 @@ test('ci.yml: the parallel jobs, their commands and gates', () => {
     ['macos', ['node scripts/ci-tests.ts portable', 'npm run smoke']],
     ['macos-smoke', ['npm run smoke']],
     ['windows-smoke', ['node scripts/ci-tests.ts windows-smoke', 'npm run smoke', 'shell: bash']],
-    ['compat', ['node scripts/ci-tests.ts portable', 'node --test $files']],
-    ['floor', ['node src/entry.js maintain card --if-present --refresh']],
+    ['compat', ['node scripts/ci-tests.ts portable', '--test-reporter=./scripts/timing-reporter.ts', "BASELINE_FULL: '1'"]],
+    ['floor', ['bash scripts/floor-check.sh', 'npm run smoke']],
     ['release-dry-run', ['git archive', 'sha256sum', 'node scripts/check-package.ts']],
     ['mutation-shard', ['npm run mutate -- --shard']],
     ['secrets', ['gitleaks/gitleaks-action@']],
@@ -112,7 +112,7 @@ test('ci.yml: the parallel jobs, their commands and gates', () => {
   assert.match(job(t, 'unit'), /node-version: \$\{\{ matrix\.node \}\}\n/);
   assert.equal(/typecheck skipped|lint skipped|if \[ -f (tsconfig|biome)\.json \]/.test(t), false, 'typecheck and lint always run (their configs are committed)');
   // a step-level condition could hide a check; the only ones run the no-coverage and timing groups on one Python leg, and the macOS and Windows smoke once instead of on every shard
-  assert.deepEqual([...t.matchAll(/^ {8}if: (.+)$/gm)].map((m) => m[1]), ["matrix.python == '3.14'", "matrix.python == '3.14'", "matrix.python == '3.14'", 'matrix.shard == 1', "steps.scope.outputs.run == 'true'"]); // the last: the mutation run step, scoped; its test counts all three scoped steps
+  assert.deepEqual([...t.matchAll(/^ {8}if: (.+)$/gm)].map((m) => m[1]), ['always()', "matrix.leg == 'nocoverage'", "matrix.leg == 'nocoverage'", "matrix.leg == 'nocoverage'", "matrix.leg == 'timing'", "matrix.leg == 'slow'", 'matrix.shard == 1', 'always()', "steps.scope.outputs.run == 'true'"]); // the last: the mutation run step, scoped; its test counts all three scoped steps
 });
 
 test('ci.yml: macOS runs the portable group in shards that together cover every file, without coverage', () => {
@@ -137,13 +137,13 @@ test('ci.yml: the slow job runs the no-coverage group with uv, smoke first, with
   assert.ok(!/experimental-test-coverage/.test(s));
   assert.ok(s.indexOf('npm run smoke') < s.indexOf('ci-tests.ts nocoverage'), 'smoke first: it builds the solver environment');
   assert.ok(s.indexOf('astral-sh/setup-uv@') < s.indexOf('npm run smoke'), 'uv before anything needs it');
-  assert.match(s, /^ {8}if: matrix\.python == '3\.14'\n {8}run: \|\n {10}files=\$\(node scripts\/ci-tests\.ts nocoverage\)\n {10}test -n "\$files"\n(?: {10}#.*\n)? {10}node --test \$files$/m);
+  assert.match(s, /^ {8}if: matrix\.leg == 'nocoverage'\n {8}run: \|\n {10}files=\$\(node scripts\/ci-tests\.ts nocoverage\)\n {10}test -n "\$files"\n(?: {10}#.*\n)? {10}node --test \$files$/m);
 });
 
-test('ci.yml: the slow job also runs the timing group alone and serially, after the other groups, on one Python leg', () => {
+test('ci.yml: the slow job also runs the timing group alone and serially, after the other groups, in its own leg', () => {
   const s = job(read('workflows', 'ci.yml'), 'slow');
   assert.ok(s.indexOf('ci-tests.ts nocoverage') < s.indexOf('ci-tests.ts timing'), 'timing runs last');
-  assert.match(s, /^ {8}if: matrix\.python == '3\.14'\n {8}run: \|\n {10}files=\$\(node scripts\/ci-tests\.ts timing\)\n {10}test -n "\$files"\n(?: {10}#.*\n)? {10}node --test --test-concurrency=1 \$files$/m);
+  assert.match(s, /^ {8}if: matrix\.leg == 'timing'\n {8}run: \|\n {10}files=\$\(node scripts\/ci-tests\.ts timing\)\n {10}test -n "\$files"\n(?: {10}#.*\n)? {10}node --test --test-concurrency=1 \$files$/m);
   assert.ok(!/run: npm ci/.test(s));
 });
 
@@ -266,11 +266,11 @@ test('SECURITY.md explains the organization licence and the data gitleaks-action
 });
 
 // The coverage group runs ONCE, with the coverage floors, in the unit job; the other Linux jobs and the mutation run run in parallel with it.
-test('ci.yml: four slices run the coverage group once between them, the unit job merges their ranges and applies the floors; `npm test` is not run', () => {
+test('ci.yml: six slices run the coverage group once between them, the unit job merges their ranges and applies the floors; `npm test` is not run', () => {
   const t = read('workflows', 'ci.yml');
   const s = job(t, 'unit-shard'), u = job(t, 'unit');
-  assert.match(s, /shard: \[1, 2, 3, 4\]/, 'four slices, matching the /4 of the command');
-  assert.match(s, /coverage-shard\.ts run \$\{\{ matrix\.shard \}\}\/4$/m);
+  assert.match(s, /shard: \[1, 2, 3, 4, 5, 6\]/, 'six slices, matching the /6 of the command');
+  assert.match(s, /coverage-shard\.ts run \$\{\{ matrix\.shard \}\}\/6$/m);
   assert.match(u, /^ {4}needs: unit-shard$/m, 'the unit job waits for every slice');
   assert.match(u, /^ {4}name: unit tests with coverage \(ubuntu, node \$\{\{ matrix\.node \}\}\)$/m, 'the unit job keeps the name of the required check');
   for (const j of [s, u]) { assert.match(j, /c8@12\.0\.0 @bcoe\/v8-coverage@1\.0\.2/, 'the tools are pinned exactly'); assert.ok(!/npm test|npm run mutate|npm run smoke/.test(j)); }
@@ -279,11 +279,11 @@ test('ci.yml: four slices run the coverage group once between them, the unit job
   assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).scripts.test, 'node --test $(node scripts/ci-tests.ts nontiming) && node --test --test-concurrency=1 $(node scripts/ci-tests.ts timing)', 'local npm test: the non-timing files then the timing files');
 });
 
-test('ci.yml: the mutation run is 3 slices on ubuntu, same Node and uv setup, 30 minute cap, never allowed to fail; `mutation` keeps the name of the required check', () => {
+test('ci.yml: the mutation run is 4 slices on ubuntu, same Node and uv setup, 30 minute cap, never allowed to fail; `mutation` keeps the name of the required check', () => {
   const t = read('workflows', 'ci.yml');
   const m = job(t, 'mutation-shard');
   assert.match(m, /^ {4}runs-on: ubuntu-26\.04$/m, 'mutation runs on ubuntu only, not the OS matrix');
-  assert.match(m, /shard: \[1, 2, 3\]/, 'three slices, matching the /3 of the command');
+  assert.match(m, /shard: \[1, 2, 3, 4\]/, 'four slices, matching the /4 of the command');
   assert.ok(!/^ {4}needs:/m.test(m), 'it runs in parallel with the test job');
   const agg = job(t, 'mutation');
   assert.match(agg, /^ {4}needs: mutation-shard$/m, 'the check waits for every slice');
@@ -296,7 +296,7 @@ test('ci.yml: the mutation run is 3 slices on ubuntu, same Node and uv setup, 30
   assert.match(m, /^ {4}timeout-minutes: 30\b/m);
   assert.match(m, /actions\/setup-node@[0-9a-f]{40}[^\n]*\n\s+with:\n\s+node-version: '26'/);
   assert.match(m, /astral-sh\/setup-uv@[0-9a-f]{40}/);
-  assert.match(m, /^ {6}- name: mutation run[^\n]*\n {8}if: steps\.scope\.outputs\.run == 'true'\n {8}run: npm run mutate -- --shard \$\{\{ matrix\.shard \}\}\/3$/m, 'a named step runs one slice of `npm run mutate`');
+  assert.match(m, /^ {6}- name: mutation run[^\n]*\n {8}if: steps\.scope\.outputs\.run == 'true'\n {8}run: npm run mutate -- --shard \$\{\{ matrix\.shard \}\}\/4$/m, 'a named step runs one slice of `npm run mutate`');
   assert.doesNotMatch(m, /npm run mutate\s*(\|\||;|&)/, 'the step result is not swallowed');
   assert.ok(!/permissions:/.test(m), 'the mutation job inherits contents: read');
   assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).scripts.mutate, 'node scripts/mutate.ts');
@@ -305,7 +305,7 @@ test('ci.yml: the mutation run is 3 slices on ubuntu, same Node and uv setup, 30
 test('ci.yml: every job has a timeout; concurrency cancels superseded runs but never on main', () => {
   const t = read('workflows', 'ci.yml');
   assert.deepEqual(jobNames(t).filter((n) => !/^ {4}timeout-minutes: \d+\b/m.test(job(t, n))), ['windows-full'], 'a job without a timeout (a called workflow cannot carry one: windows.yml sets its own)');
-  for (const [name, mins] of ([['unit-shard', 30], ['unit', 10], ['slow', 30], ['static', 10], ['macos', 30], ['compat', 30], ['floor', 5], ['mutation-shard', 30], ['mutation', 5], ['secrets', 10], ['release-dry-run', 10], ['green', 5], ['release-scope', 5], ['windows-record', 5]] as Array<[string, number]>)) {
+  for (const [name, mins] of ([['unit-shard', 30], ['unit', 10], ['slow', 30], ['static', 10], ['macos', 30], ['compat', 30], ['floor', 10], ['mutation-shard', 30], ['mutation', 5], ['secrets', 10], ['release-dry-run', 10], ['green', 5], ['release-scope', 5], ['windows-record', 5]] as Array<[string, number]>)) {
     assert.match(job(t, name), new RegExp(`^ {4}timeout-minutes: ${mins}\\b`, 'm'), `${name} timeout`);
   }
   assert.match(t, /^concurrency:\n {2}group: .+\n {2}cancel-in-progress: \$\{\{ github\.ref != 'refs\/heads\/main' \}\}$/m);
@@ -341,21 +341,26 @@ test('compat: Node 26.0.0 (the exact floor) and the latest 26 on ubuntu run the 
   assert.ok(!/RUNTIME_WARNING_ALLOW|--check-warnings/.test(j + fs.readFileSync(path.join(ROOT, 'scripts/ci-tests.ts'), 'utf8')), 'no allow list: any warning fails');
 });
 
-test('floor: Node 18, 20.9.0 and 24.22.3 (all below the floor) on ubuntu, no npm ci; the hook exits 0, prints at most the one floor line and writes nothing', () => {
+test('floor: Node 18, 20.9.0 and 24.22.3 (all below the floor) run scripts/floor-check.sh with no npm ci, then the floor Node runs the smoke', () => {
   const j = job(CI, 'floor');
-  assert.deepEqual(values(j, 'node'), ['18', '20.9.0', '24.22.3']);
+  assert.deepEqual([...j.matchAll(/node-version: '([^']+)'/g)].map((m) => m[1]), ['18', '20.9.0', '24.22.3', '26.0.0']);
+  assert.equal((j.match(/run: bash scripts\/floor-check\.sh/g) ?? []).length, 3);
   assert.match(j, /^ {4}runs-on: ubuntu-26\.04$/m);
   assert.ok(!/run: npm ci/.test(j));
-  assert.match(j, /node src\/entry\.js maintain card --if-present --refresh --fast >"\$out" 2>"\$err" \|\| rc=\$\?/);
-  for (const c of ['test "$rc" = 0', 'test ! -s "$err"', "grep -Eq '^plangraph: needs Node >= 26\\.0, found v'", 'test -z "$(git status --porcelain)"']) assert.ok(j.includes(c), `floor step lacks ${c}`);
+  assert.ok(j.lastIndexOf('floor-check.sh') < j.indexOf('npm run smoke'));
+  const sh = fs.readFileSync(path.join(ROOT, 'scripts/floor-check.sh'), 'utf8');
+  assert.match(sh, /^set -euo pipefail$/m);
+  assert.match(sh, /node src\/entry\.js maintain card --if-present --refresh --fast >"\$out" 2>"\$err" \|\| rc=\$\?/);
+  for (const c of ['test "$rc" = 0', 'test ! -s "$err"', "grep -Eq '^plangraph: needs Node >= 26\\.0, found v'", 'test -z "$(git status --porcelain)"', `grep -Fq '"tools":[]'`]) assert.ok(sh.includes(c), `floor script lacks ${c}`);
   const hook = JSON.parse(fs.readFileSync(path.join(ROOT, 'hooks/hooks.json'), 'utf8')).hooks.SessionStart[0].hooks[0];
   assert.deepEqual(hook.args.map((a: string) => a.replace('${CLAUDE_PLUGIN_ROOT}/', '')), ['src/entry.js', 'maintain', 'card', '--if-present', '--refresh', '--fast'], 'the floor job runs the command and arguments the hook runs');
 });
 
-test('slow: Python 3.10 and 3.14 with a pinned uv, the hostile working directory asserts both markers absent, the no-coverage group runs once', () => {
+test('slow: one leg per serial group, a pinned uv, smoke on both Python bounds, the hostile working directory asserts both markers absent', () => {
   const j = job(CI, 'slow');
-  assert.deepEqual(values(j, 'python'), ['3.10', '3.14']);
-  assert.match(j, /^ {6}UV_PYTHON: \$\{\{ matrix\.python \}\}$/m);
+  assert.deepEqual(values(j, 'leg'), ['nocoverage', 'timing', 'slow']);
+  assert.match(j, /^ {6}UV_PYTHON: '3\.14'/m);
+  assert.match(j, /UV_PYTHON: '3\.10'\n {8}run: npm run smoke$/m, 'the oldest supported Python');
   assert.match(j, /astral-sh\/setup-uv@[0-9a-f]{40}[^\n]*\n\s+with:\n\s+version: '\d+\.\d+\.\d+'/, 'uv is pinned');
   const h = j.slice(j.indexOf('hostile working directory'), j.indexOf('no-coverage test group'));
   for (const c of ['PLANGRAPH_SOLVE_LAUNCH: uv-run', '.venv/bin/python', '.python-version', 'uv.toml', 'evil/python3', 'marks"', 'a planted interpreter ran', 'exit 1']) assert.ok(h.includes(c), `hostile step lacks ${c}`);
@@ -438,4 +443,37 @@ test('ci.yml green and release.yml gate: a pull request run records the tested t
   assert.match(gate, /git\/commits\/\$GITHUB_SHA/, 'the tree of the tagged commit');
   assert.match(gate, /artifacts\?name=ci-green-\$tree/);
   assert.match(gate, /\.expired == false and \.workflow_run\.head_repository_id == \$repo_id/, 'unexpired and from this repository');
+});
+
+test('codeql.yml and scorecard.yml: push to main and weekly only, security-events: write on the job only, a timeout, nothing published outside the repository', () => {
+  for (const f of ['codeql.yml', 'scorecard.yml']) {
+    const t = read('workflows', f);
+    const on = /^on:\n((?: {2}.*\n)+)/m.exec(t)?.[1] ?? '';
+    assert.deepEqual([...on.matchAll(/^ {2}([a-z_]+):/gm)].map((m) => m[1]), ['push', 'schedule'], `${f}: no pull request trigger, so it takes none of the pull request's jobs`);
+    assert.match(on, /^ {4}branches: \[main\]$/m);
+    assert.match(on, /cron: '[^']+'/);
+    assert.deepEqual(jobNames(t), ['analyze']);
+    assert.deepEqual(jobPermissions(job(t, 'analyze')), { contents: 'read', 'security-events': 'write' });
+    assert.match(job(t, 'analyze'), /^ {4}timeout-minutes: \d+\b/m);
+  }
+  assert.match(read('workflows', 'codeql.yml'), /^ {10}languages: javascript-typescript$/m);
+  const s = read('workflows', 'scorecard.yml');
+  assert.match(s, /^ {10}results_format: sarif$/m);
+  assert.match(s, /^ {10}publish_results: false$/m);
+  assert.match(s, /codeql-action\/upload-sarif@/);
+});
+
+test('ci.yml: an ordinary pull request starts at most 20 jobs at once (the concurrent-job limit), and compat is not one of them', () => {
+  let n = 0;
+  for (const name of jobNames(CI)) {
+    const j = job(CI, name);
+    if (/^ {4}needs:/m.test(j) || name === 'macos') continue; // later waves, and the weekly macOS suite
+    n += [...j.matchAll(/^ {8}(?:shard|leg|node): \[([^\]]*)\]$/gm)].reduce((a, m) => a * m[1].split(',').length, 1);
+  }
+  assert.ok(n <= 20, `${n} jobs start at once`);
+  assert.match(job(CI, 'compat'), /needs\.release-scope\.outputs\.release == 'true'/);
+  assert.ok(!job(CI, 'green').includes("result == 'skipped'"), 'a run without compat records nothing, so a release never skips it');
+  assert.match(job(CI, 'green'), /needs\.compat\.result == 'success'/);
+  assert.ok(!/BASELINE_FULL/.test(job(CI, 'slow') + job(CI, 'unit-shard')), 'the double capture runs in compat only');
+  assert.match(fs.readFileSync(path.join(ROOT, 'test/baseline.test.ts'), 'utf8'), /process\.env\.BASELINE_FULL/);
 });

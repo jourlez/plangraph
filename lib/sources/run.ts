@@ -50,7 +50,7 @@ export interface IngestInput {
   /** writes the coverage report; returns the path it wrote (for the summary) */
   writeCoverage(markdown: string): string;
   /** called once after the last write: the caller saves its caches and rebuilds the index */
-  finish(): void;
+  finish(): void | Promise<void>;
   say(line: string): void;
 }
 
@@ -192,6 +192,6 @@ export async function runIngest(input: IngestInput): Promise<IngestResult> {
   const model = buildCoverage(runs, counts, mergedItems);
   result.coverage = input.writeCoverage(renderCoverageMarkdown(model));
   result.unchanged = !dataChanged;
-  input.finish();
+  await input.finish();
   return result;
 }

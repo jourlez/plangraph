@@ -74,7 +74,7 @@ export function adoWorld(opts: { extraPrs?: O[] } = {}): World {
       const since = u.searchParams.get('searchCriteria.minTime');
       let list = prs.filter((x) => x.repository.name === r.name);
       if (status === 'active') list = list.filter((x) => x.status === 'active');
-      else if (status === 'closed') list = list.filter((x) => x.status !== 'active' && (since === null || Date.parse(x.closeDate ?? x.closedDate) >= Date.parse(since)));
+      else if (status === 'completed' || status === 'abandoned') list = list.filter((x) => x.status === status && (since === null || Date.parse(x.closeDate ?? x.closedDate) >= Date.parse(since)));
       return page(u, [...list].sort((a, b) => b.pullRequestId - a.pullRequestId));
     }
     if ((m = /^platform\/_apis\/git\/repositories\/([^/]+)\/pullrequests\/(\d+)\/(threads|commits|workitems)$/.exec(p))) {

@@ -9,7 +9,7 @@ import type { J } from './map.ts';
 const API_VERSION = '7.1';
 const ORG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
-interface PrQuery { status: 'all' | 'active' | 'closed'; /** only pull requests closed at or after this instant (status closed or all) */ closedSince?: string }
+interface PrQuery { status: 'all' | 'active' | 'completed' | 'abandoned'; /** only pull requests closed at or after this instant (status completed or abandoned: an active one has no closed time) */ closedSince?: string }
 
 export interface AdoApi {
   readonly org: string;

@@ -23,6 +23,7 @@ import type { SQLInputValue } from 'node:sqlite';
 import type { IndexHandle } from '../src/db.ts';
 import { buildIndex, openIndex, sourceFingerprint, loadSqlite, TABLES, INDEX_FILE, FINGERPRINT_KEY } from '../src/db.ts';
 import { readPlanFile, writePlanFile } from './helpers/plan-dir.ts';
+import { LARGE_INPUT } from './helpers/posix-mode.ts';
 
 const HERE = import.meta.dirname, BRAIN = path.join(HERE, '../bin/plangraph'), SRC = path.join(HERE, '../src');
 const tmps: string[] = [];
@@ -505,7 +506,7 @@ test('openIndex without an index is a fixed NO_INDEX error (exit 2); an old Node
   assert.equal(loadSqlite(), loadSqlite());
 });
 
-test('3,000 ticket nodes build in well under the bound (prepared statement reused per table)', () => {
+test('3,000 ticket nodes build in well under the bound (prepared statement reused per table)', { skip: LARGE_INPUT }, () => {
   const { dir, ctx } = brainRepo({});
   const lines = []; for (let i = 0; i < 3000; i++) lines.push(JSON.stringify(tk('K-' + i, i % 10 === 0 ? { extra_x: i } : {})));
   writePlanFile(dir, 'tickets.jsonl', lines.join('\n') + '\n');

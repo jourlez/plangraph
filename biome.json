@@ -72,7 +72,8 @@
 			"test/**/*.ts",
 			"evals/**/*.ts",
 			"!test/types-fixtures",
-			"!test/fixtures/release-*"
+			"!test/fixtures/release-*",
+			"!.claude"
 		]
 	}
 }

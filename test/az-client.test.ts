@@ -241,3 +241,15 @@ test('ConsistencyLevel: eventual is sent only to Microsoft Graph and only with t
   assert.equal(await codeOf(c.get('https://graph.microsoft.com/v1.0/organization', { consistencyLevel: 'strong' as never })), 'bad_url');
   assert.equal(tk.asked.length, asked, 'no token was asked for by a refused request');
 });
+
+test('a dropped connection is tried twice more, a timeout is not', async () => {
+  const a = client([new Error('socket hang up'), new Error('socket hang up'), json({ ok: 1 })]);
+  assert.deepEqual((await a.c.get('https://dev.azure.com/o/_apis/projects')).json, { ok: 1 });
+  assert.equal(a.seen.length, 3); assert.equal(a.sleeps.length, 2);
+  const b = client([new Error('socket hang up')]);
+  await assert.rejects(b.c.get('https://dev.azure.com/o/_apis/projects'), (e: AzError) => e.code === 'network');
+  assert.equal(b.seen.length, 3);
+  const t = client([Object.assign(new Error('x'), { name: 'TimeoutError' })]);
+  await assert.rejects(t.c.get('https://dev.azure.com/o/_apis/projects'), AzError);
+  assert.equal(t.seen.length, 1);
+});

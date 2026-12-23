@@ -122,7 +122,7 @@ test('hooks/hooks.json registers the PreToolUse hook on Bash, Write, Edit, Multi
   const pre = j.hooks.PreToolUse ?? [];
   assert.equal(pre.length, 1);
   assert.equal(pre[0]?.matcher, 'Bash|Write|Edit|MultiEdit|NotebookEdit');
-  assert.deepEqual(pre[0]?.hooks, [{ type: 'command', command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/src/entry.js', 'maintain', 'consent-hook'], timeout: 5, onFailure: 'block' }]); // fail closed: a crash or a timeout of the gate blocks the tool call
+  assert.deepEqual(pre[0]?.hooks, [{ type: 'command', command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/src/entry.js', 'maintain', 'consent-hook'], timeout: 15, onFailure: 'block' }]); // fail closed: a crash or a timeout of the gate blocks the tool call
 });
 
 test('the reason says so when the command names no site or alias, and when the hook names no folder', () => {

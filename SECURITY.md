@@ -16,7 +16,7 @@ Best effort, single maintainer, no response-time promise: report privately throu
 
 ## Supported versions
 
-Only the latest release receives fixes. The package is distributed through git (a Claude Code marketplace) and is marked `private` in `package.json` so it cannot be published to npm by accident. Dependabot opens weekly update pull requests for the dev-only tools (npm) and the GitHub Actions (`.github/dependabot.yml`; every action in the workflows stays pinned to a full commit SHA, and a test fails on one that is not). The package has no runtime dependency.
+Only the latest release receives fixes. The package is distributed through git (a Claude Code marketplace) and is marked `private` in `package.json` so it cannot be published to npm by accident. Dependabot opens weekly update pull requests for the dev-only tools (npm) and the GitHub Actions (`.github/dependabot.yml`; every action in the workflows stays pinned to a full commit SHA, and a test fails on one that is not). The package has no runtime dependency. Two workflows run static security checks on each push to `main` and weekly, never on a pull request: GitHub CodeQL over the JavaScript and TypeScript (`.github/workflows/codeql.yml`) and OpenSSF Scorecard over the repository's supply chain settings (`.github/workflows/scorecard.yml`). Both report to the repository's code scanning alerts and gate nothing; Scorecard results are not published to the public Scorecard API.
 
 ## Release assets and supply chain
 
@@ -55,6 +55,9 @@ Each release (tag `vX.Y.Z`) carries the reproducible source tarball `plangraph-X
 
 ## Limits you should know
 
+- One maintainer reviews every change (`.github/CODEOWNERS` names one owner): a mistake or a compromised maintainer account is caught only by the automated checks.
+- The Azure DevOps, Azure and Entra client (`lib/fetch/az.ts`) is tested against recorded fixtures only, never against the live services.
+- Node 26 or later is required (`engines.node`); an older Node gets one line that names the floor, and the session hook writes nothing.
 - 1.0 was verified by tests and documented examples on synthetic projects. The new hooks, skills and MCP tools were not run in a live Claude Code session, no third party has reviewed the code, and the known gaps are listed in `docs/LAUNCH.md`.
 - `plangraph setup takeover` reads documents, commit messages and tracker text from the repository and from trackers you trust. All of it is untrusted: it is capped and fenced before it is printed, and nothing in it is executed. A fence bypass would be a vulnerability: report it.
 

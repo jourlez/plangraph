@@ -6,6 +6,8 @@
     "bin/plangraph-solve-run.mjs",
     "src/cli.ts",
     "mcp/plangraph-mcp.ts",
+    // scripts/floor-check.sh starts it by path on Node majors below the floor
+    "mcp/entry.js",
     "scripts/*.ts",
     "evals/*.ts",
     // the live pilot driver, run by hand as documented in docs/BENCHMARK.md
@@ -14,6 +16,7 @@
     "test/types-fixtures/*-bad.ts",
     "test/**/*.assure.ts"
   ],
+  "ignore": [".claude/**"],
   "ignoreFiles": [
     // a template for the Claude Code Workflow tool, run by that tool and never imported by the plugin
     "templates/audit.workflow.js"

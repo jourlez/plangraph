@@ -13,7 +13,9 @@ import { MAINTAINER_TOOL } from './helpers/posix-mode.ts';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const dir = () => tmp();
 
-test('captures twice and compares equal', { timeout: 600000, skip: MAINTAINER_TOOL }, async () => {
+const FULL = MAINTAINER_TOOL || (process.env.BASELINE_FULL ? false : 'two full captures take minutes: runs with BASELINE_FULL=1');
+
+test('captures twice and compares equal', { timeout: 600000, skip: FULL }, async () => {
   const a = dir(), b = dir();
   const [one, two] = await Promise.all([captureAll({ root: ROOT, outDir: a }), captureAll({ root: ROOT, outDir: b })]); // two independent captures (own work directory and home), their children overlap
   assert.ok(one.count >= 200, `count ${one.count}`);
