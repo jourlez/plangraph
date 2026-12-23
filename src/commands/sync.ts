@@ -34,7 +34,7 @@ async function driftInput(ctx: Ctx): Promise<import('../../lib/graph/drift.ts').
     tickets: (all('SELECT "key", impl_status, summary, epic FROM ticket') as Array<{ key: string; impl_status: unknown; summary: unknown; epic: unknown }>).map((t) => ({ ...t, jira_status: plan.get(t.key) ?? '' })) as never, // the plan tier alone: drift compares the plan snapshot with the tracker (lib/done.ts)
     schedule: all(`SELECT "key", owner, sprint FROM schedule WHERE version='current'`),
     // a link removed by hand (`record link needs --remove`) counts as settled: the tracker still holding it is not drift, and --from-tracker does not bring it back
-    edges: [...all('SELECT consumer, producer FROM edge'), ...(all(`SELECT "key", json_extract(extra, '$.unlinked') AS u FROM ticket WHERE json_extract(extra, '$.unlinked') IS NOT NULL`) as Array<{ key: string; u: string }>).flatMap((t) => (JSON.parse(t.u) as string[]).map((producer) => ({ consumer: t.key, producer })))] as never,
+    edges: [...all('SELECT consumer, producer FROM edge'), ...(all(`SELECT "key", json_extract(extra, '$.unlinked') AS u FROM ticket WHERE json_extract(extra, '$.unlinked') IS NOT NULL`) as Array<{ key: string; u?: unknown }>).flatMap((t) => (typeof t.u === 'string' ? (JSON.parse(t.u) as string[]) : []).map((producer) => ({ consumer: t.key, producer })))] as never,
     xrefs: all('SELECT "type", "id", sys, xid FROM xref'),
     obs: withHistoryObs(ctx, all('SELECT sys, xid, "type", fields, links, seen FROM obs')) as never, // the cache and the history tier of `ingest source jira`
     check: pushOf(ctx), sprintNo: (await import('./tracker-obs.ts')).sprintNo(ctx), closed: closedStatuses(ctx.config()), staleDays, today: isoDay(ctx.now()), identities, sites: aliasSites(ctx),
