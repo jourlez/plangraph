@@ -8,6 +8,9 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ### Fixed
 
+- `ingest source ado`: a delta run asked for the status `closed`, which Azure DevOps does not have, so closed pull requests were refused and never updated. It now asks for `completed` and `abandoned`.
+- `ingest source ado`: an empty repository is no longer an error, a dropped connection is retried, and the three reads of one pull request run together.
+- The consent hook has 15 s before it counts as failed (5 s was not enough on a busy Windows machine and blocked a file write).
 - `ingest source git`: a repository's mark over 20,000 characters was saved and never loaded again, so a large repository had its whole history read on every run. Save and load now keep the same limit (4 MB), and a mark over it is reported as an open item.
 - `ingest source`: a unit no longer fails with `could not take lock` while a session hook rebuilds the index; the write is retried.
 

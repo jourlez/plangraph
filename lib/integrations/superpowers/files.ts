@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readCapped } from '../../jsonl.ts';
 import { oneLine } from '../../sanitize.ts';
-import type { FoundLedger } from './types.ts';
+import type { FoundLedger } from './common.ts';
 import { LIMITS, fail, ledgerNamesPlan, normPlan } from './common.ts';
 import { firstLineNamesPlan, ledgerIdentity } from './ledger.ts';
 

@@ -51,7 +51,7 @@ Commit with your GitHub noreply address (turn on "Keep my email private" in your
 ## Pull request flow
 1. Branch from `main`, one change per branch.
 2. Open the pull request with the template's checklist filled in.
-3. Wait for CI. Fix a red job with a new commit, not by weakening the check.
+3. Wait for CI. Fix a red job with a new commit, not by weakening the check. The `protect main` ruleset requires the jobs that run on every pull request (unit coverage, mutation, static checks, the three slow legs, the Windows and macOS smoke tests, gitleaks): rename one there when you rename it in `.github/workflows/ci.yml`.
 4. The maintainer squash-merges with a plain subject. Releases are annotated `vX.Y.Z` tags on `main`.
 
 ## Conduct

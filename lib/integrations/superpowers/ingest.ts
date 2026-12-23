@@ -5,7 +5,7 @@ import type { Edge, ScheduleRow, Ticket } from '../../model.ts';
 import type { PlanRef, RefsRow } from '../../stale.ts';
 import { touchesFor } from '../../graph/touches.ts';
 import { RELATIONS } from '../../graph/files.ts';
-import type { GraphRow, IngestOpts, IngestResult, SpFinding, SpProblem, SpRecords } from './types.ts';
+import type { GraphRow, IngestOpts, IngestResult, SpFinding, SpProblem, SpRecords } from './common.ts';
 import { EDGE_KIND, LEDGER_KINDS, LIMITS, PLAN_KINDS, fail, jiraXref, ledgerNamesPlan, lt, normPlan } from './common.ts';
 import { consumedSymbols, producedSymbols } from './plan.ts';
 

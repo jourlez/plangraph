@@ -1,5 +1,5 @@
 // lib/integrations/superpowers/tables.ts: coverage tables outside the tasks. Pure.
-import type { TableCoverage } from './types.ts';
+import type { TableCoverage } from './common.ts';
 import { hasDigit } from './common.ts';
 import { taskHeading } from './scan.ts';
 import { expandCoverage } from './coverage.ts';

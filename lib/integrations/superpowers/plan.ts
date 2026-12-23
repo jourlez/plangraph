@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { oneLine } from '../../sanitize.ts';
 import { checkRepoPath } from '../../gitsafe.ts';
-import type { ParsedPlan, PlanHeader, PlanLinks, SpTask } from './types.ts';
+import type { ParsedPlan, PlanHeader, PlanLinks, SpTask } from './common.ts';
 import { ID, LIMITS, fail, hasDigit, lt } from './common.ts';
 import { RX, h1Title, normLine, taskHeading, taskTitle } from './scan.ts';
 import { COVERAGE_MAX, bareTaskIds, expandCoverage } from './coverage.ts';

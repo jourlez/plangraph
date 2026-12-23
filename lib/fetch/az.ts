@@ -206,13 +206,17 @@ export function makeAzClient({ tokens, tenant, scope, fetchImpl, sleep, random, 
     for (const v of [opts.accept, opts.ifNoneMatch]) if (v !== undefined && !HEADER_VALUE.test(v)) throw new AzError('bad_url', 'blocked: a header value is not plain');
     if (opts.consistencyLevel !== undefined && (opts.consistencyLevel !== 'eventual' || u.host !== 'graph.microsoft.com')) throw new AzError('bad_url', 'blocked: ConsistencyLevel is only `eventual`, and only for Microsoft Graph');
     const resource = AZ_HOSTS[u.host] as string; // parseUrl checked the host
-    let refreshed = false;
+    let refreshed = false, dropped = 0;
     for (let attempt = 0; ; attempt++) {
       const token = await tokens.get(tn, resource);
       let res: Response;
       try {
         res = await fetchFn(u.href, { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(timeoutMs), headers: { Authorization: `Bearer ${token}`, Accept: opts.accept ?? 'application/json', ...(opts.ifNoneMatch !== undefined ? { 'If-None-Match': opts.ifNoneMatch } : {}), ...(opts.consistencyLevel !== undefined ? { ConsistencyLevel: opts.consistencyLevel } : {}) } });
-      } catch (e) { throw new AzError('network', `network error on GET ${shown}: ${(e as Error)?.name === 'TimeoutError' ? 'timeout' : oneLine(redact((e as Error)?.message), 120)}`); }
+      } catch (e) {
+        // a GET is safe to repeat: a dropped connection is tried twice more (a timeout is not, it has already cost the whole wait)
+        if ((e as Error)?.name !== 'TimeoutError' && dropped++ < 2) { await sleepFn(backoffMs * dropped); continue; }
+        throw new AzError('network', `network error on GET ${shown}: ${(e as Error)?.name === 'TimeoutError' ? 'timeout' : oneLine(redact((e as Error)?.message), 120)}`);
+      }
       const drain = async (): Promise<void> => { try { await res.body?.cancel(); } catch { /* ignore */ } };
       if (opts.download !== undefined && [301, 302, 303, 307, 308].includes(res.status)) { // a Graph /content answer: follow once to a file host, never with the token
         const to = downloadTarget(res.headers.get('location'));

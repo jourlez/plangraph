@@ -2,7 +2,7 @@
 import path from 'node:path';
 import { oneLine } from '../../sanitize.ts';
 import type { ImplStatus } from '../../model.ts';
-import type { LedgerEntry, LedgerNote, LedgerTaskState, ParsedLedger } from './types.ts';
+import type { LedgerEntry, LedgerNote, LedgerTaskState, ParsedLedger } from './common.ts';
 import { LIMITS, fail, hasDigit, normPlan } from './common.ts';
 import { eqCI, isAlnum, isDash, isWord, isWs, normLine, scanId, skipWs, wordAt } from './scan.ts';
 
