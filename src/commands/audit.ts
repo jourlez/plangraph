@@ -10,6 +10,7 @@ import { writeProofs } from '../../lib/proof.ts';
 import { readEvents } from '../../lib/store2/batches.ts';
 import { closedStatuses } from '../../lib/frozen.ts';
 import { PlangraphError } from '../errors.ts';
+import { workspacePaths } from './workspace-files.ts';
 import { effectiveStatuses, planTierStatuses } from './done-source.ts';
 import { oneLine, sanitizeText, fence, guardOutput, ident } from '../../lib/sanitize.ts';
 import { writeAtomicSafe, assertInside } from '../../lib/fsafe.ts';
@@ -207,8 +208,9 @@ function verify(ctx: Ctx, args: Args<{ evidence?: string; undo?: boolean; 'allow
   if (missing.length) throw dataError(`no such ticket: ${missing.map((k) => ident(k, 120)).join(', ')}`);
   const hit = new Set(keys);
   if (!args.values['allow-missing']) { // a task whose listed file is not there was not built as planned: refuse before anything is written
+    const held = workspacePaths(ctx) ?? new Set<string>();
     const gone = (store.readKind('ref', { defaults: false }) as Array<Record<string, unknown>>).filter((r) => hit.has(String(r.key)))
-      .flatMap((r) => Object.keys((r.files ?? {}) as Record<string, unknown>).filter((f) => !fs.existsSync(path.resolve(ctx.root, f))).map((f) => `${ident(String(r.key), 120)}: ${oneLine(f, 200)}`));
+      .flatMap((r) => Object.keys((r.files ?? {}) as Record<string, unknown>).filter((f) => !held.has(f) && !fs.existsSync(path.resolve(ctx.root, f))).map((f) => `${ident(String(r.key), 120)}: ${oneLine(f, 200)}`));
     if (gone.length) throw new PlangraphError('REFUSED', `${gone.length} listed file(s) are not in the repository: ${gone.slice(0, 10).join('; ')}`, { hint: 'build them, or add --allow-missing when the task removes the file or it lives elsewhere' });
   }
   const next = tickets.map((t) => { if (!hit.has(String(t.key))) return t; const { reopened: _gone, ...rest } = t; return rest; });
