@@ -7,6 +7,7 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 ## [4.4.1] - 2026-12-23
 
 ### Changed
+- The portable tests on the lowest supported Node run in 4 shards, not 2: at 16 minutes it was the longest job of a pull request.
 - A release pull request (one that changes the version) also runs the full Windows suite, beside the other checks, and records it by the tested tree; the release run finds the record and does not repeat it after the tag.
 
 ### Fixed

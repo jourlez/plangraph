@@ -302,14 +302,14 @@ jobs:
       - name: smoke on Windows
         run: npm run smoke
   compat:
-    name: portable tests on node ${{ matrix.node }}, shard ${{ matrix.shard }}/2 (ubuntu, no runtime warning)
+    name: portable tests on node ${{ matrix.node }}, shard ${{ matrix.shard }}/4 (ubuntu, no runtime warning)
     runs-on: ubuntu-26.04
-    timeout-minutes: 30 # half the portable group by recorded duration; the limit leaves room for a slow runner
+    timeout-minutes: 30 # a quarter of the portable group by recorded duration (2 shards made this the longest job, 16 minutes); the limit leaves room for a slow runner
     strategy:
       fail-fast: false
       matrix:
         node: ['26.0.0'] # the exact floor only: the latest 26 already runs the same files in the unit job, so a second run of it would repeat them
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -327,7 +327,7 @@ jobs:
         env:
           NODE_OPTIONS: --redirect-warnings=${{ runner.temp }}/w.log
         run: |
-          files=$(node scripts/ci-tests.ts portable --shard ${{ matrix.shard }}/2)
+          files=$(node scripts/ci-tests.ts portable --shard ${{ matrix.shard }}/4)
           test -n "$files"
           # shellcheck disable=SC2086 # the list is split on purpose: one argument per test file (no spaces in test file names)
           node --test $files
