@@ -1171,6 +1171,7 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
   const tickets = [mkTicket(epic, plan.header.title || plan.slug, '', 0)];
   for (const t of plan.tasks) {
     const r = mkTicket(keyOf(t.id), t.title, epic, t.points);
+    if (t.lag) r.lag = t.lag; else delete r.lag; // kept on the ticket so a link added later (tracker, by hand) carries it too
     if (ledger) r.impl_status = status.get(t.id) || 'todo'; // a ledger without a line for the task: not started
     // no ledger: impl_status stays whatever the last ingest recorded (a workspace deleted after the final review must not reset progress)
     tickets.push(r);
@@ -1213,7 +1214,20 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
     if (!crossEdges.some((e) => e.consumer === keyOf(t.id) && e.producer === to)) crossEdges.push({ consumer: keyOf(t.id), producer: to, kind: EDGE_KIND, note: 'Extends', ...(t.lag ? { lag: t.lag } : {}) });
   }
   const replaced = replacedEdges(ex.edges), live = (e: Edge): boolean => !replaced.has(`${e.consumer}>${e.producer}`); // a split task's edge was replaced by edges between its parts (record split): the document still names the whole task
-  const edges: Edge[] = [...ex.edges.filter((e) => !(owned(e.consumer) && e.kind === EDGE_KIND)), ...newEdges.filter(live), ...crossEdges.filter((c) => live(c) && !newEdges.some((n) => n.consumer === c.consumer && n.producer === c.producer))];
+  const written = [...newEdges.filter(live), ...crossEdges.filter((c) => live(c) && !newEdges.some((n) => n.consumer === c.consumer && n.producer === c.producer))];
+  const restated = new Set(written.map((e) => `${e.consumer}>${e.producer}`)); // a pair the plan states replaces the link of another kind: one pair, one row
+  // the task's own Lag holds for every link into it, whoever recorded it; a lag the document no longer states goes with it
+  const inPlan = new Set(plan.tasks.map((t) => keyOf(t.id)));
+  const relag = (e: Edge): Edge => {
+    if (!inPlan.has(e.consumer)) return e;
+    const lag = lagOf.get(e.consumer.slice(epic.length + 1)), was = (prevTickets.get(e.consumer) as { lag?: unknown } | undefined)?.lag;
+    if (lag) return { ...e, lag };
+    if (was === undefined || e.lag !== was) return e;
+    const { lag: _gone, ...rest } = e;
+    return rest as Edge;
+  };
+  const kept = ex.edges.filter((e) => !(owned(e.consumer) && e.kind === EDGE_KIND && !tombstoned.has(e.consumer)) && !restated.has(`${e.consumer}>${e.producer}`));
+  const edges: Edge[] = [...kept.map(relag), ...written];
   for (const c of crossEdges) {
     const path = edgePath(edges, c.producer, c.consumer);
     if (path) errors.push(`dependency cycle across plans: ${[c.consumer, ...path].map((k) => oneLine(k, 80)).join(' -> ')} (Extends of ${oneLine(c.consumer, 80)} closes it; re-ingest refused)`);
@@ -1251,7 +1265,7 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
     return row;
   };
   const newRefs = [mkRef(epic, plan.header.spec ? [plan.header.spec] : [], null), ...plan.tasks.map((t) => mkRef(keyOf(t.id), t.files, { plan: plan.path, task: t.id }, t.noFiles))];
-  const refs = [...ex.refs.filter((r) => !owned(r.key)), ...newRefs];
+  const refs = [...ex.refs.filter((r) => !owned(r.key) || tombstoned.has(String(r.key))), ...newRefs]; // a tombstone outlives every re-read
 
   // schedule: existing rows are never changed, except a task's own Assignee under --reassign. New rows: --owner with a sprint (as before), and a
   // task `Assignee` when a sprint is known (task Sprint, plan Sprint, --sprint); an Assignee without a sprint is UNPLACED_ASSIGNEE and no row.

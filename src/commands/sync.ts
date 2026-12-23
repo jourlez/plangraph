@@ -135,10 +135,13 @@ async function sync(ctx: Ctx, args: Args<{ plan?: boolean }>): Promise<number> {
   return 1; // a drift finding is a negative answer: exit 1
 }
 
+/** The Lag each task declares (its plan's `**Lag:**` line, kept on the ticket). */
+const lagsOf = (tickets: ReadonlyArray<Record<string, unknown>>): Map<string, number> => new Map(tickets.flatMap((t) => (typeof t.lag === 'number' && t.lag > 0 ? [[String(t.key), t.lag] as const] : [])));
+
 /** `record link needs CONSUMER PRODUCER [--why TEXT | --remove]`: one edge by hand (CONSUMER needs PRODUCER). Keys are matched exactly. */
 function oneNeed(ctx: Ctx, consumer: string, producer: string, remove: boolean, why: string | undefined): number {
   needBrain(ctx);
-  const store = openStore(ctx), have = new Set((store.readValidated('ticket', {}) as Array<Record<string, unknown>>).map((t) => String(t.key)));
+  const store = openStore(ctx), tickets = store.readValidated('ticket', {}) as Array<Record<string, unknown>>, have = new Set(tickets.map((t) => String(t.key))), lag = lagsOf(tickets).get(consumer);
   const unknown = [consumer, producer].filter((k) => !have.has(k));
   if (unknown.length) throw usage(`no such ticket: ${unknown.map((k) => ident(k, 120)).join(', ')}`);
   if (consumer === producer) throw usage('a task cannot need itself');
@@ -151,7 +154,7 @@ function oneNeed(ctx: Ctx, consumer: string, producer: string, remove: boolean, 
     return 0;
   }
   if (there) { ctx.io.out(`already recorded: ${name}`); return 0; }
-  store.addRows('edge', [{ consumer, producer, kind: 'manual', note: oneLine(why ?? '', 200) || 'added by hand' }], { precheck: true });
+  store.addRows('edge', [{ consumer, producer, kind: 'manual', note: oneLine(why ?? '', 200) || 'added by hand', ...(lag ? { lag } : {}) }], { precheck: true });
   ctx.io.out(`recorded: ${name}; run plangraph maintain build, then plangraph check`);
   return 0;
 }
@@ -176,7 +179,8 @@ async function linkNeeds(ctx: Ctx, args: Args<{ 'from-tracker'?: boolean; write?
   if (rows.length > 10) ctx.io.out(`... and ${rows.length - 10} more`);
   if (!args.values.write) { ctx.io.out(`${head}; dry run, nothing written; add --write to record them as edges of kind tracker_blocks`); ctx.io.data?.({ missing: rows.length, written: 0 }, { next: [] }); return 0; }
   const store = openStore(ctx);
-  store.addRows('edge', rows, { precheck: true });
+  const lags = lagsOf(openStore(ctx).readKind('ticket', { defaults: false }) as Array<Record<string, unknown>>);
+  store.addRows('edge', rows.map((r) => ({ ...r, ...(lags.has(r.consumer) ? { lag: lags.get(r.consumer) as number } : {}) })), { precheck: true });
   ctx.io.out(`${head}; wrote ${rows.length} edge(s) of kind tracker_blocks; run plangraph maintain build, then plangraph check`);
   ctx.io.data?.({ missing: rows.length, written: rows.length }, { next: ['plangraph maintain build'] });
   return 0;
