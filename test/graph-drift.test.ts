@@ -175,4 +175,11 @@ test('record link needs --from-tracker: dry run lists, --write adds edges of kin
   assert.equal(run(d, ['maintain', 'build']).status, 0);
   assert.match(run(d, ['check', '--drift']).stdout, /no drift/);
   assert.match(run(d, ['record', 'link', 'needs', '--from-tracker']).stdout, /no tracker link is missing from the plan, nothing to add/);
+  // a link removed by hand stays removed, though the tracker still holds it; adding it again lifts that
+  assert.equal(run(d, ['record', 'link', 'needs', 'T-3', 'T-1', '--remove']).status, 0);
+  assert.equal(run(d, ['maintain', 'build']).status, 0);
+  assert.match(run(d, ['check', '--drift']).stdout, /no drift/);
+  assert.match(run(d, ['record', 'link', 'needs', '--from-tracker']).stdout, /nothing to add/);
+  assert.equal(run(d, ['record', 'link', 'needs', 'T-3', 'T-1']).status, 0);
+  assert.equal(run(d, ['record', 'link', 'needs', 'T-3', 'T-1', '--remove']).status, 0);
 });

@@ -289,11 +289,10 @@ export function proposeMove(model: Model, mv: MoveRequest, opts: WhatifOptions =
     return out;
   }
 
-  // What the requested ticket needs and that already is early enough for the new slot stays put: the room is made by other tickets. Only when no
-  // repair exists that way may such a producer move too.
+  // Among equally small repairs, the one that leaves alone what the requested ticket needs (and that is already early enough for the new slot):
+  // the room is made by other tickets.
   const keep = new Set((model.prods.get(key) || []).filter((p) => okTk(p) && !isClosed(model, p) && (base.get(p) as Slot).sprint + hd(model, (base.get(p) as Slot).owner, tgt.owner, key, p) <= tgt.sprint));
-  let hold = keep.size > 0;
-  const movable = (k: string): boolean => !pinned(k) && !(hold && keep.has(k));
+  const movable = (k: string): boolean => !pinned(k);
   // An option is {k, owner?, sprint?}. The requested ticket may only slip later (never change owner) and only with allowSlip.
   const canMove = (k: string, o: string, s: number, ov: Ov): boolean => {
     if (!movable(k)) return false;
@@ -351,7 +350,7 @@ export function proposeMove(model: Model, mv: MoveRequest, opts: WhatifOptions =
   const metrics = (ov: Ov, steps: number, nv: number) => {
     const slip = (ov.get(key)?.sprint ?? sprint) - sprint;
     let moved = 0; for (const k of ov.keys()) if (k !== key) moved++;
-    return { slip, moved, steps, nv };
+    return { slip, moved, held: [...keep].filter((k) => ov.has(k)).length, steps, nv };
   };
 
   function run(greedy: boolean): RunResult {
@@ -361,7 +360,7 @@ export function proposeMove(model: Model, mv: MoveRequest, opts: WhatifOptions =
       const c = closure(ov); if (c.dead) return;
       const sid = ser(c.ov); if (seen.has(sid)) return; seen.add(sid);
       const m = metrics(c.ov, steps, c.vs.length);
-      heap.push({ pr: greedy ? [m.nv, m.slip, m.moved, m.steps] : [m.slip, m.moved, m.steps], id: id++, c, steps });
+      heap.push({ pr: greedy ? [m.nv, m.slip, m.moved, m.held, m.steps] : [m.slip, m.moved, m.held, m.steps], id: id++, c, steps });
     };
     push(seed, 0);
     while (heap.size) {
@@ -375,7 +374,6 @@ export function proposeMove(model: Model, mv: MoveRequest, opts: WhatifOptions =
 
   let r = run(false), approx = false;
   if (r.exhausted) { approx = true; r = run(true); }
-  if (!r.ov && hold) { hold = false; approx = false; r = run(false); if (r.exhausted) { approx = true; r = run(true); } }
   if (!r.ov) {
     return { ok: false, moves: [], reasons: [...w.reasons.filter((x) => !x.warn), { code: 'NO_REPAIR', key, detail: r.infeasible ? 'no repair exists under the move rules' : `search budget ${budget} exhausted`, fix: r.infeasible ? 'allow earlier moves, owner changes, slip or overflow' : 'raise opts.budget' }], searchComplete: !!r.infeasible, nodes: r.pops };
   }

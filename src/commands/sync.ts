@@ -33,7 +33,8 @@ async function driftInput(ctx: Ctx): Promise<import('../../lib/graph/drift.ts').
   return {
     tickets: (all('SELECT "key", impl_status, summary, epic FROM ticket') as Array<{ key: string; impl_status: unknown; summary: unknown; epic: unknown }>).map((t) => ({ ...t, jira_status: plan.get(t.key) ?? '' })) as never, // the plan tier alone: drift compares the plan snapshot with the tracker (lib/done.ts)
     schedule: all(`SELECT "key", owner, sprint FROM schedule WHERE version='current'`),
-    edges: all('SELECT consumer, producer FROM edge'),
+    // a link removed by hand (`record link needs --remove`) counts as settled: the tracker still holding it is not drift, and --from-tracker does not bring it back
+    edges: [...all('SELECT consumer, producer FROM edge'), ...(all(`SELECT "key", json_extract(extra, '$.unlinked') AS u FROM ticket WHERE json_extract(extra, '$.unlinked') IS NOT NULL`) as Array<{ key: string; u: string }>).flatMap((t) => (JSON.parse(t.u) as string[]).map((producer) => ({ consumer: t.key, producer })))] as never,
     xrefs: all('SELECT "type", "id", sys, xid FROM xref'),
     obs: withHistoryObs(ctx, all('SELECT sys, xid, "type", fields, links, seen FROM obs')) as never, // the cache and the history tier of `ingest source jira`
     check: pushOf(ctx), sprintNo: (await import('./tracker-obs.ts')).sprintNo(ctx), closed: closedStatuses(ctx.config()), staleDays, today: isoDay(ctx.now()), identities, sites: aliasSites(ctx),
@@ -147,10 +148,17 @@ function oneNeed(ctx: Ctx, consumer: string, producer: string, remove: boolean, 
   if (unknown.length) throw usage(`no such ticket: ${unknown.map((k) => ident(k, 120)).join(', ')}`);
   if (consumer === producer) throw usage('a task cannot need itself');
   const name = `${ident(consumer, 120)} needs ${ident(producer, 120)}`;
+  const unlinked = (on: boolean): void => { // kept on the consumer, so a removal outlives the tracker's copy of the link
+    const t = tickets.find((x) => String(x.key) === consumer) as Record<string, unknown>, was = Array.isArray(t.unlinked) ? (t.unlinked as string[]) : [];
+    if (was.includes(producer) === on) return;
+    const list = on ? [...was, producer].sort() : was.filter((p) => p !== producer), { unlinked: _gone, ...rest } = t;
+    store.writeChangedWithDelta([{ kind: 'ticket', rows: tickets.map((x) => (x === t ? { ...rest, ...(list.length ? { unlinked: list } : {}) } : x)) as never, old: tickets as never }], undefined, { validate: true });
+  };
   const there = (store.readKind('edge', { defaults: false }) as Array<Record<string, unknown>>).find((e) => e.consumer === consumer && e.producer === producer);
   if (remove) {
     if (!there) { ctx.io.out(`no link to remove: the plan does not hold "${name}"`); return 1; }
     store.removeRows('edge', [{ consumer, producer }], { precheck: true });
+    unlinked(true);
     ctx.io.out(`removed: ${name}; run plangraph maintain build, then plangraph check`);
     return 0;
   }
@@ -160,6 +168,7 @@ function oneNeed(ctx: Ctx, consumer: string, producer: string, remove: boolean, 
     ctx.io.out(`lag ${gap}: ${name}; run plangraph maintain build, then plangraph check`);
     return 0;
   }
+  unlinked(false);
   if (there) { ctx.io.out(`already recorded: ${name}`); return 0; }
   store.addRows('edge', [{ consumer, producer, kind: 'manual', note: oneLine(why ?? '', 200) || 'added by hand', ...(lag ? { lag } : {}) }], { precheck: true });
   ctx.io.out(`recorded: ${name}; run plangraph maintain build, then plangraph check`);
