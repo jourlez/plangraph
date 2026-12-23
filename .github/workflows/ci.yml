@@ -480,3 +480,45 @@ jobs:
           name: ci-green-${{ steps.tree.outputs.tree }}
           path: green/sha
           retention-days: 14
+  # A release pull request (one that changes the plugin version) also runs the full Windows suite here, beside everything else, and records it by the tested tree:
+  # release.yml then finds the record and does not run it again after the tag.
+  release-scope:
+    name: is this a release pull request
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      release: ${{ steps.version.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2 # the merge commit and its base
+      - id: version
+        run: |
+          release=false
+          if ! git diff --quiet HEAD^1 HEAD -- .claude-plugin/plugin.json; then release=true; fi
+          echo "release=$release" >> "$GITHUB_OUTPUT"; echo "release pull request: $release"
+  windows-full:
+    needs: release-scope
+    if: needs.release-scope.outputs.release == 'true'
+    uses: ./.github/workflows/windows.yml
+  windows-record:
+    name: record the tree the Windows suite passed on
+    needs: windows-full
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: tree
+        run: |
+          echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+          mkdir windows-green
+          printf '%s\n' "$GITHUB_SHA" > windows-green/sha
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-green-${{ steps.tree.outputs.tree }}
+          path: windows-green/sha
+          retention-days: 14

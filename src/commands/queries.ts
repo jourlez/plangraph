@@ -391,7 +391,11 @@ async function censusLines(ctx: Ctx, lots: boolean): Promise<{ lines: string[]; 
   try {
     const planRel = path.relative(ctx.root, ctx.dir).split(path.sep).join('/'), inPlan = planRel !== '' && !planRel.startsWith('..');
     const own = (p: string): boolean => (inPlan && (p === planRel || p.startsWith(`${planRel}/`))) || p === '.claude' || p.startsWith('.claude/') || p.includes('/.claude/'); // plangraph's own files: never census input
-    const stored = new Set(rows.map((r) => r.path).filter((p) => !own(p))), fresh = new Set(C.listNames(ctx.root, C.cachePaths(ctx).rel).map((n) => n.path).filter((p) => !own(p)));
+    const stored = new Set(rows.map((r) => r.path).filter((p) => !own(p))), cacheRel = C.cachePaths(ctx).rel;
+    const { workspaceRepos } = await import('./workspace-repos.ts'); // the census covers the clones below the folder: so does this comparison
+    const names = C.listNames(ctx.root, cacheRel).map((n) => n.path);
+    for (const dir of workspaceRepos(ctx.root, ctx.dir).repos) { const rel = path.relative(ctx.root, dir).split(path.sep).join('/'); for (const n of C.listNames(dir, cacheRel)) names.push(`${rel}/${n.path}`); }
+    const fresh = new Set(names.filter((p) => !own(p)));
     for (const p of fresh) if (!stored.has(p)) added++;
     for (const p of stored) if (!fresh.has(p)) removed++;
   } catch { /* not a git repository here: nothing to compare with */ }

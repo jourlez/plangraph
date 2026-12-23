@@ -15,6 +15,7 @@ jobs:
       actions: read
     outputs:
       green: ${{ steps.find.outputs.green }}
+      windows: ${{ steps.find.outputs.windows }}
     steps:
       - id: find
         env:
@@ -25,6 +26,8 @@ jobs:
           tree=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq .tree.sha 2>/dev/null || echo none)
           repo_id=$(gh api "repos/$GITHUB_REPOSITORY" --jq .id 2>/dev/null || echo 0)
           if [ "$tree" != none ]; then
+            win=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=windows-green-$tree&per_page=10" --jq "[.artifacts[] | select(.expired == false and .workflow_run.head_repository_id == $repo_id)] | length" 2>/dev/null || echo 0)
+            if [ "${win:-0}" -ge 1 ]; then echo "windows=true" >> "$GITHUB_OUTPUT"; echo "the Windows suite already passed on tree $tree: not repeated"; fi
             hit=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=ci-green-$tree&per_page=10" --jq "[.artifacts[] | select(.expired == false and .workflow_run.head_repository_id == $repo_id)] | length" 2>/dev/null || echo 0)
             if [ "${hit:-0}" -ge 1 ]; then echo "green=true" >> "$GITHUB_OUTPUT"; echo "a pull request run of this repository already passed on tree $tree: CI not repeated"; exit 0; fi
           fi
@@ -46,15 +49,17 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-  # The full Windows suite (10 shards) runs for every release, whether or not main's CI run was reused: a push runs only the Windows smoke job.
+  # The full Windows suite (10 shards) runs for every release: in the release pull request (ci.yml windows-full), else here. A push runs only the Windows smoke job.
   windows:
+    needs: gate
+    if: needs.gate.outputs.windows != 'true'
     uses: ./.github/workflows/windows.yml
     permissions:
       contents: read
   release:
     needs: [gate, verify, windows]
     # verify is skipped when the gate found a green run; it must not have failed or been cancelled
-    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.windows.result == 'success' && (needs.verify.result == 'success' || needs.verify.result == 'skipped') }}
+    if: ${{ !cancelled() && needs.gate.result == 'success' && (needs.windows.result == 'success' || needs.windows.result == 'skipped') && (needs.verify.result == 'success' || needs.verify.result == 'skipped') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:

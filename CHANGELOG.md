@@ -4,6 +4,17 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [4.4.1] - 2026-12-23
+
+### Changed
+- A release pull request (one that changes the version) also runs the full Windows suite, beside the other checks, and records it by the tested tree; the release run finds the record and does not repeat it after the tag.
+
+### Fixed
+- `check` reported `CENSUS_STALE` forever in a workspace with clones: it listed only the project repository while the census covers every clone.
+- A repository entry an older version recorded for the graph directory is removed by the next setup scan.
+- Takeover leaves saved plan documents unread whenever tasks are linked to tracker issues, not only after `ingest adopt`.
+- `record tracker sync` takes the Sprint and story point field ids from the fetched field list when the config names none.
+
 ## [4.4.0] - 2026-12-23
 
 The six findings of a second field report are fixed, and large plans (tested at 171 repositories, 200,000 history rows and 40,000 tickets) are much faster.

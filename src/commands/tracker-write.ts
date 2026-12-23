@@ -16,6 +16,8 @@ import { oneLine } from '../../lib/sanitize.ts';
 import { PlangraphError } from '../errors.ts';
 import { newestObs, newestPerTicket, sprintNo, sysName } from './tracker-obs.ts';
 import { historySprintRows, pointsOf } from '../../lib/status-derive.ts';
+import { pickJiraFields } from '../../lib/fetch/jira.ts';
+import { readHistory } from '../../lib/history/shards.ts';
 import { resolve } from '../../lib/identity.ts';
 import { identityMapOf } from './shared.ts';
 import { reopenedAt, reopenStands, trackerStatuses, verifiedAt } from './done-source.ts';
@@ -38,6 +40,9 @@ interface TrackerCfg { push: PushField[]; project: string; issueType: string; ep
 const CUSTOM = /^customfield_\d{1,9}$/;
 /** config.json `tracker`: push (default sprint, assignee, points, parent), project, issue_type, epic_type, close_to, reopen_to, fields {sprint, points}, authorize. */
 function trackerCfg(ctx: Ctx): TrackerCfg {
+  // the site's own field list, when `ingest source jira` read it: config still wins
+  let found: { sprint?: string; points?: string } = {};
+  try { found = pickJiraFields(readHistory(ctx.dir, 'field').map((r) => ({ id: String(r.id).replace(/^jira:/, ''), name: r.name, schema: r.schema }))); } catch { /* no history tier */ }
   const all = ctx.config() as unknown as Rec, t = (all.tracker !== null && typeof all.tracker === 'object' ? all.tracker : {}) as Rec;
   const fetchJira = (all.fetch !== null && typeof all.fetch === 'object' ? ((all.fetch as Rec).jira ?? {}) : {}) as Rec;
   let push: PushField[] = [...DEFAULT_PUSH];
@@ -52,7 +57,7 @@ function trackerCfg(ctx: Ctx): TrackerCfg {
   const project = str(t.project);
   if (project !== '' && !/^[A-Z][A-Z0-9_]{0,23}$/.test(project)) throw usage('config tracker.project must be a project key such as ABC');
   return { push, project, issueType: str(t.issue_type) || 'Task', epicType: str(t.epic_type) || 'Epic', epicPrefix: typeof t.epic_prefix === 'string' ? t.epic_prefix.slice(0, 40) : '', closeTo: str(t.close_to) || 'Done', reopenTo: str(t.reopen_to) || 'To Do',
-    sprintField: field(fields.sprint, fetchJira.sprint_field, 'sprint'), pointsField: field(fields.points, fetchJira.story_points_field, 'points'), createFields: cf as Record<string, unknown>, authorize: parseAuthorize(t.authorize) };
+    sprintField: field(fields.sprint, fetchJira.sprint_field, 'sprint') ?? found.sprint, pointsField: field(fields.points, fetchJira.story_points_field, 'points') ?? found.points, createFields: cf as Record<string, unknown>, authorize: parseAuthorize(t.authorize) };
 }
 
 // ---------------------------------------------------------------- plan and tracker sides

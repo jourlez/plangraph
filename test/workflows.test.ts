@@ -89,9 +89,9 @@ test('every reusable-workflow caller grants every permission the called workflow
 test('ci.yml: the parallel jobs, their commands and gates', () => {
   const t = read('workflows', 'ci.yml');
   assert.match(t, /workflow_call:/);
-  assert.deepEqual(jobNames(t), ['unit-shard', 'unit', 'slow', 'static', 'macos', 'macos-smoke', 'windows-smoke', 'compat', 'floor', 'mutation-shard', 'mutation', 'secrets', 'release-dry-run', 'green']);
-  assert.deepEqual(jobNames(t).filter((n) => /^ {4}needs:/m.test(job(t, n))), ['unit', 'mutation', 'release-dry-run', 'green'], 'every CI job starts at once but the merges of the unit and mutation slices, the dry run and the record of the tested tree');
-  assert.deepEqual(jobNames(t).filter((n) => /^ {4}if:/m.test(job(t, n))), ['macos', 'release-dry-run', 'green'], 'every other CI job always runs; the full macos suite is weekly and on demand only');
+  assert.deepEqual(jobNames(t), ['unit-shard', 'unit', 'slow', 'static', 'macos', 'macos-smoke', 'windows-smoke', 'compat', 'floor', 'mutation-shard', 'mutation', 'secrets', 'release-dry-run', 'green', 'release-scope', 'windows-full', 'windows-record']);
+  assert.deepEqual(jobNames(t).filter((n) => /^ {4}needs:/m.test(job(t, n))), ['unit', 'mutation', 'release-dry-run', 'green', 'windows-full', 'windows-record'], 'every CI job starts at once but the Windows suite of a release pull request, the merges of the unit and mutation slices, the dry run and the record of the tested tree');
+  assert.deepEqual(jobNames(t).filter((n) => /^ {4}if:/m.test(job(t, n))), ['macos', 'release-dry-run', 'green', 'release-scope', 'windows-full'], 'every other CI job always runs; the full macos suite is weekly and on demand only');
   for (const [name, cmds] of ([
     ['unit-shard', ['node scripts/coverage-shard.ts run']],
     ['unit', ['node scripts/coverage-shard.ts merge slices', 'actions/download-artifact@']],
@@ -304,8 +304,8 @@ test('ci.yml: the mutation run is 3 slices on ubuntu, same Node and uv setup, 30
 
 test('ci.yml: every job has a timeout; concurrency cancels superseded runs but never on main', () => {
   const t = read('workflows', 'ci.yml');
-  assert.deepEqual(jobNames(t).filter((n) => !/^ {4}timeout-minutes: \d+\b/m.test(job(t, n))), [], 'a job without a timeout');
-  for (const [name, mins] of ([['unit-shard', 30], ['unit', 10], ['slow', 30], ['static', 10], ['macos', 30], ['compat', 30], ['floor', 5], ['mutation-shard', 30], ['mutation', 5], ['secrets', 10], ['release-dry-run', 10], ['green', 5]] as Array<[string, number]>)) {
+  assert.deepEqual(jobNames(t).filter((n) => !/^ {4}timeout-minutes: \d+\b/m.test(job(t, n))), ['windows-full'], 'a job without a timeout (a called workflow cannot carry one: windows.yml sets its own)');
+  for (const [name, mins] of ([['unit-shard', 30], ['unit', 10], ['slow', 30], ['static', 10], ['macos', 30], ['compat', 30], ['floor', 5], ['mutation-shard', 30], ['mutation', 5], ['secrets', 10], ['release-dry-run', 10], ['green', 5], ['release-scope', 5], ['windows-record', 5]] as Array<[string, number]>)) {
     assert.match(job(t, name), new RegExp(`^ {4}timeout-minutes: ${mins}\\b`, 'm'), `${name} timeout`);
   }
   assert.match(t, /^concurrency:\n {2}group: .+\n {2}cancel-in-progress: \$\{\{ github\.ref != 'refs\/heads\/main' \}\}$/m);
@@ -418,9 +418,15 @@ test('windows.yml: the full Windows suite is sharded, runs for every release, we
   assert.match(j, /fail-fast: false/);
   // a release is never tagged without it: the job is not skipped when the gate reuses main's CI run, and the release job needs it
   assert.match(job(r, 'windows'), /^ {4}uses: \.\/\.github\/workflows\/windows\.yml$/m);
-  assert.ok(!/^ {4}if:/m.test(job(r, 'windows')), 'the full Windows suite runs for every release');
+  // skipped only when the release pull request already ran it on the very same tree
+  assert.match(job(r, 'windows'), /^ {4}if: needs\.gate\.outputs\.windows != 'true'$/m);
+  assert.match(job(r, 'gate'), /windows-green-\$tree[\s\S]*\.workflow_run\.head_repository_id == \$repo_id/, 'the record is named by the tree and comes from this repository');
+  const ci = read('workflows', 'ci.yml');
+  assert.match(job(ci, 'windows-full'), /if: needs\.release-scope\.outputs\.release == 'true'/);
+  assert.match(job(ci, 'windows-record'), /needs: windows-full/);
+  assert.match(job(ci, 'windows-record'), /name: windows-green-\$\{\{ steps\.tree\.outputs\.tree \}\}/);
   assert.match(job(r, 'release'), /needs: \[gate, verify, windows\]/);
-  assert.match(job(r, 'release'), /needs\.windows\.result == 'success'/);
+  assert.match(job(r, 'release'), /needs\.windows\.result == 'success' \|\| needs\.windows\.result == 'skipped'/);
 });
 
 test('ci.yml green and release.yml gate: a pull request run records the tested tree, the gate accepts only that, from this repository', () => {

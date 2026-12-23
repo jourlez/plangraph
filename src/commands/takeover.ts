@@ -179,9 +179,11 @@ const BODIES: Record<Step, Body> = {
     for (const [dir, id] of cloneIds(ws.repos)) {
       must(await run(ctx, repoCmds, 'repo', ['scan', dir], { id }), `repo scan ${relOf(ctx, dir)}`);
     }
-    if (ws.excluded.length) { // a repository an earlier run recorded from a folder now excluded leaves the plan
-      const gone = new Set(ws.excluded.flatMap((d) => [`repo:${slugOf(path.basename(d))}`, `repo:${slugOf(`${path.basename(path.dirname(d))}-${path.basename(d)}`)}`]));
-      for (const d of [ctx.root, ...ws.repos]) { gone.delete(`repo:${slugOf(path.basename(d))}`); }
+    // a repository an earlier run (or version) recorded from a folder now excluded, or from the graph directory itself (a private repository in workspace mode), leaves the plan
+    const gone = new Set(ws.excluded.flatMap((d) => [`repo:${slugOf(path.basename(d))}`, `repo:${slugOf(`${path.basename(path.dirname(d))}-${path.basename(d)}`)}`]));
+    if (fs.existsSync(path.join(ctx.dir, '.git'))) gone.add(`repo:${slugOf(path.basename(ctx.dir))}`);
+    for (const d of [ctx.root, ...ws.repos]) gone.delete(`repo:${slugOf(path.basename(d))}`);
+    if (gone.size) {
       const store = openStore(ctx), rows = store.readKind('repo', { defaults: false }), kept = rows.filter((r) => !gone.has(String(r.id)));
       if (kept.length !== rows.length) store.writeKind('repo', kept, { precheck: true });
     }
@@ -251,12 +253,13 @@ const BODIES: Record<Step, Body> = {
     const all = [ctx.root, ...workspaceRepos(ctx.root, ctx.dir, opts.exclude ?? []).repos].flatMap((d) => mdIn(path.join(d, 'docs', 'superpowers', 'plans'), /\.md$/i)), plans = all.slice(0, cap);
     if (!plans.length) return SKIP;
     // a plan adopted from the tracker is the scope: saved documents (old and finished plans among them) widen it only when the owner says so
-    if (!opts.plans && openStore(ctx).readKind('ticket', { defaults: false }).some((t) => t.verdict_source === 'tracker-adopt')) {
+    const tracked = (): boolean => { const st = openStore(ctx); return st.readKind('ticket', { defaults: false }).some((t) => t.verdict_source === 'tracker-adopt') || st.readKind('xref', { defaults: false }).some((x) => x.type === 'ticket' && String(x.sys).split(':')[0] === 'jira'); };
+    if (!opts.plans && tracked()) {
       const SP = await import('../../lib/integrations/superpowers.ts');
       const listed = plans.map((f) => { let n = 0; try { n = SP.parsePlan(SP.readSpFile(f, { max: SP.LIMITS.planBytes }), relOf(ctx, f)).tasks.length; } catch { /* no task headings */ } return { f: relOf(ctx, f), n }; }).filter((p) => p.n > 0);
       if (!listed.length) return SKIP;
       ctx.io.outBlock(fenceBlock('saved-plans', listed.slice(0, 15).map((p) => oneLine(`${p.f} (${p.n} tasks)`, 200))));
-      return { skip: `${listed.length} saved plan(s) with ${listed.reduce((a, p) => a + p.n, 0)} task(s) not read: the plan was adopted from the tracker; read them with plangraph setup takeover --redo --plans` };
+      return { skip: `${listed.length} saved plan(s) with ${listed.reduce((a, p) => a + p.n, 0)} task(s) not read: the plan's tasks follow the tracker; read them with plangraph setup takeover --redo --plans` };
     }
     let bad: string | undefined;
     for (const f of plans) {
