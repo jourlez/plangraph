@@ -24,7 +24,7 @@ Exit codes: 0 ok (proved, or feasible within the target end sprint), 1 infeasibl
 Output: --out is the JSON array [{item, owner, sprint}] that `plangraph maintain schedule` reads; metadata goes to <out>.meta.json
 (or into {"schedule":..., "meta":...} with --format object).
 """
-import argparse, copy, errno, hashlib, heapq, io, json, math, os, random, re, sqlite3, stat, subprocess, sys, tempfile, threading, time, urllib.parse
+import argparse, copy, datetime, errno, hashlib, heapq, io, json, math, os, random, re, sqlite3, stat, subprocess, sys, tempfile, threading, time, urllib.parse
 from decimal import Decimal, InvalidOperation
 from fractions import Fraction
 
@@ -331,7 +331,8 @@ def load_raw(a):
         cfgp = a.config or os.path.join(d, 'config.json')
         tickets = read_jsonl(os.path.join(d, 'tickets.jsonl'))
         edges = [(e['consumer'], e['producer'], e.get('kind', ''), e.get('lag')) for e in read_jsonl(os.path.join(d, 'edges.jsonl'))]
-        sprints = [(r.get('n'), r.get('state')) for r in read_jsonl(os.path.join(d, 'sprints.jsonl'))]
+        srows = read_jsonl(os.path.join(d, 'sprints.jsonl'))
+        sprints = [(r.get('n'), r.get('state')) for r in srows]; dates = [(r.get('n'), r.get('start'), r.get('end')) for r in srows]
         people = read_jsonl(os.path.join(d, 'people.jsonl')); capacity = read_jsonl(os.path.join(d, 'capacity.jsonl'))   # absent files: no person nodes, no capacity rows
         sched = {}
         for r in read_jsonl(os.path.join(d, 'schedule.jsonl')):
@@ -343,7 +344,10 @@ def load_raw(a):
         try:
             tickets = [dict(zip(('key', 'sp', 'jira_status', 'owner', 'sprint', 'impl_status'), r)) for r in
                        db.execute('SELECT key, sp, jira_status, owner, sprint, impl_status FROM ticket ORDER BY key')]
-            sprints = [tuple(r) for r in db.execute('SELECT n, state FROM sprint')]
+            sprints = [tuple(r) for r in db.execute('SELECT n, state FROM sprint')]; dates = [tuple(r) for r in db.execute('SELECT n, start, "end" FROM sprint')]
+            due = {k: v for k, v in db.execute("SELECT key, json_extract(extra, '$.due') FROM ticket") if v}
+            for t in tickets:
+                if t['key'] in due: t['due'] = due[t['key']]
             people = [dict(zip(('id', 'name', 'active'), r)) for r in db.execute('SELECT id, name, active FROM person ORDER BY id')]
             capacity = [dict(zip(('person', 'sprint', 'sp'), r)) for r in db.execute('SELECT person, sprint, sp FROM capacity ORDER BY person, sprint')]
             edges = [tuple(r) for r in db.execute('SELECT consumer, producer, kind, lag FROM edge')]
@@ -355,8 +359,20 @@ def load_raw(a):
     if text is None: raise invalid(f'config not found: {cfgp}')
     cfg = json.loads(text)
     gate_rows(cfg, sprints)
+    cfg['_sprint_dates'] = dates
     cfg['_people'] = [r for r in people if isinstance(r, dict)]; cfg['_capacity'] = [r for r in capacity if isinstance(r, dict)]   # private keys like _closed_sprints: prepare() reads them, load_raw keeps its four results
     return tickets, edges, sched, cfg
+
+
+def due_sprint(due, dates, length):
+    """lib/due.ts dueSprint: the last sprint starting on or before `due`; past the last dated sprint count on in sprints of `length` days; None when no sprint has dates."""
+    day = lambda x: datetime.date.fromisoformat(x[:10]).toordinal()
+    try:
+        d = day(due); rows = sorted((n, day(s), day(e)) for n, s, e in dates if isinstance(n, int) and isinstance(s, str) and isinstance(e, str))
+    except (ValueError, TypeError): return None
+    if not rows: return None
+    if d > rows[-1][2]: return rows[-1][0] + (d - rows[-1][2] - 1) // length + 1
+    return next((n for n, s, _ in reversed(rows) if s <= d), rows[0][0])
 
 
 def gate_rows(cfg, sprints):
@@ -555,6 +571,11 @@ def prepare(a, tickets, edges_raw, sched, cfg):
     if dco == 'ignore': pr.live = [(c, p) for c, p in pr.live if c not in pr.closed]
     pr.done_ignored = dco == 'ignore'
     pr.S0 = sprint_num(cfg.get('first_sprint', 1), 'first_sprint')   # free (not frozen) tickets go to sprint S0 or later: no new work lands in a past sprint
+    ln = cfg.get('sprint_length_days'); ln = ln if isinstance(ln, int) and ln > 0 else 14
+    pr.due = {}
+    for i, t in enumerate(tickets):   # an open, free ticket with a due date ends by that sprint; a day already gone means the first sprint
+        by = due_sprint(t['due'], cfg.get('_sprint_dates') or [], ln) if isinstance(t.get('due'), str) and i not in pr.closed else None
+        if by is not None: pr.due[i] = max(by, pr.S0)
     st_raw = cfg.get('started_statuses', list(DEFAULT_STARTED))
     if not isinstance(st_raw, list) or not all(isinstance(x, str) for x in st_raw): raise invalid('started_statuses must be a list of status names')
     # a started ticket (not closed, not frozen, with a current slot at or after first_sprint) keeps its owner and sprint: a hard constraint of the model and of verify(), not a frozen ticket
@@ -583,7 +604,7 @@ def prepare(a, tickets, edges_raw, sched, cfg):
                     'edges': [[pr.T[c], pr.T[p]] for c, p in pr.edges], 'cur': sorted([pr.T[i], v[0], v[1]] for i, v in pr.cur.items()),
                     'base': [pr.baseline_name, sorted([pr.T[i], v[0], v[1]] for i, v in base.items())], 'frozen': sorted(pr.T[i] for i in frozen),
                     'cfg': [pr.S0, pr.target, caps, cfg.get('min_per_sprint', {}), cfg.get('minimize_load_of'), pr.balance]}
-                   | ({'stage_order': so} if so is not None else {}) | ({'scale': F} if F != 1 else {}) | ({'repair': pr.repair} if pr.repair is not None else {}) | ({'stable': pr.end_floor} if pr.stable else {}) | ({'started': sorted(pr.T[i] for i in pr.started)} if pr.started else {}) | ({'handoff': pr.handoff} if pr.handoff != 1 else {}) | ({'capacity': sorted([w, n_, v] for (w, n_), v in pr.cap_rows.items())} if pr.cap_rows else {}) | ({'inactive': sorted(pr.P[i] for i in pr.inactive)} if pr.inactive else {}),   # only when set: existing hashes stay
+                   | ({'stage_order': so} if so is not None else {}) | ({'scale': F} if F != 1 else {}) | ({'repair': pr.repair} if pr.repair is not None else {}) | ({'due': sorted([pr.T[i], v] for i, v in pr.due.items())} if pr.due else {}) | ({'stable': pr.end_floor} if pr.stable else {}) | ({'started': sorted(pr.T[i] for i in pr.started)} if pr.started else {}) | ({'handoff': pr.handoff} if pr.handoff != 1 else {}) | ({'capacity': sorted([w, n_, v] for (w, n_), v in pr.cap_rows.items())} if pr.cap_rows else {}) | ({'inactive': sorted(pr.P[i] for i in pr.inactive)} if pr.inactive else {}),   # only when set: existing hashes stay
                    sort_keys=True, separators=(',', ':'))
     pr.input_hash = hashlib.sha256(h.encode()).hexdigest()
     return pr
@@ -712,6 +733,8 @@ def verify(pr, assign):
         i = pr.ix.get(key)
         if i is None or not isinstance(sprint, int) or isinstance(sprint, bool) or sprint < pr.S0 or i in pr.closed or i in pr.frozen: continue
         if sprint in pr.closed_sprints: bad.append(f'{key} sprint {sprint} is closed')
+    for i, by in getattr(pr, 'due', {}).items():
+        if i not in pr.frozen and pr.T[i] in place and isinstance(place[pr.T[i]][1], int) and place[pr.T[i]][1] > by: bad.append(f'due {pr.T[i]}: S{place[pr.T[i]][1]} is after S{by}')
     for c, p in pr.edges:
         kc, kp = pr.T[c], pr.T[p]
         if p in pr.closed or (c in pr.frozen and p in pr.frozen) or (pr.done_ignored and c in pr.closed): continue   # a closed producer, two frozen tickets, or (done_consumer_links: ignore) a Done consumer: history, no constraint
@@ -945,6 +968,8 @@ def build(pr, cp, horizon, links, soft=False):
                 cx.aux.append((y, lambda f, p=p, s=lo + k, ids=tuple(i for _, i in ndt): int(any(f[i] == (p, s) for i in ids))))
                 continue
             if const[p][k] + sum(w for _, w in terms[p][k]) > cap: m.Add(e + const[p][k] <= cap)
+    for i, by in pr.due.items():
+        if i not in pr.frozen: m.Add(cx.spr[i] <= by)
     cx.d = []
     big = horizon - lo + 2
     for c, p in links:

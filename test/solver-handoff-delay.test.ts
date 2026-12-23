@@ -155,3 +155,16 @@ test('a lag on a link that a longer path implies still binds: the reduction keep
   const at = new Map((JSON.parse(fs.readFileSync(out, 'utf8')) as Array<{ item: string; sprint: number }>).map((x) => [x.item, x.sprint]));
   assert.ok((at.get('C') as number) >= (at.get('A') as number) + 1, JSON.stringify([...at]));
 });
+
+test('a due date binds: the task and what it needs are placed by the sprint that holds the day, whatever else wants that sprint', { skip: SKIP, timeout: 300000 }, () => {
+  const dir = path.join(tmpRoot, `p${counter++}`); fs.mkdirSync(dir, { recursive: true });
+  wjl(path.join(dir, 'tickets.jsonl'), [tk('A', 'Ana', 10), tk('B', 'Ana', 10), { ...tk('Z', 'Ana', 10), due: '2026-01-09' }]);
+  wjl(path.join(dir, 'edges.jsonl'), []);
+  wjl(path.join(dir, 'sprints.jsonl'), [{ n: 1, start: '2026-01-05', end: '2026-01-16' }]);
+  wjl(path.join(dir, 'schedule.jsonl'), ['A', 'B', 'Z'].map((k, i) => ({ version: 'current', key: k, owner: 'Ana', sprint: i + 1 })));
+  fs.writeFileSync(path.join(dir, 'config.json'), config(''));
+  const out = path.join(dir, 'out.json');
+  const r = spawnSync(RUN, ['--jsonl-dir', dir, '--out', out, '--time', '20', '--deterministic'], { encoding: 'utf8', timeout: 300000, cwd: tmpRoot });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal((JSON.parse(fs.readFileSync(out, 'utf8')) as Array<{ item: string; sprint: number }>).find((x) => x.item === 'Z')?.sprint, 1);
+});
