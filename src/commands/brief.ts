@@ -16,7 +16,7 @@ import { readModules } from '../../lib/modules/store.ts';
 import { newestObs, sysName } from './tracker-obs.ts';
 import { progressRows } from './progress-view.ts';
 import { pullRequests, trackerKeys } from './drift-code.ts';
-import { needBrain, usage } from './shared.ts';
+import { needBrain, usage, indexKind } from './shared.ts';
 import type { Ctx } from '../context.ts';
 
 const STALE_DAYS = 14, CANDIDATES = 10;
@@ -59,7 +59,7 @@ export function moduleBrief(ctx: Ctx, o: { module: string }): number {
     trustPct = t?.pct ?? null;
   }
   const recent = prs.filter((r) => r.merged && r.keys.some((k) => keys.has(k))).sort((a, b) => (a.mergedAt < b.mergedAt ? 1 : a.mergedAt > b.mergedAt ? -1 : b.number - a.number)).map((r) => ({ number: r.number, mergedAt: r.mergedAt }));
-  const extras = loadExtras(ctx, { model: got.model }), satisfied = new Set(extras.requirements.filter((q) => q.satisfiedBy.some((k) => mineKeys.has(k))).map((q) => q.id));
+  const extras = loadExtras(ctx, { model: got.model, index: indexKind(ctx) }), satisfied = new Set(extras.requirements.filter((q) => q.satisfiedBy.some((k) => mineKeys.has(k))).map((q) => q.id));
   const decisions = extras.decisions.filter((d) => d.affects.some((a) => satisfied.has(a))).map((d) => ({ id: d.id, status: str(d.status) }));
   const prefixes = mod.paths.map(prefixOf).filter(Boolean), documents: Array<{ sys: string; xid: string; title: string; fetched: string }> = [];
   for (const d of newestObs(ctx).values()) {

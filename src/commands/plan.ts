@@ -9,7 +9,7 @@ import { openStore, kindFile } from '../../lib/planstore.ts';
 import type { Kind } from '../../lib/planstore.ts';
 import { oneLine, ident, sanitizeText } from '../../lib/sanitize.ts';
 import { PlangraphError } from '../errors.ts';
-import { buildIndex, openIndex, stampFingerprint, stampContent, sidecarsOf, INDEX_FILE, SIDECARS } from '../db.ts';
+import { buildIndex, indexRows, openIndex, stampFingerprint, stampContent, sidecarsOf, INDEX_FILE, SIDECARS } from '../db.ts';
 import { checkRepoPath } from '../../lib/gitsafe.ts';
 import { NODE_FLOOR, nodeSupported } from '../floor.js';
 import { claudeSnippet } from '../../lib/steer.ts';
@@ -29,7 +29,6 @@ import type { DetectedTool } from '../../lib/integrations/detect.ts';
 import { diffSchedules, slotRowsOf } from '../../lib/changes.ts';
 import { writeScheduleText, metaOf, printMoved } from './schedule-write.ts';
 import type { ScheduleMeta } from './schedule-write.ts';
-import type { IndexHandle } from '../db.ts';
 import { withSprintNumber } from './sprint-word.ts';
 import { hardenApplied } from './harden.ts';
 import { carriedOver } from '../../lib/sprint-now.ts';
@@ -239,14 +238,6 @@ async function scheduleLoad(ctx: Ctx, args: Args<{ meta?: string; reason?: strin
 }
 
 /** The rows of one index table as the text stores them: NULL columns stay absent, `extra` holds the unknown fields and the exact values a column could not keep (src/db.ts rowOf). */
-function indexRows(d: IndexHandle, table: string, order: string): Array<Record<string, unknown>> {
-  return (d.all(`SELECT * FROM ${table} ORDER BY ${order}`) as Array<Record<string, unknown>>).map((row) => {
-    const { extra, ...known } = row; const r: Record<string, unknown> = Object.create(null); // null-prototype: a stored "__proto__" key stays a plain key
-    for (const [k, v] of Object.entries(known)) if (v !== null) r[k] = v;
-    if (extra != null) { const o = JSON.parse(extra as string); for (const k of Object.keys(o)) Object.defineProperty(r, k, { value: o[k], enumerable: true, writable: true, configurable: true }); }
-    return r;
-  });
-}
 
 // ---- text <-> index ----
 const EXPORT: Array<[Kind, string]> = [['ticket', 'key'], ['schedule', 'version,key'], ['edge', 'consumer,producer'], ['evidence', 'key,source,rowid'], ['finding', 'key,kind,text'], ['meta', 'k']];

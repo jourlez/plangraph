@@ -4,6 +4,9 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+### Faster on large plans
+- `ticket`, `status`, `map`, `brief` and the flow marks read links, references, requirements and repositories from the index instead of parsing every node file. On 20,000 tickets `ticket` went from 1.59 s to 0.43 s and `status` from 1.25 s to 0.49 s.
+
 ### Fixed
 - `ingest adopt --criteria` loaded nothing: criteria written as bullets or checkboxes had no id. Each now gets a stable one (`PRJ-AC1201`), is linked to its task (also one adopted earlier), and one summary line replaces a warning per file.
 - `setup takeover --exclude` never reached the steps (only `--no-fetch` was passed on). The list is kept in `config.json` `workspace.exclude`, every step and reader honours it, and repositories an earlier run recorded from an excluded folder are removed.

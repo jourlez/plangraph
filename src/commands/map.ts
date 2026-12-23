@@ -1,6 +1,6 @@
 // plangraph status [--repo ID] [-v] [--json]: the bounded repository digest (lib/digest.ts buildMap), at most 500 estimated tokens. Read-only.
 import { buildMap, render, MAP_BUDGET } from '../../lib/digest.ts';
-import { modelFromDb, needBrain, verbose } from './shared.ts';
+import { modelFromDb, needBrain, verbose, indexKind } from './shared.ts';
 import { loadExtras } from '../../lib/extras.ts';
 import { doneCounts } from './done-source.ts';
 import { lagText, trackerLag } from './sync.ts';
@@ -13,7 +13,7 @@ import type { CommandMap } from '../registry.ts';
 
 async function map(ctx: Ctx, args: Args<{ repo?: string }>): Promise<number> {
   needBrain(ctx);
-  const model = modelFromDb(ctx), extras = loadExtras(ctx, { model });
+  const model = modelFromDb(ctx), extras = loadExtras(ctx, { model, index: indexKind(ctx) });
   const fp = (ctx.db() as { fingerprint?: string }).fingerprint;
   const done = doneCounts(ctx, model), lag = await trackerLag(ctx, model), co = carriedOver(model);
   // where each number comes from: the plan's own status wins when a ticket has one, the tracker (fetch cache and history tier) answers for a ticket whose plan status is empty; what the tracker closed

@@ -12,7 +12,8 @@ import { depsFromModel } from '../../lib/flow/deps.ts';
 import { PlangraphError } from '../errors.ts';
 import { unknownLine } from './context.ts';
 import { resolveKey } from './resolve-key.ts';
-import { modelFromDb, needBrain, usage } from './shared.ts';
+import { modelFromDb, needBrain, usage, indexKind } from './shared.ts';
+import { readEvents } from '../../lib/store2/batches.ts';
 import type { Model } from '../../lib/model.ts';
 import type { Ctx } from '../context.ts';
 
@@ -20,7 +21,7 @@ export interface Loaded { model: Model; extras: Extras }
 export function loadFlow(ctx: Ctx): Loaded {
   needBrain(ctx);
   const model = modelFromDb(ctx);
-  return { model, extras: loadExtras(ctx, { model }) };
+  return { model, extras: loadExtras(ctx, { model, index: indexKind(ctx) }) };
 }
 
 /** `--by`, else the git user name hashed to `u` + 8 hex. Never an email, never the name itself. */
@@ -59,13 +60,17 @@ export function resolveTask(ctx: Ctx, model: Model, raw: string): string {
 
 /** What flow events say about tasks: `done`, or held (claimed, in_progress, in_review) with the actor of the event that put it there. Other states are absent. */
 export function flowMarks(ctx: Ctx, keys: readonly string[]): Map<string, { state: string; by: string }> {
-  const { model, extras } = loadFlow(ctx), out = new Map<string, { state: string; by: string }>();
-  if (!extras.events.length || !keys.length) return out;
-  const st = deriveAll(keys, extras.events, depsFromModel(model));
+  const out = new Map<string, { state: string; by: string }>();
+  if (!keys.length) return out;
+  needBrain(ctx);
+  // the events are the only extra a mark needs: loading them all (loadExtras) parses every node file, on a large plan seconds per command
+  const events = readEvents(ctx.dir).map((e) => ({ ...e, evidence: Array.isArray(e.evidence) ? e.evidence.filter((x): x is string => typeof x === 'string') : [] }));
+  if (!events.length) return out;
+  const st = deriveAll(keys, events, depsFromModel(modelFromDb(ctx)));
   for (const k of keys) {
     const state = st.get(k)?.state;
     if (state !== 'done' && state !== 'claimed' && state !== 'in_progress' && state !== 'in_review') continue;
-    const last = extras.events.filter((e) => e.task === k && e.to === state).sort((a, b) => cmp(`${a.at}#${String(a.seq).padStart(8, '0')}`, `${b.at}#${String(b.seq).padStart(8, '0')}`)).pop();
+    const last = events.filter((e) => e.task === k && e.to === state).sort((a, b) => cmp(`${a.at}#${String(a.seq).padStart(8, '0')}`, `${b.at}#${String(b.seq).padStart(8, '0')}`)).pop();
     out.set(k, { state, by: last?.by ?? '' });
   }
   return out;

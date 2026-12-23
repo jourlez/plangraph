@@ -368,6 +368,16 @@ export function stampContent(h: IndexHandle): string {
   return stampDigest(h);
 }
 
+/** The rows of one index table as the objects the text holds: NULL columns left out, the `extra` JSON merged back (`__proto__` stays a plain key). */
+export function indexRows(d: IndexHandle, table: string, order: string): Array<Record<string, unknown>> {
+  return (d.all(`SELECT * FROM ${table} ORDER BY ${order}`) as Array<Record<string, unknown>>).map((row) => {
+    const { extra, ...known } = row; const r: Record<string, unknown> = Object.create(null); // null-prototype: a stored "__proto__" key stays a plain key
+    for (const [k, v] of Object.entries(known)) if (v !== null) r[k] = v;
+    if (extra != null) { const o = JSON.parse(extra as string); for (const k of Object.keys(o)) Object.defineProperty(r, k, { value: o[k], enumerable: true, writable: true, configurable: true }); }
+    return r;
+  });
+}
+
 // ---------- build ----------
 export const TEMP_MAX_AGE_MS = 10 * 60 * 1000;
 // Is the process with this pid alive? kill(pid, 0) sends nothing: ESRCH means gone, EPERM means alive but not ours.

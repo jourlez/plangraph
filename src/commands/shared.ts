@@ -12,6 +12,7 @@ import { assertInside } from '../../lib/fsafe.ts';
 import { PlangraphError, errText } from '../errors.ts';
 import { INDEX_FILE, NO_PLANGRAPH_MESSAGE } from '../db.ts';
 import { hasSteer } from '../../lib/steer.ts';
+import { indexRows } from '../db.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { Model, Ticket, Edge, ScheduleRow, PlanRecord } from '../../lib/model.ts';
 import { parseSnapshotJsonl, toLegacyMap } from '../../lib/tracker.ts';
@@ -228,6 +229,9 @@ export function readJiraInput(file: string, max: number, what = 'input file'): u
 }
 
 /** The query model read from the index, so schedule-load and whatif --write changes are respected. */
+/** loadExtras' `index` reader over this run's index. */
+export const indexKind = (ctx: Ctx): ((kind: string) => Array<Record<string, unknown>>) => (kind) => indexRows(ctx.db() as never, kind, 'rowid');
+
 export function modelFromDb(ctx: Ctx): Model {
   const d = ctx.db();
   const eff = effectiveStatuses(ctx), tickets = (d.all('SELECT * FROM ticket') as Ticket[]).map((t) => { const e = eff.get(t.key); return e !== undefined && e.status !== t.jira_status ? { ...t, jira_status: e.status } : t; }); // the one definition of done (lib/done.ts): every reader of the model sees the effective status

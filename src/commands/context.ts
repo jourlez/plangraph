@@ -1,7 +1,7 @@
 // plangraph ticket [KEY] [--branch] [-v] [--json]: the bounded digest for one task (lib/digest.ts buildContext), at most 400 estimated tokens.
 // No KEY: the ticket named by the branch (`git rev-parse --abbrev-ref HEAD` through ctx.git); none found prints one line and exits 0. Read-only.
 import { buildContext, isEmpty, render, ticketFromBranch, CONTEXT_BUDGET } from '../../lib/digest.ts';
-import { modelFromDb, needBrain } from './shared.ts';
+import { modelFromDb, needBrain, indexKind } from './shared.ts';
 import { loadExtras } from '../../lib/extras.ts';
 import { ident } from '../../lib/sanitize.ts';
 import { resolveKey } from './resolve-key.ts';
@@ -24,7 +24,7 @@ function context(ctx: Ctx, args: Args<{ branch?: boolean }>): number {
   const model = modelFromDb(ctx);
   let target: string | null = args.positionals[0] ?? null;
   let resolvedFrom: string | null = null;
-  const extras = loadExtras(ctx, { model });
+  const extras = loadExtras(ctx, { model, index: indexKind(ctx) });
   if (target !== null) {
     const r = resolveKey(ctx, target);
     if (r.key === null && isEmpty(model, extras)) { /* an empty graph has no unknown keys: buildContext answers the one-line nudge, exit 0 */ }

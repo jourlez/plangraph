@@ -62,9 +62,10 @@ export function requirementsOf(reqRows: readonly Row[], links: readonly Row[], v
 }
 
 /** Every extra of a graph directory. `model` is the loaded model when the caller has one (else it is loaded here, for the requirement states). */
-export function loadExtras(ctx: StoreCtx, { model }: { model?: Model } = {}): Extras {
-  const st = openStore(ctx), rows = (k: Parameters<typeof st.readKind>[0]): Row[] => st.readKind(k, { defaults: false });
-  const [linkRows, refRows, xrefRows] = st.readKinds(['link', 'ref', 'xref'], { defaults: false }) as [Row[], Row[], Row[]]; // all three live in the ticket files: parse them once
+export function loadExtras(ctx: StoreCtx, { model, index }: { model?: Model; index?: (kind: string) => Row[] } = {}): Extras {
+  // `index`: the rows of a kind from the freshness-checked index. Without it every node file is parsed, which on a large plan is seconds per command.
+  const st = index ? null : openStore(ctx), rows = (k: string): Row[] => (index ? index(k) : (st as NonNullable<typeof st>).readKind(k as never, { defaults: false }) as Row[]);
+  const [linkRows, refRows, xrefRows] = (index ? ['link', 'ref', 'xref'].map(index) : (st as NonNullable<typeof st>).readKinds(['link', 'ref', 'xref'], { defaults: false })) as [Row[], Row[], Row[]]; // all three live in the ticket files: parse them once
   const specIds = new Set(rows('requirement').filter(specSourced).map((r) => String(r.id)));
   const links = linkRows.filter((l) => !(l.to_type === 'requirement' && specIds.has(String(l.to)))).map((l) => ({ ...l, from: String(l.from), from_type: String(l.from_type), rel: String(l.rel), to: String(l.to), to_type: String(l.to_type) })).sort((a, b) => cmp(`${a.from_type}\0${a.from}\0${a.rel}\0${a.to}`, `${b.from_type}\0${b.from}\0${b.rel}\0${b.to}`));
   const by = (rel: string, fromType: string, toType: string): Map<string, string[]> => { // to -> sources
