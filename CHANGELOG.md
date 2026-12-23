@@ -4,6 +4,8 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [4.5.1] - 2026-12-23
+
 ### Added
 
 - `record tracker sync --preview` lists the `tracker.create_fields` constants every create also sends.
