@@ -77,6 +77,15 @@ A clone whose refs (names, tips, default branch) did not change since its mark i
 
 A second run of an unchanged world changes no data row: the sink keeps a row whose content did not change, and a repository that both the Azure DevOps and the git lane describe has one row whose contested fields (the remote's name and address, the default branch, the head commit, the branch counts) are always the Azure DevOps lane's, whichever lane ran last. Only the run log (`source_run`) records that the run happened. The summary says `nothing changed`.
 
+## Run it on a schedule
+
+`ingest source git` reads only the clones that changed, so it can run often. `ingest source ado` costs requests for every open pull request, so run it less often. plangraph never contacts a git remote: fetch first. Both commands run from the workspace folder.
+
+- Windows, Task Scheduler: `schtasks /create /tn plangraph-git /sc minute /mo 30 /tr C:\tools\refresh-git.cmd` and `schtasks /create /tn plangraph-trackers /sc hourly /mo 4 /tr C:\tools\refresh-trackers.cmd`. The first script fetches each clone (`git -C CLONE fetch --all --prune`) and runs `plangraph ingest source git`; the second runs `plangraph ingest source ado` and `plangraph ingest source jira`.
+- macOS and Linux, cron: `*/30 * * * * /path/refresh-git.sh` and `0 */4 * * * /path/refresh-trackers.sh`.
+
+A task that runs as your user reads the same keychain and Azure CLI sign-in as you do. To share the graph, commit its folder (the history files are made for git, `cache/` is ignored) and push it to a private repository: it holds names and the text of work items.
+
 ## Tests
 
 `test/ingest-source-e2e.test.ts` runs all six sources through `main()` against the acme world with injected fakes (the trust file is real, in a temp directory): reconciliation, `check`, the count per kind, the rerun, watermarks, `--full`, `--dry-run`, `--unit`, `--root`, refusals, failures, privacy. `test/sources-run.test.ts`, `sources-config.test.ts`, `sources-identity-store.test.ts` and `az-exec.test.ts` cover the pieces.

@@ -7,6 +7,7 @@ import { MARK_MAX } from '../lib/sources/git/watermark.ts';
 import { createGitSource, memoryWatermarks } from '../lib/sources/git/index.ts';
 import { retryLocked } from '../lib/sources/history-sink.ts';
 import { memorySink } from './helpers/memory-sink.ts';
+import { pool } from '../lib/pool.ts';
 import { acme, commit, git, makeCtx, recordingExec } from './sources-git-kit.ts';
 
 test('a mark of 600 distinct tips is saved and loaded again unchanged', () => {
@@ -65,4 +66,18 @@ test('a mark without the rows it stands for is not trusted: removed history is r
   const again = await load(memorySink()); // the history tier was reverted or cleaned; the mark in cache/ survived
   assert.equal(again.fetched, first.fetched);
   assert.equal(again.written.added, first.written.added);
+});
+
+test('clones read several at a time give the same rows as one at a time', async () => {
+  const worlds = [acme(), acme()], roots = worlds.flatMap((c) => [c.api, c.root]);
+  const load = async (concurrency: number) => {
+    const sink = memorySink(), ctx = makeCtx();
+    const source = createGitSource({ roots, concurrency });
+    const units = await source.plan(ctx);
+    assert.equal(source.concurrency, concurrency);
+    const runs = await pool(units, concurrency, (u) => source.load(u, sink, ctx));
+    assert.deepEqual(runs.flatMap((r) => r.errors), []);
+    return JSON.stringify(sink.kinds().sort().map((k) => [...sink.rows(k)].sort((a, b) => a.id.localeCompare(b.id))));
+  };
+  assert.equal(await load(4), await load(1));
 });

@@ -155,6 +155,8 @@ export interface AzClientOptions {
   maxRetries?: number; backoffMs?: number; maxSleepSeconds?: number; timeoutMs?: number; maxBodyBytes?: number;
 }
 const MAX_BODY_BYTES = 64 * 1024 * 1024;
+/** The threads of a long-lived pull request come in one answer with no paging, and pass 64 MiB in a real repository. */
+const ADO_MAX_BODY_BYTES = 256 * 1024 * 1024;
 const HEADER_VALUE = /^[\x20-\x7e]{1,200}$/;
 
 // A body is read in chunks and abandoned as soon as it passes the cap (a hostile server cannot make the client buffer an endless body).
@@ -282,7 +284,7 @@ export function azRunner(proof: SiteProof | null, deps: AzDeps): AzClient {
     return host === 'graph.microsoft.com' ? null : 'the request is not for Microsoft Graph';
   };
   const tenant = sys === 'entra' || sys === 'sharepoint' ? name : deps.tenant;
-  return makeAzClient({ tokens: azTokenSource(deps.exec, deps.env ?? {}, deps.now), tenant, scope, ...(sys === 'sharepoint' ? { retryUnavailable: true } : {}), ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}), ...(deps.sleep ? { sleep: deps.sleep } : {}), ...(deps.random ? { random: deps.random } : {}) });
+  return makeAzClient({ tokens: azTokenSource(deps.exec, deps.env ?? {}, deps.now), tenant, scope, ...(sys === 'sharepoint' ? { retryUnavailable: true } : {}), ...(sys === 'ado' ? { maxBodyBytes: ADO_MAX_BODY_BYTES, timeoutMs: 120_000 } : {}), ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}), ...(deps.sleep ? { sleep: deps.sleep } : {}), ...(deps.random ? { random: deps.random } : {}) });
 }
 
 // ---------------------------------------------------------------- paging

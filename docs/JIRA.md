@@ -19,7 +19,7 @@ Config (committed, treated as untrusted): `{"jira":{"auth":{"mode":"scoped"},"cl
 3. Provide credentials, first match wins:
    - `export JIRA_EMAIL=you@corp.example JIRA_API_TOKEN=...` (type it in your own shell, do not paste into files)
    - `export JIRA_OP_REF=op://Vault/Jira/token` (1Password CLI; the secret may also be `email:token`)
-   - macOS: `security add-generic-password -s plangraph-jira -a "$JIRA_EMAIL" -w` (prompts for the token); Linux: `secret-tool store --label plangraph-jira service plangraph-jira`. With a keychain secret, still export `JIRA_EMAIL` or store the secret as `email:token`.
+   - Windows: `cmdkey /generic:plangraph-jira /user:you@corp.example /pass` (prompts for the token; an email as the user name is used as the account); macOS: `security add-generic-password -s plangraph-jira -a "$JIRA_EMAIL" -w` (prompts for the token); Linux: `secret-tool store --label plangraph-jira service plangraph-jira`. With a keychain secret, still export `JIRA_EMAIL` or store the secret as `email:token`.
 4. Trust the site once (`plangraph setup connect jira --host H --jql QUERY --alias NAME` (or `--jql-file FILE` for a query with quotes), or `plangraph setup trust jira:<cloud id or host>`). Smoke test: `plangraph ingest jira pull --out /tmp/snap.jsonl` prints one line like `pulled 12 issues (full), drift 0, complete, hash a1b2c3`. A 401 means wrong mode for the token type (the error says so); an "anonymous identity" error means the token was not accepted.
 5. Rotation: create the new token, replace it in env/1Password/keychain, run the smoke test, then revoke the old token in Atlassian. Nothing in the repo changes.
 

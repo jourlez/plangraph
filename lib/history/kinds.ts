@@ -24,6 +24,8 @@ export interface KindDef {
   readonly columns: readonly Column[];
   /** Secondary indexes: each a list of column names (the envelope columns `gone`, `seen` and the fields in `columns`). */
   readonly indexes: readonly (readonly string[])[];
+  /** A field a shard over its size limit may drop, from the largest rows first: detail the row is still true without. */
+  readonly droppable?: string;
 }
 
 // ---------- limits ----------
@@ -141,6 +143,7 @@ const KINDS_LIST: readonly KindDef[] = [
     checkId: eq((r) => `${str(r.repo)}@${str(r.sha)}`, '"<repo>@<sha>"'),
     shard: (r) => `${slugOf(str(r.repo))}/${month(r.date)}-${Number.parseInt(hexOf(str(r.id), 1), 16) % 8}`,
     columns: [col('repo'), col('sha'), col('date'), col('author'), col('files_changed', 'INTEGER')], indexes: [['repo', 'date'], ['sha'], ['date'], ['author']],
+    droppable: 'paths',
   }),
   def({
     name: 'pull_request', idRule: '`<repo id>#<number>`, for example `azure-devops/<org>/<project>/<repo>#12`',

@@ -25,6 +25,7 @@ import type { RepoIdentity } from './remote.ts';
 import { MARK_MAX } from './watermark.ts';
 import type { Watermarks } from './watermark.ts';
 import { createHash } from 'node:crypto';
+import { availableParallelism } from 'node:os';
 
 export interface GitSourceOptions extends CloneOptions {
   /** Where the last-read refs are remembered (default none: every load reads the whole history). */
@@ -37,6 +38,8 @@ export interface GitSourceOptions extends CloneOptions {
   projects?: readonly string[];
   /** What to read of each commit's change: `lines` (files, insertions and deletions; default; diffs every file, so it is by far the slowest part of a big history), `files` (only files_changed, from a tree comparison: about ten times faster) or `none`. */
   stats?: StatsMode;
+  /** Clones read at the same time (default: the machine's cores, at most 6). */
+  concurrency?: number;
   /** Rows per write (default 5000). */
   batchSize?: number;
   /** Characters of the README kept on the repo row (default 16384). */
@@ -99,8 +102,9 @@ export function createGitSource(o: GitSourceOptions): GitSource {
       if (!rows.length && !complete) return;
       const r: PutResult = await sink.put(kind, rows, { seen, source: SOURCE, unit: repoId, complete });
       run.written.added += r.added; run.written.changed += r.changed; run.written.same += r.same;
+      if (r.trimmed) open({ class: 'limit', subject: repoId, text: 'Some months hold more commit detail than one history file takes; the largest commits there are stored without their file paths.' });
     };
-    const open = (item: OpenItemDraft): void => { run.openItems.push(item); };
+    const open = (item: OpenItemDraft): void => { if (!run.openItems.some((i) => i.subject === item.subject && i.text === item.text)) run.openItems.push(item); };
     let partial = false; // a phase failed: nothing of this unit may be marked gone and the watermark does not move
 
     const state: RefState = await readRefs(exec, dir);
@@ -337,5 +341,6 @@ export function createGitSource(o: GitSourceOptions): GitSource {
     return run;
   }
 
-  return { id: SOURCE, kinds: ['repo', 'commit_ref', 'package', 'edge'], plan, load, duplicates: () => dups };
+  const concurrency = Math.max(1, o.concurrency ?? Math.min(6, availableParallelism()));
+  return { id: SOURCE, kinds: ['repo', 'commit_ref', 'package', 'edge'], concurrency, plan, load, duplicates: () => dups };
 }

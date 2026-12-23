@@ -2,6 +2,7 @@
 // tier: one `source_run` row per source, the merged `open_item` register, the identity pass (`person` rows, person id renames across the rows), the coverage report and
 // a fresh index. This module holds no knowledge of the CLI, of config, of trust or of any real service: it is given prepared sources, a clock and a few callbacks.
 // A unit that throws or reports errors never stops the others; its errors go into the source run, and nothing it did not read completely is marked gone (the adapters' own rule).
+import { pool } from '../pool.ts';
 import { KIND_NAMES, readHistory } from '../history/index.ts';
 import type { HistoryCtx, Row } from '../history/index.ts';
 import { historyLookup } from '../history/lookup.ts';
@@ -122,10 +123,16 @@ export async function runIngest(input: IngestInput): Promise<IngestResult> {
 
     const runs: UnitRun[] = [], summaries: UnitSummary[] = [], gone = new Map<string, number>(), loadedUnits = new Set<string>();
     let failedUnits = 0;
-    for (const unit of wanted) {
+    // loaded together when the source allows it, then recorded in the order of the plan, so the outcome does not depend on which finished first
+    const loads = await pool(wanted, prepared.source.concurrency ?? 1, async (unit) => {
+      try { return { run: await prepared.source.load(unit, countingSink(sink, gone, unit.id), sctx) }; } catch (error) { return { error }; }
+    });
+    for (const [i, unit] of wanted.entries()) {
       let delta = false;
       try {
-        const run = await prepared.source.load(unit, countingSink(sink, gone, unit.id), sctx);
+        const loaded = loads[i] as (typeof loads)[number];
+        if (!('run' in loaded)) throw loaded.error;
+        const run = loaded.run;
         delta = prepared.isDelta(unit, run);
         runs.push({ unit: unit.id, run, delta });
         prepared.after?.(unit, run);

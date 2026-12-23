@@ -83,8 +83,8 @@ test('keychain helpers per platform, with the service name', async () => {
   assert.deepEqual(lin.calls, [['secret-tool', ['lookup', 'service', 'svc-x']]]);
   const failing = recorder({ security: new Error('not found') });
   await assert.rejects(() => getCredentials({ env: {}, exec: failing.exec, platform: 'darwin' }), code('no_credentials', NONE));
-  const empty = recorder({ security: '   \n' });
-  await assert.rejects(() => getCredentials({ env: {}, exec: empty.exec, platform: 'darwin' }), code('bad_credentials', 'keychain returned an empty or multi-line secret'));
+  // nothing came back: there is no entry (PowerShell's vault lookup prints nothing and still exits 0), so the answer is how to set credentials
+  for (const platform of ['darwin', 'win32'] as const) await assert.rejects(() => getCredentials({ env: {}, exec: recorder({ security: '   \n', 'powershell.exe': '' }).exec, platform }), code('no_credentials', NONE));
   const multi = recorder({ security: `${TOK}\nsecond` });
   await assert.rejects(() => getCredentials({ env: {}, exec: multi.exec, platform: 'darwin' }), code('bad_credentials', 'keychain returned an empty or multi-line secret'));
 });

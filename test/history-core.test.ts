@@ -280,3 +280,22 @@ test('the public API types: a context is a directory or {dir}, WriteOpts and Wri
   assert.deepEqual(files.map((f) => f.rel), ['history/person/all.jsonl']);
   assert.equal(readHistory(d, 'person').length, 1);
 });
+
+test('commit rows that would overfill their shard lose the file paths of the largest ones, and the write says how many', () => {
+  const d = tmp(), paths = Array.from({ length: 200 }, (_, i) => `${'d'.repeat(290)}/${i}`), base = commit(1, 1) as Record<string, unknown>;
+  const rows: Row[] = [];
+  for (let i = 0; rows.length < 150; i++) {
+    const sha = crypto.createHash('sha1').update(String(i)).digest('hex');
+    const row = { ...base, id: `${repoId(1)}@${sha}`, sha, date: '2026-03-05T00:00:00Z', paths } as unknown as Row;
+    if (shardOfRow('commit_ref', row).endsWith('-0.jsonl')) rows.push(row);
+  }
+  const res = writeHistoryRows(d, 'commit_ref', rows, { seen: SEEN });
+  assert.equal(res.added, 150);
+  assert.ok(res.trimmed > 0 && res.trimmed < 150, `trimmed ${res.trimmed}`);
+  const stored = readHistory(d, 'commit_ref');
+  assert.equal(stored.length, 150);
+  assert.equal(stored.filter((r) => r.paths === undefined).length, res.trimmed);
+  assert.ok(fs.statSync(path.join(d, res.shards[0] as string)).size <= MAX_SHARD_BYTES);
+  const again = writeHistoryRows(d, 'commit_ref', rows, { seen: SEEN });
+  assert.deepEqual(again.shards, [], 'the same rows write nothing');
+});

@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { adoSource } from '../lib/sources/ado/index.ts';
+import { AzError } from '../lib/fetch/az.ts';
 import type { AdoOptions } from '../lib/sources/ado/index.ts';
 import { validateRow } from '../lib/history/validate.ts';
 import { memorySink } from './helpers/memory-sink.ts';
@@ -297,4 +298,41 @@ test('a repository with no default branch is empty: no branch statistics are ask
   const sink = memorySink();
   await make(w, { definitions: false }).load({ id: 'project:platform', label: 'x' }, sink, ctxFor());
   assert.equal(w.calls.some((u) => /stats\/branches/.test(u)), false);
+});
+
+test('pull requests are read several at a time, and the rows come out the same as one at a time', async () => {
+  const load = async (prConcurrency: number) => {
+    const w = adoWorld(); let now = 0, peak = 0;
+    const get: typeof w.get = async (...args) => {
+      const threads = /\/threads(\?|$)/.test(String(args[0]));
+      if (threads) peak = Math.max(peak, ++now);
+      await new Promise((r) => setImmediate(r));
+      try { return await w.get(...args); } finally { if (threads) now--; }
+    };
+    const sink = memorySink();
+    await make({ ...w, get }, { prConcurrency }).load({ id: 'prs:platform/acme-api', label: 'x' }, sink, ctxFor());
+    return { peak, rows: JSON.stringify(sink.kinds().map((k) => sink.rows(k))) };
+  };
+  const one = await load(1), many = await load(6);
+  assert.equal(one.peak, 1);
+  assert.ok(many.peak > 1, `peak ${many.peak}`);
+  assert.equal(many.rows, one.rows);
+});
+
+test('an answer too large to read is a limit, not an error: the other rows load and the watermark advances', async () => {
+  const w = adoWorld(), sink = memorySink();
+  const get: typeof w.get = async (...args) => { if (/pullrequests\/10\/threads/i.test(String(args[0]))) throw new AzError('too_large', 'the answer is over the cap'); return w.get(...args); };
+  const run = await make({ ...w, get }, { watermark: () => '2026-04-10T00:00:00.000Z' }).load({ id: 'prs:platform/acme-api', label: 'x' }, sink, ctxFor());
+  assert.deepEqual(run.errors, []);
+  assert.deepEqual(run.openItems.map((i) => i.class), ['limit']);
+  assert.ok(run.watermark);
+});
+
+test('repositories may load together, and no more requests than the limit are in flight', async () => {
+  const w = adoWorld(); let now = 0, peak = 0;
+  const get: typeof w.get = async (...args) => { peak = Math.max(peak, ++now); await new Promise((r) => setImmediate(r)); try { return await w.get(...args); } finally { now--; } };
+  const a = make({ ...w, get }, { maxInFlight: 3 });
+  assert.ok((a.concurrency ?? 1) > 1);
+  await Promise.all(['prs:platform/acme-api', 'prs:platform/acme-web', 'prs:platform/acme-batch'].map((id) => a.load({ id, label: id }, memorySink(), ctxFor())));
+  assert.equal(peak, 3);
 });
