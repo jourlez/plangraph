@@ -39,16 +39,16 @@ test('R1: two checkbox criteria of an issue become two requirements linked to it
 
 test('R2: --exclude (given twice) keeps a folder out of the repository scan, also after an earlier run recorded it', () => {
   const d = tmp(); git(d, 'init', '-q'); put(d, '.gitignore', 'group/\nold/\nolder/\n'); git(d, 'add', '-A'); git(d, 'commit', '-qm', 'root');
-  clone(path.join(d, 'group', 'api'), 'api'); clone(path.join(d, 'old', 'legacy'), 'legacy'); clone(path.join(d, 'older', 'gone'), 'gone');
+  clone(path.join(d, 'group', 'api'), 'api'); clone(path.join(d, 'old', 'archive'), 'archive'); clone(path.join(d, 'older', 'gone'), 'gone');
   assert.equal(run(d, 'setup', 'takeover', '--no-fetch').status, 0);
   const ids = () => rows(d, 'repos.jsonl').map((x) => String(x.id)).sort();
-  assert.ok(ids().includes('repo:legacy'));
+  assert.ok(ids().includes('repo:archive'));
   const r = run(d, 'setup', 'takeover', '--no-fetch', '--redo', '--exclude', 'old', '--exclude', 'older');
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.ok(!ids().includes('repo:legacy') && !ids().includes('repo:gone'), ids().join() + '\n' + r.stdout.slice(0, 500) + r.stderr.slice(0,300) + fs.readFileSync(path.join(d,'.plangraph/config.json'),'utf8').slice(-300));
+  assert.ok(!ids().includes('repo:archive') && !ids().includes('repo:gone'), ids().join() + '\n' + r.stdout.slice(0, 500) + r.stderr.slice(0,300) + fs.readFileSync(path.join(d,'.plangraph/config.json'),'utf8').slice(-300));
   assert.ok(ids().includes('repo:api'));
   const again = run(d, 'setup', 'takeover', '--no-fetch', '--redo'); // the exclusion is remembered
-  assert.ok(!ids().includes('repo:legacy'), again.stdout.slice(0, 600));
+  assert.ok(!ids().includes('repo:archive'), again.stdout.slice(0, 600));
 });
 
 function workspace(): string {
