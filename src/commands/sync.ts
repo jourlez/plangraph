@@ -139,18 +139,25 @@ async function sync(ctx: Ctx, args: Args<{ plan?: boolean }>): Promise<number> {
 const lagsOf = (tickets: ReadonlyArray<Record<string, unknown>>): Map<string, number> => new Map(tickets.flatMap((t) => (typeof t.lag === 'number' && t.lag > 0 ? [[String(t.key), t.lag] as const] : [])));
 
 /** `record link needs CONSUMER PRODUCER [--why TEXT | --remove]`: one edge by hand (CONSUMER needs PRODUCER). Keys are matched exactly. */
-function oneNeed(ctx: Ctx, consumer: string, producer: string, remove: boolean, why: string | undefined): number {
+function oneNeed(ctx: Ctx, consumer: string, producer: string, remove: boolean, why: string | undefined, gap: number | undefined): number {
   needBrain(ctx);
-  const store = openStore(ctx), tickets = store.readValidated('ticket', {}) as Array<Record<string, unknown>>, have = new Set(tickets.map((t) => String(t.key))), lag = lagsOf(tickets).get(consumer);
+  const store = openStore(ctx), tickets = store.readValidated('ticket', {}) as Array<Record<string, unknown>>, have = new Set(tickets.map((t) => String(t.key))), lag = gap ?? lagsOf(tickets).get(consumer);
+  if (gap !== undefined && !(Number.isInteger(gap) && gap >= 1 && gap <= 99)) throw usage('--lag is a whole number of sprints from 1 to 99');
   const unknown = [consumer, producer].filter((k) => !have.has(k));
   if (unknown.length) throw usage(`no such ticket: ${unknown.map((k) => ident(k, 120)).join(', ')}`);
   if (consumer === producer) throw usage('a task cannot need itself');
   const name = `${ident(consumer, 120)} needs ${ident(producer, 120)}`;
-  const there = (store.readKind('edge', { defaults: false }) as Array<Record<string, unknown>>).some((e) => e.consumer === consumer && e.producer === producer);
+  const there = (store.readKind('edge', { defaults: false }) as Array<Record<string, unknown>>).find((e) => e.consumer === consumer && e.producer === producer);
   if (remove) {
     if (!there) { ctx.io.out(`no link to remove: the plan does not hold "${name}"`); return 1; }
     store.removeRows('edge', [{ consumer, producer }], { precheck: true });
     ctx.io.out(`removed: ${name}; run plangraph maintain build, then plangraph check`);
+    return 0;
+  }
+  if (there && gap !== undefined) { // the gap of an existing link: the row is rewritten, its kind and note stay
+    store.removeRows('edge', [{ consumer, producer }], { precheck: true });
+    store.addRows('edge', [{ ...there, lag: gap }], { precheck: true });
+    ctx.io.out(`lag ${gap}: ${name}; run plangraph maintain build, then plangraph check`);
     return 0;
   }
   if (there) { ctx.io.out(`already recorded: ${name}`); return 0; }
@@ -161,9 +168,9 @@ function oneNeed(ctx: Ctx, consumer: string, producer: string, remove: boolean, 
 
 /** `record link needs --from-tracker [--write]`: adopt the tracker's "A blocks B" links as plan edges (`B needs A`, kind `tracker_blocks`) for every pair `check --drift` reports
  *  as a DRIFT_LINK. The tracker stays the source of those dependencies; the edges are ordinary rows of edges.jsonl, so `check`, `try` and the solver see them. A dry run unless --write. */
-async function linkNeeds(ctx: Ctx, args: Args<{ 'from-tracker'?: boolean; write?: boolean; remove?: boolean; why?: string }>): Promise<number> {
+async function linkNeeds(ctx: Ctx, args: Args<{ 'from-tracker'?: boolean; write?: boolean; remove?: boolean; why?: string; lag?: number }>): Promise<number> {
   const keys = args.positionals;
-  if (keys.length === 2 && !args.values['from-tracker']) return oneNeed(ctx, keys[0] as string, keys[1] as string, args.values.remove === true, args.values.why);
+  if (keys.length === 2 && !args.values['from-tracker']) return oneNeed(ctx, keys[0] as string, keys[1] as string, args.values.remove === true, args.values.why, args.values.lag);
   if (keys.length || !args.values['from-tracker']) throw usage('usage: plangraph record link needs CONSUMER PRODUCER [--why TEXT | --remove], or record link needs --from-tracker [--write]');
   needBrain(ctx);
   const { drift } = await import('../../lib/graph/drift.ts');
@@ -188,8 +195,8 @@ async function linkNeeds(ctx: Ctx, args: Args<{ 'from-tracker'?: boolean; write?
 
 export const commands: CommandMap = {
   needs: {
-    run: linkNeeds as never, positionals: [0, 2], writes: 'text', guard: 'soft', options: { 'from-tracker': { type: 'boolean' }, write: { type: 'boolean' }, remove: { type: 'boolean' }, why: { type: 'string' } },
-    summary: 'CONSUMER PRODUCER [--why TEXT | --remove]: add or take out one edge by hand; --from-tracker [--write]: record the tracker\'s "A blocks B" links the plan lacks as plan edges (B needs A, kind tracker_blocks); a dry run unless --write',
+    run: linkNeeds as never, positionals: [0, 2], writes: 'text', guard: 'soft', options: { 'from-tracker': { type: 'boolean' }, write: { type: 'boolean' }, remove: { type: 'boolean' }, why: { type: 'string' }, lag: { type: 'integer' } },
+    summary: 'CONSUMER PRODUCER [--why TEXT] [--lag N] | --remove: add or take out one edge by hand; --from-tracker [--write]: record the tracker\'s "A blocks B" links the plan lacks as plan edges (B needs A, kind tracker_blocks); a dry run unless --write',
   },
   sync: {
     run: sync as never, positionals: [0, 0], writes: 'none', guard: 'strict', options: { plan: { type: 'boolean' } },

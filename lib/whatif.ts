@@ -289,7 +289,11 @@ export function proposeMove(model: Model, mv: MoveRequest, opts: WhatifOptions =
     return out;
   }
 
-  const movable = (k: string): boolean => !pinned(k);
+  // What the requested ticket needs and that already is early enough for the new slot stays put: the room is made by other tickets. Only when no
+  // repair exists that way may such a producer move too.
+  const keep = new Set((model.prods.get(key) || []).filter((p) => okTk(p) && !isClosed(model, p) && (base.get(p) as Slot).sprint + hd(model, (base.get(p) as Slot).owner, tgt.owner, key, p) <= tgt.sprint));
+  let hold = keep.size > 0;
+  const movable = (k: string): boolean => !pinned(k) && !(hold && keep.has(k));
   // An option is {k, owner?, sprint?}. The requested ticket may only slip later (never change owner) and only with allowSlip.
   const canMove = (k: string, o: string, s: number, ov: Ov): boolean => {
     if (!movable(k)) return false;
@@ -371,6 +375,7 @@ export function proposeMove(model: Model, mv: MoveRequest, opts: WhatifOptions =
 
   let r = run(false), approx = false;
   if (r.exhausted) { approx = true; r = run(true); }
+  if (!r.ov && hold) { hold = false; approx = false; r = run(false); if (r.exhausted) { approx = true; r = run(true); } }
   if (!r.ov) {
     return { ok: false, moves: [], reasons: [...w.reasons.filter((x) => !x.warn), { code: 'NO_REPAIR', key, detail: r.infeasible ? 'no repair exists under the move rules' : `search budget ${budget} exhausted`, fix: r.infeasible ? 'allow earlier moves, owner changes, slip or overflow' : 'raise opts.budget' }], searchComplete: !!r.infeasible, nodes: r.pops };
   }
