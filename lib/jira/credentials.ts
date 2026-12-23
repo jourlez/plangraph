@@ -31,9 +31,11 @@ const CRED_READ = [
 ].join(' ');
 function winVaultHelper(service: string | undefined): [string, string[]] | null {
   if (typeof service !== 'string' || !VAULT_NAME.test(service)) return null;
+  // plain .NET only, no cmdlet: the first cmdlet makes PowerShell search every module folder, which took 20 seconds and more per call
   const script = [
-    `try { [void][Windows.Security.Credentials.PasswordVault,Windows.Security.Credentials,ContentType=WindowsRuntime]; $c = (New-Object Windows.Security.Credentials.PasswordVault).FindAllByResource('${service}') | Select-Object -First 1; $c.RetrievePassword(); $s = $c.Password } catch { $s = '' }`,
-    `if (-not $s) { Add-Type -TypeDefinition ('${CRED_READ}').Replace('Q', [string][char]34); $s = [PgCred]::Read('${service}') }`,
+    `$PSModuleAutoLoadingPreference = 'None'`,
+    `try { [void][Windows.Security.Credentials.PasswordVault,Windows.Security.Credentials,ContentType=WindowsRuntime]; $c = [Windows.Security.Credentials.PasswordVault]::new().FindAllByResource('${service}')[0]; $c.RetrievePassword(); $s = $c.Password } catch { $s = '' }`,
+    `if (-not $s) { $o = [System.CodeDom.Compiler.CompilerParameters]::new(); $o.GenerateInMemory = $true; $r = [Microsoft.CSharp.CSharpCodeProvider]::new().CompileAssemblyFromSource($o, [string[]]@(('${CRED_READ}').Replace('Q', [string][char]34))); $s = $r.CompiledAssembly.GetType('PgCred').GetMethod('Read').Invoke($null, @('${service}')) }`,
     '[Console]::Out.Write($s)',
   ].join('; ');
   return ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script]];
