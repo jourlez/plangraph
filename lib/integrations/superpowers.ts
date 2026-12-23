@@ -27,7 +27,7 @@ export interface SpTask {
   noteRefs?: string[]; // set only when refs appear on coverage lines only inside balanced `( ... )`: not coverage (sorted, unique, none of them in coverage)
   coverageSpecs?: Record<string, string[]>; // set only in a plan whose header names 2+ specs: a bare coverage ref -> the lowercase file stems of the specs that label every occurrence of it (rule R-b1, labelRefs)
   coverageWords?: Record<string, string[]>; // set only when a coverage ref follows a hyphenated word (`widget-ledger CA36`): ref -> the lowercase words before its mentions, '' for a mention without one (sorted); ingest trace uses a word that is a spec file stem
-  assignee?: string; sprint?: number; lag?: number; ticket?: string; repo?: string; requirements?: string[]; // set only when the plan names them
+  assignee?: string; sprint?: number; lag?: number; due?: string; ticket?: string; repo?: string; requirements?: string[]; // set only when the plan names them
   extends?: string[]; // set only by an `**Extends:** sp:SLUG/N, ABC-12` line: the other plans' tasks and tracker keys this task builds on (valid tokens only)
 }
 /** A plan's header fields (a type alias, so the header-field loop can write it by name). */
@@ -186,7 +186,7 @@ const RX = {
   step: /^\s*[-*]\s+\[([ xX])\]\s+(?:\*\*)?Step\s+\d+/,
   points: /^\s*(?:[-*]\s+)?\*{0,2}Points:\*{0,2}\s*(\d+(?:\.\d+)?)\s*(?:\([^)]{0,80}\)\s*)?$/i, // a number, or a number then one short note (one `\s*` before the optional group, none after it: two in a row backtrack quadratically): `8`, `8 (estimate)`
   pointsAny: /^\s*(?:[-*]\s+)?\*{0,2}Points:\*{0,2}\s*(\S.*)$/i, // any other `Points:` line with a value: a warning, never a silent no-size
-  meta: /^\s*(?:[-*]\s+)?\*\*(Assignee|Sprint|Ticket|Repo|Requirements|Lag):\*\*\s*(.*)$/i,
+  meta: /^\s*(?:[-*]\s+)?\*\*(Assignee|Sprint|Ticket|Repo|Requirements|Lag|Due):\*\*\s*(.*)$/i,
   coverage: /^\s*(?:[-*]\s+)?\*\*Spec coverage(?:[ \t]*\([^)]{0,40}\))?:\*\*\s*(.*)$/i, // an optional `(...)` suffix: `**Spec coverage (this part):**`
   label: /^\*\*[A-Za-z][\w ]{0,30}:\*\*/,
   taskRef: new RegExp(`\\bTask\\s+(${ID})\\b`, 'g'),
@@ -633,6 +633,7 @@ function setMeta(into: Partial<SpTask> & Partial<PlanLinks>, label: string, raw:
   if (!v) return;
   if (k === 'assignee') { if (where === 'plan') warnings.push('plan: Assignee on the plan header is ignored (give it on a task)'); else if (PERSON_ID.test(v)) into.assignee = v; else bad(); }
   else if (k === 'sprint') { if (/^\d{1,4}$/.test(v)) into.sprint = +v; else bad(); }
+  else if (k === 'due') { const d = new Date(`${v}T00:00:00Z`); if (/^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(d.getTime()) && d.toISOString().startsWith(v)) (into as Partial<SpTask>).due = v; else bad(); }
   else if (k === 'lag') { if (/^[1-9]\d?$/.test(v)) (into as Partial<SpTask>).lag = +v; else bad(); }
   else if (k === 'ticket') { if (JIRA_KEY.test(v)) into.ticket = v; else bad(); }
   else if (k === 'repo') { if (REPO_ID.test(v)) into.repo = v.startsWith('repo:') ? v : `repo:${v}`; else bad(); }
@@ -1171,6 +1172,8 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
   const tickets = [mkTicket(epic, plan.header.title || plan.slug, '', 0)];
   for (const t of plan.tasks) {
     const r = mkTicket(keyOf(t.id), t.title, epic, t.points);
+    if (t.due) r.due = t.due; else delete r.due;
+    if (t.lag) r.lag = t.lag; else delete r.lag; // kept on the ticket so a link added later (tracker, by hand) carries it too
     if (ledger) r.impl_status = status.get(t.id) || 'todo'; // a ledger without a line for the task: not started
     // no ledger: impl_status stays whatever the last ingest recorded (a workspace deleted after the final review must not reset progress)
     tickets.push(r);
@@ -1213,7 +1216,20 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
     if (!crossEdges.some((e) => e.consumer === keyOf(t.id) && e.producer === to)) crossEdges.push({ consumer: keyOf(t.id), producer: to, kind: EDGE_KIND, note: 'Extends', ...(t.lag ? { lag: t.lag } : {}) });
   }
   const replaced = replacedEdges(ex.edges), live = (e: Edge): boolean => !replaced.has(`${e.consumer}>${e.producer}`); // a split task's edge was replaced by edges between its parts (record split): the document still names the whole task
-  const edges: Edge[] = [...ex.edges.filter((e) => !(owned(e.consumer) && e.kind === EDGE_KIND)), ...newEdges.filter(live), ...crossEdges.filter((c) => live(c) && !newEdges.some((n) => n.consumer === c.consumer && n.producer === c.producer))];
+  const written = [...newEdges.filter(live), ...crossEdges.filter((c) => live(c) && !newEdges.some((n) => n.consumer === c.consumer && n.producer === c.producer))];
+  const restated = new Set(written.map((e) => `${e.consumer}>${e.producer}`)); // a pair the plan states replaces the link of another kind: one pair, one row
+  // the task's own Lag holds for every link into it, whoever recorded it; a lag the document no longer states goes with it
+  const inPlan = new Set(plan.tasks.map((t) => keyOf(t.id)));
+  const relag = (e: Edge): Edge => {
+    if (!inPlan.has(e.consumer)) return e;
+    const lag = lagOf.get(e.consumer.slice(epic.length + 1)), was = (prevTickets.get(e.consumer) as { lag?: unknown } | undefined)?.lag;
+    if (lag) return { ...e, lag };
+    if (was === undefined || e.lag !== was) return e;
+    const { lag: _gone, ...rest } = e;
+    return rest as Edge;
+  };
+  const kept = ex.edges.filter((e) => !(owned(e.consumer) && e.kind === EDGE_KIND && !tombstoned.has(e.consumer)) && !restated.has(`${e.consumer}>${e.producer}`));
+  const edges: Edge[] = [...kept.map(relag), ...written];
   for (const c of crossEdges) {
     const path = edgePath(edges, c.producer, c.consumer);
     if (path) errors.push(`dependency cycle across plans: ${[c.consumer, ...path].map((k) => oneLine(k, 80)).join(' -> ')} (Extends of ${oneLine(c.consumer, 80)} closes it; re-ingest refused)`);
@@ -1251,7 +1267,7 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
     return row;
   };
   const newRefs = [mkRef(epic, plan.header.spec ? [plan.header.spec] : [], null), ...plan.tasks.map((t) => mkRef(keyOf(t.id), t.files, { plan: plan.path, task: t.id }, t.noFiles))];
-  const refs = [...ex.refs.filter((r) => !owned(r.key)), ...newRefs];
+  const refs = [...ex.refs.filter((r) => !owned(r.key) || tombstoned.has(String(r.key))), ...newRefs]; // a tombstone outlives every re-read
 
   // schedule: existing rows are never changed, except a task's own Assignee under --reassign. New rows: --owner with a sprint (as before), and a
   // task `Assignee` when a sprint is known (task Sprint, plan Sprint, --sprint); an Assignee without a sprint is UNPLACED_ASSIGNEE and no row.

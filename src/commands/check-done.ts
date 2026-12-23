@@ -6,7 +6,7 @@ import { doneVerdict, cascadeOf, type DoneVerdict } from '../../lib/done-evidenc
 import { closedTasks, verifiedAt, verifiedCommits } from './done-source.ts';
 import { gitBytes } from '../../lib/gitsafe.ts';
 import { oneLine } from '../../lib/sanitize.ts';
-import { commitFilesForKeys, repoFiles } from './evidence-io.ts';
+import { workspaceCommitFiles, workspacePaths } from './workspace-files.ts';
 import { applyReopen } from './audit.ts';
 import { sysName } from './tracker-obs.ts';
 import { usage, fenceBlock } from './shared.ts';
@@ -23,9 +23,9 @@ function doneRows(ctx: Ctx): { rows: DoneRow[]; edges: Array<{ consumer: string;
   const tracker = new Map<string, string>();
   for (const x of d.all('SELECT "type", "id", sys, xid FROM xref ORDER BY "id", sys, xid') as Rec[]) if (x.type === 'ticket' && sysName(String(x.sys)) === 'jira' && !tracker.has(String(x.id))) tracker.set(String(x.id), String(x.xid));
   const { closed } = closedTasks(ctx);
-  const repo = repoFiles(ctx), present = new Set(repo?.files.map((f) => f.path) ?? []);
+  const repo = workspacePaths(ctx), present = repo ?? new Set<string>();
   const wanted = new Set([...closed].flatMap((k) => (tracker.has(k) ? [tracker.get(k) as string] : [])));
-  const { byKey, cut } = commitFilesForKeys(ctx.root, wanted);
+  const { byKey, cut } = workspaceCommitFiles(ctx, wanted);
   const read = verifiedAt(ctx); // tasks whose code was read (`record verify`, a flow done with evidence) and not reopened since: that outranks a search of files and commits
   const rows: DoneRow[] = [...closed].sort().map((k) => {
     const listed = files.get(k) ?? [], tk = tracker.get(k) ?? '';

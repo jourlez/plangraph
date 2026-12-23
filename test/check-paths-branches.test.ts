@@ -14,7 +14,7 @@ test('check --paths: with no git repository it says the files cannot be listed a
   fs.rmSync(path.join(w.root, '.git'), { recursive: true, force: true });
   const r = await w.run(['check', '--paths']);
   assert.equal(r.code, 0, r.err.join('\n'));
-  assert.match(r.out.join('\n'), /paths: the repository files cannot be listed here \(this folder is not a git repository and no folder directly under it is one\)/);
+  assert.match(r.out.join('\n'), /paths: the repository files cannot be listed here \(this folder is not a git repository and no folder below it is one\)/);
 });
 
 test('check --paths: a folder that is not a repository but holds repositories lists their files, as REPO/path and as path', async () => {

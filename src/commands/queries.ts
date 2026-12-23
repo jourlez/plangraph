@@ -420,6 +420,15 @@ async function checkBody(ctx: Ctx, lots: boolean): Promise<number> {
   let viol = 0; const load = new Map<string, number>(), withFree = new Set<string>(), broken: string[] = []; // broken: one line per strict-rule violation, for -v and --json
   for (const [k, s] of sched) { const id = `${s.owner}|${s.sprint}`; load.set(id, (load.get(id) || 0) + (sp.get(k) || 0)); if ((sp.get(k) || 0) > 0 && model.tickets.has(k) && !frozen(k)) withFree.add(id); }
   for (const e of edges) { const c = sched.get(e.consumer), p = sched.get(e.producer); if (!c || !p || !F.linkBinds(model, frozen, e.consumer, e.producer)) continue; const gp = linkGap(cfg, model.lags, e.consumer, e.producer, p.owner !== c.owner); if (p.sprint + gp > c.sprint) { viol++; broken.push(`STRICT_RULE ${w(e.consumer, 80)} (${w(c.owner, 60)} S${c.sprint}) needs ${w(e.producer, 80)} (${w(p.owner, 60)} S${p.sprint})${model.lags?.has(`${e.consumer}\u0000${e.producer}`) ? ` [lag ${model.lags.get(`${e.consumer}\u0000${e.producer}`)}]` : ''} (${p.owner === c.owner ? 'same owner: the producer is in a later sprint' : (gp === 0 ? 'other owner: the producer is in a later sprint' : gp === 1 ? 'other owner: the producer is not in an earlier sprint' : `other owner: the producer is not ${gp} sprints ahead`)})`); } }
+  // a due date: the open task is planned no later than the sprint that holds the day
+  const late: string[] = [], { dueSprint } = await import('../../lib/due.ts'), dated = d.all('SELECT n, start, "end" FROM sprint') as Array<{ n: number; start: unknown; end: unknown }>;
+  for (const r of d.all(`SELECT key, json_extract(extra, '$.due') AS due FROM ticket WHERE json_extract(extra, '$.due') IS NOT NULL ORDER BY key`) as Array<{ key: string; due: string }>) {
+    const s = sched.get(r.key); if (!s || F.isClosed(model, r.key)) continue;
+    const by = dueSprint(r.due, dated, typeof cfg.sprint_length_days === 'number' && cfg.sprint_length_days > 0 ? cfg.sprint_length_days : 14);
+    if (by === null) late.push(`warning: DUE_UNDATED ${w(r.key, 120)} is due ${w(r.due, 10)} and no sprint has dates (record sprint N --start DATE --end DATE)`);
+    else if (s.sprint > by) { viol++; late.push(`DUE_MISSED ${w(r.key, 120)} is due ${w(r.due, 10)} (sprint ${by}) and is planned in sprint ${s.sprint}`); }
+  }
+  for (const l of late.slice(0, lots ? 200 : 20)) ctx.io.out(l);
   // a Done task over an open producer: information only (the schedule still holds), and the Done is the claim to check
   const doneOver = edges.filter((e) => model.tickets.has(e.consumer) && model.tickets.has(e.producer) && F.isClosed(model, e.consumer) && !F.isClosed(model, e.producer)).map((e) => `DONE_OVER_OPEN ${w(e.consumer, 120)} is Done but needs ${w(e.producer, 120)}, which is open: reopen it (plangraph record reopen KEY --reason TEXT) if the code is not there, else finish the producer`);
   const capCell = (id: string): number => { const [o, sp_] = id.split('|') as [string, string]; return capacityFor(o, Number(sp_), model.capacity ?? [], cfg); }; // a capacity row lowers the cap of its person in its sprint

@@ -295,7 +295,7 @@
   "T-8@3S: PRODUCER_LATE,CAPACITY,NO_REPAIR n0 s- ctrue",
   "T-8@3E: PRODUCER_LATE,CAPACITY,NO_REPAIR n1 s- ctrue",
   "T-8@3O: PRODUCER_LATE,CAPACITY,NO_REPAIR n1 s- ctrue",
-  "T-8@3SOE: T-8>Ana3,T-2>Cleo1,T-5>Ana1,T-6>Ana2,T-7>Cleo2 n667 s0 ctrue"
+  "T-8@3SOE: T-8>Ana3,T-2>Cleo1,T-5>Ana1,T-6>Ana2,T-7>Cleo2 n664 s0 ctrue"
  ],
  "whatif-capacity-alt": [
   "NO: M -> Ana S1. CAPACITY Ana S1 (7/5). Fix: keep S1 (1 other shifts, 0 owner changes).",

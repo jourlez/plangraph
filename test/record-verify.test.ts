@@ -72,10 +72,19 @@ test('check --done counts a task verified by reading apart, and --unfound never 
   const before = (await w.run(['check', '--done'])).out.join('\n');
   assert.match(before, /done: 3 Done task\(s\) checked: 1 built, 0 partial, 1 not_found, 1 unchecked \(no file list\)\n?/);
   assert.ok(!/verified by reading,|, \d+ verified by reading/.test(before.split('\n')[0] as string), 'no verified part in the line while nothing is verified');
-  assert.equal((await w.run(['record', 'verify', 'sp:w/2', 'sp:w/3', '--evidence', 'read the code: merged on main'])).code, 0);
+  assert.equal((await w.run(['record', 'verify', 'sp:w/2', 'sp:w/3', '--evidence', 'read the code: merged on main', '--allow-missing'])).code, 0);
   assert.equal((await w.run(['maintain', 'build'])).code, 0);
   const after = await w.run(['check', '--done']);
   assert.match(after.out[0] as string, /1 built, 0 partial, 0 not_found, 0 unchecked \(no file list\), 2 verified by reading/);
   const reopen = await w.run(['record', 'reopen', '--unfound']);
   assert.match(reopen.out.join('\n'), /nothing to reopen/, 'a task whose code a person read is not reopened for a file search');
+});
+
+test('record verify refuses a task whose listed file is not in the repository, naming it, and --allow-missing overrides', async () => {
+  const w = await makeWorld({ tickets: [{ key: 'sp:w/1', sp: 3, files: ['src/a.ts', 'src/gone.ts'] }], commits: [{ subject: 'add a', files: ['src/a.ts'] }] });
+  const r = await w.run(['record', 'verify', 'sp:w/1', '--evidence', 'read the code']);
+  assert.equal(r.code, 4, 'refused');
+  assert.match(r.err.join('\n'), /src\/gone\.ts/);
+  assert.doesNotMatch(await w.text(['ticket', 'sp:w/1']), /code_verified/);
+  assert.equal((await w.run(['record', 'verify', 'sp:w/1', '--evidence', 'the task retires src/gone.ts', '--allow-missing'])).code, 0);
 });

@@ -4,7 +4,7 @@
 import { closedTasks } from './done-source.ts';
 import { checkPaths } from './check-paths.ts';
 import { checkDone } from './check-done.ts';
-import { commitFilesForKeys, repoFiles } from './evidence-io.ts';
+import { workspaceCommitFiles, workspacePaths } from './workspace-files.ts';
 import { sysName } from './tracker-obs.ts';
 import { workspaceRepos } from './workspace-repos.ts';
 import { isRepoDir } from './repo.ts';
@@ -55,16 +55,10 @@ async function audit(ctx: Ctx, args: Args<{ run?: boolean; verbose?: boolean }>)
   out('== open tasks that look finished');
   const tracker = new Map<string, string>();
   for (const x of d.all('SELECT "type", "id", sys, xid FROM xref ORDER BY "id"') as Rec[]) if (x.type === 'ticket' && sysName(String(x.sys)) === 'jira' && !tracker.has(String(x.id))) tracker.set(String(x.id), String(x.xid));
-  const present = new Set(repoFiles(ctx)?.files.map((f) => f.path) ?? []);
+  const present = workspacePaths(ctx) ?? new Set<string>();
   // a task that lists no file is found by the commits that name its tracker key, in every repository of the workspace
   const wanted = new Set([...tasks].flatMap((k) => (tracker.has(k) ? [tracker.get(k) as string] : [])));
-  const byKey = new Map<string, number>();
-  let cut = '';
-  for (const dir of [...(isRepoDir(ctx.root) ? [ctx.root] : []), ...workspaceRepos(ctx.root, ctx.dir).repos]) {
-    const got = commitFilesForKeys(dir, wanted);
-    if (got.cut) cut = got.cut;
-    for (const [k, f] of got.byKey) byKey.set(k, (byKey.get(k) ?? 0) + f.length);
-  }
+  const got = workspaceCommitFiles(ctx, wanted), byKey = new Map([...got.byKey].map(([k, f]) => [k, f.length])), cut = got.cut ?? '';
   const real = [...tasks].filter((k) => !/^sp:[^/]+$/.test(k)); // an epic groups tasks and has no code of its own
   const bare = real.filter((k) => !(files.get(k)?.length));
   const found = bare.filter((k) => (byKey.get(tracker.get(k) ?? '') ?? 0) > 0);

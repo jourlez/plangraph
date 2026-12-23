@@ -9,6 +9,8 @@ import { openStore } from '../../lib/planstore.ts';
 import { writeProofs } from '../../lib/proof.ts';
 import { readEvents } from '../../lib/store2/batches.ts';
 import { closedStatuses } from '../../lib/frozen.ts';
+import { PlangraphError } from '../errors.ts';
+import { workspacePaths } from './workspace-files.ts';
 import { effectiveStatuses, planTierStatuses } from './done-source.ts';
 import { oneLine, sanitizeText, fence, guardOutput, ident } from '../../lib/sanitize.ts';
 import { writeAtomicSafe, assertInside } from '../../lib/fsafe.ts';
@@ -195,7 +197,7 @@ async function reopen(ctx: Ctx, args: Args<{ reason?: string; undo?: boolean; un
 }
 /** `record verify KEY... --evidence TEXT [--undo]`: the code of these tasks was read and is built and merged, so they are Done in the plan whatever the tracker still says. The evidence is kept as a
  *  `code_verified` proof; until the tracker catches up (a later change to the issue wins) the status refresh keeps them Done, and `record tracker sync` moves the issue to Done. `--undo` writes a reopening instead. */
-function verify(ctx: Ctx, args: Args<{ evidence?: string; undo?: boolean }>): number {
+function verify(ctx: Ctx, args: Args<{ evidence?: string; undo?: boolean; 'allow-missing'?: boolean }>): number {
   const keys = args.positionals, evidence = oneLine(args.values.evidence ?? '', 300);
   if (!keys.length) throw usage('record verify needs one or more ticket keys');
   if (args.values.undo) { applyReopen(ctx, keys, 'the verification was withdrawn', false); ctx.io.out(`verification withdrawn for ${keys.length} ticket(s); run \`plangraph maintain build\``); return 0; }
@@ -205,6 +207,12 @@ function verify(ctx: Ctx, args: Args<{ evidence?: string; undo?: boolean }>): nu
   const missing = keys.filter((k) => !have.has(k));
   if (missing.length) throw dataError(`no such ticket: ${missing.map((k) => ident(k, 120)).join(', ')}`);
   const hit = new Set(keys);
+  if (!args.values['allow-missing']) { // a task whose listed file is not there was not built as planned: refuse before anything is written
+    const held = workspacePaths(ctx) ?? new Set<string>();
+    const gone = (store.readKind('ref', { defaults: false }) as Array<Record<string, unknown>>).filter((r) => hit.has(String(r.key)))
+      .flatMap((r) => Object.keys((r.files ?? {}) as Record<string, unknown>).filter((f) => !held.has(f) && !fs.existsSync(path.resolve(ctx.root, f))).map((f) => `${ident(String(r.key), 120)}: ${oneLine(f, 200)}`));
+    if (gone.length) throw new PlangraphError('REFUSED', `${gone.length} listed file(s) are not in the repository: ${gone.slice(0, 10).join('; ')}`, { hint: 'build them, or add --allow-missing when the task removes the file or it lives elsewhere' });
+  }
   const next = tickets.map((t) => { if (!hit.has(String(t.key))) return t; const { reopened: _gone, ...rest } = t; return rest; });
   store.writeChangedWithDelta([{ kind: 'ticket', rows: next, old: tickets }], undefined, { validate: true });
   const at = new Date().toISOString();
@@ -433,7 +441,7 @@ const B = { type: 'boolean' }, S = { type: 'string' };
 export const commands: CommandMap = {
   stale: { run: stale, positionals: [0, 0], options: { ref: S, jira: S, list: B, full: B, impact: B }, summary: 'which verdicts no longer match their inputs (plan text, files, Jira, links, rules)' },
   'record reopen': { run: reopen as never, positionals: [0, Infinity], writes: 'text', guard: 'strict', options: { reason: S, undo: B, unfound: B, cascade: B }, summary: 'KEY... --reason TEXT [--undo] | --unfound [--cascade]: a ticket the tracker calls Done whose work cannot be found stays open in the plan, with the reason kept; tracker syncs do not put Done back; nothing is written to the tracker' },
-  'record verify': { run: verify as never, positionals: [1, Infinity], writes: 'text', guard: 'strict', options: { evidence: S, undo: B }, summary: 'KEY... --evidence TEXT [--undo]: tasks whose code was read and is built and merged are Done in the plan; the tracker is moved by record tracker sync' },
+  'record verify': { run: verify as never, positionals: [1, Infinity], writes: 'text', guard: 'strict', options: { evidence: S, undo: B, 'allow-missing': B }, summary: 'KEY... --evidence TEXT [--allow-missing] [--undo]: refused while a listed file is missing; tasks whose code was read and is built and merged are Done in the plan; the tracker is moved by record tracker sync' },
   'record fingerprints': { run: refsUpdate, positionals: [0, Infinity], writes: 'text', guard: 'strict', options: { ref: S, jira: S, full: B, reqs: B, 'from-cache': B, 'from-flow': B }, summary: 'record fresh input fingerprints in refs.jsonl (all tickets, or the keys given); --reqs: only the criteria stamp on rows without one; --from-cache: tracker cache statuses into the snapshot; --from-flow: a recorded `flow done` closes a task whose status is empty or not started' },
   units: { run: units, positionals: [0, 0], writes: 'file', options: { keys: S, 'keys-file': S, stale: B, 'open-producers': B, jira: S, ref: S, full: B, size: { type: 'integer', min: 1, max: 1000 }, text: S, out: S, 'tokens-per-unit': { type: 'integer', min: 0, max: 100000000 } }, summary: 'audit units (bundles plus input lists) for agents' },
   bundle: { run: bundle, positionals: [0, Infinity], guard: 'none', options: { ref: S, text: S }, summary: 'one ticket per section: row, plan task text, needs with positions, findings, Jira text' },

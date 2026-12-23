@@ -4,6 +4,26 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [4.5.0] - 2026-12-23
+
+### Added
+
+- `record link needs CONSUMER PRODUCER [--why TEXT] [--lag N]` adds one plan edge or sets its gap; `--remove` takes it out, and the tracker's copy of the link does not bring it back.
+- A `**Due:** YYYY-MM-DD` line on a task: the solver places it by the sprint that holds the day, and `check` reports `DUE_MISSED`.
+
+### Changed
+
+- `record verify` is refused while a file the task lists is not in the repository; `--allow-missing` overrides.
+- `check --paths`, `check --done`, `check audit` and `record verify` see the clones below the folder.
+- `record repair` leaves what the moved task needs in place when other tickets can make the room.
+
+### Fixed
+
+- The solver honours a `**Lag:**` on a link that a longer path also implies.
+- A task's `**Lag:**` reaches its links from the tracker and by hand.
+- Re-reading a plan document no longer brings back a task removed with `record drop`.
+- A link the plan restates is stored once, so `maintain build` no longer fails.
+
 ## [4.4.1] - 2026-12-23
 
 ### Changed
