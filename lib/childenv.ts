@@ -34,5 +34,9 @@ export function childEnv(helper: string, env: Env, platform: string = process.pl
   const names = new Set([...BASE, ...(win ? WIN_BASE : []), ...own.names, ...(inside ? [] : [...own.moves, ...INTERCEPT_VARS])].map(fold)), prefixes = [...BASE_PREFIX, ...own.prefixes].map(fold);
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(env)) if (typeof v === 'string' && v !== '' && (names.has(fold(k)) || prefixes.some((p) => fold(k).startsWith(p)))) out[k] = v;
+  // Windows PowerShell without a module path searches every module folder of the machine, about 20 seconds a call. It gets the system's own folder,
+  // never the inherited value: that would let a variable decide which modules it loads.
+  const root = Object.entries(out).find(([k]) => k.toUpperCase() === 'SYSTEMROOT')?.[1];
+  if (win && helper === 'powershell.exe' && root !== undefined) out.PSModulePath = `${root}\\System32\\WindowsPowerShell\\v1.0\\Modules`;
   return out;
 }
