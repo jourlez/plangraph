@@ -623,7 +623,8 @@ def reduce_links(pr):
         under = 0
         for p in prods[c]: under |= reach[p]
         for p in prods[c]:
-            if not (under >> p) & 1: keep.append((c, p))
+            # a lagged link is never "implied": a path of the same owner guarantees only its own lags, which can add up to less
+            if not (under >> p) & 1 or pr.lag.get((c, p)): keep.append((c, p))
         reach[c] = under
         for p in prods[c]: reach[c] |= 1 << p
     return sorted(keep)

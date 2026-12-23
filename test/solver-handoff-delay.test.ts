@@ -142,3 +142,16 @@ test('check says once that a bad handoff_delay reads as the default, and a good 
   assert.match(bad.stdout, /^warning: CONFIG handoff_delay "2" is not a whole number from 0 to 3; the default 1 is used$/m);
   for (const ok of ['', ', "handoff_delay": 1', ', "handoff_delay": 2.0']) assert.doesNotMatch(world(ok)('check').stdout, /warning: CONFIG/, ok);
 });
+
+test('a lag on a link that a longer path implies still binds: the reduction keeps it, and the solve passes its own verifier', { skip: SKIP, timeout: 300000 }, () => {
+  const dir = path.join(tmpRoot, `p${counter++}`); fs.mkdirSync(dir, { recursive: true });
+  wjl(path.join(dir, 'tickets.jsonl'), ['A', 'M', 'C'].map((k) => tk(k, 'Ana')));
+  wjl(path.join(dir, 'edges.jsonl'), [{ consumer: 'M', producer: 'A', kind: 'plan_need', note: '' }, { consumer: 'C', producer: 'M', kind: 'plan_need', note: '' }, { consumer: 'C', producer: 'A', kind: 'plan_need', note: '', lag: 1 }]);
+  wjl(path.join(dir, 'schedule.jsonl'), ['A', 'M', 'C'].map((k) => ({ version: 'current', key: k, owner: 'Ana', sprint: 1 })));
+  fs.writeFileSync(path.join(dir, 'config.json'), config(''));
+  const out = path.join(dir, 'out.json');
+  const r = spawnSync(RUN, ['--jsonl-dir', dir, '--out', out, '--time', '20', '--fresh', '--deterministic'], { encoding: 'utf8', timeout: 300000, cwd: tmpRoot });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const at = new Map((JSON.parse(fs.readFileSync(out, 'utf8')) as Array<{ item: string; sprint: number }>).map((x) => [x.item, x.sprint]));
+  assert.ok((at.get('C') as number) >= (at.get('A') as number) + 1, JSON.stringify([...at]));
+});
