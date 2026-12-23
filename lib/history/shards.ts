@@ -207,7 +207,14 @@ export function writeHistoryRows(ctx: HistoryCtx, kind: string, rows: readonly R
         const id = d.id as string, prev = existing.get(id);
         const body = d.gone === undefined || d.gone === null ? clean({ ...d, gone: undefined }) : d;
         const h = contentHash(body);
-        if (prev && prev.h === h && !opts.touch) { res.unchanged++; goneIds.delete(id); continue; }
+        let same = prev !== undefined && prev.h === h;
+        const field = kindOf(kind).droppable;
+        // a row stored without its droppable field is the same row when the rest matches: reading it again changes nothing
+        if (!same && prev && field !== undefined && prev[field] === undefined && (body as Record<string, unknown>)[field] !== undefined) {
+          const bare = { ...body } as Record<string, unknown>; delete bare[field];
+          if (contentHash(bare) === prev.h) { same = true; res.trimmed++; }
+        }
+        if (same && !opts.touch) { res.unchanged++; goneIds.delete(id); continue; }
         next.set(id, { ...body, first_seen: prev ? prev.first_seen : opts.seen, h, seen: opts.seen });
         if (prev) res.changed++; else res.added++;
         goneIds.delete(id); // a row in this load is by definition still there

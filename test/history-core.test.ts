@@ -298,4 +298,6 @@ test('commit rows that would overfill their shard lose the file paths of the lar
   assert.ok(fs.statSync(path.join(d, res.shards[0] as string)).size <= MAX_SHARD_BYTES);
   const again = writeHistoryRows(d, 'commit_ref', rows, { seen: SEEN });
   assert.deepEqual(again.shards, [], 'the same rows write nothing');
+  const later = writeHistoryRows(d, 'commit_ref', rows, { seen: '2027-01-01T00:00:00.000Z' });
+  assert.deepEqual([later.shards, later.changed, later.unchanged, later.trimmed], [[], 0, 150, res.trimmed], 'a later read of the same commits changes nothing and still says what is trimmed');
 });

@@ -336,3 +336,15 @@ test('repositories may load together, and no more requests than the limit are in
   await Promise.all(['prs:platform/acme-api', 'prs:platform/acme-web', 'prs:platform/acme-batch'].map((id) => a.load({ id, label: id }, memorySink(), ctxFor())));
   assert.equal(peak, 3);
 });
+
+test('a repository or pull request list too large to read marks nothing gone and keeps the watermark back', async () => {
+  const big = (re: RegExp, w: World): World['get'] => async (...args) => { if (re.test(String(args[0]))) throw new AzError('too_large', 'over the cap'); return w.get(...args); };
+  const w = adoWorld(), sink = memorySink();
+  await seed(sink, 'repo', `${REPO('acme-api')}`);
+  const project = await make({ ...w, get: big(/_apis\/git\/repositories(\?|$)/, w) }).load({ id: 'project:platform', label: 'x' }, sink, ctxFor());
+  assert.equal(project.complete, false);
+  assert.deepEqual(sink.gone('repo'), []);
+  const w2 = adoWorld();
+  const pulls = await make({ ...w2, get: big(/searchCriteria\.status=completed/, w2) }, { watermark: () => '2026-04-10T00:00:00.000Z' }).load({ id: 'prs:platform/acme-api', label: 'x' }, memorySink(), ctxFor());
+  assert.equal(pulls.watermark, undefined);
+});

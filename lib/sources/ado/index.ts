@@ -158,7 +158,7 @@ export function adoSource(o: AdoOptions): AdoSource {
     const pRows = accept('pipeline', pipelineRows, excluded), rRows = accept('repo', repoRows, excluded);
     const expected = 1 + repos.length + defs.length;
     const fetched = projectRows.length + pRows.length + rRows.length;
-    const complete = !t.st.partial && excluded.length === 0;
+    const complete = !t.st.partial && !t.st.truncated && excluded.length === 0;
     await put('project', projectRows, false);
     await put('repo', rRows, complete);
     await put('pipeline', pRows, complete);
@@ -190,6 +190,7 @@ export function adoSource(o: AdoOptions): AdoSource {
         for (const status of ['completed', 'abandoned'] as const) listed.push(...((await t.guard(repoId, `the ${status} pull requests`, need, () => api.pullRequests(project, guid, { status, closedSince: since }))) ?? []));
       }
     }
+    const listCut = t.st.truncated; // a list that was too large: the watermark must not pass what it held
     const byId = new Map<number, J>();
     for (const p of listed) if (typeof p.pullRequestId === 'number') byId.set(p.pullRequestId, p);
     const prRows: (HistoryRowDraft | undefined)[] = [], edgeRows: HistoryRowDraft[] = [];
@@ -203,13 +204,16 @@ export function adoSource(o: AdoOptions): AdoSource {
           t.guard(sub, 'the pull request work item links', need, () => api.prWorkItems(project, guid, n)),
         ]);
       };
-      // a few at a time, mapped in number order afterwards, so the rows do not depend on which answer came first
-      const answers = await pool(todo, Math.max(1, o.prConcurrency ?? 6), read);
-      for (const [i, [, pr]] of todo.entries()) {
-        const [threads = [], commits = [], links = []] = answers[i] as Awaited<ReturnType<typeof read>>;
-        const m = mapPullRequest({ org, project, repoName, pr, threads, commits, links, person: ctx.person, keys, caps });
-        prRows.push(m?.pr);
-        if (m !== undefined) edgeRows.push(...m.edges);
+      // a slice at a time, mapped in number order, so the rows do not depend on which answer came first and only a slice of raw answers is held
+      const size = Math.max(1, o.prConcurrency ?? 6);
+      for (let from = 0; from < todo.length; from += size) {
+        const slice = todo.slice(from, from + size), answers = await pool(slice, size, read);
+        for (const [i, [, pr]] of slice.entries()) {
+          const [threads = [], commits = [], links = []] = answers[i] as Awaited<ReturnType<typeof read>>;
+          const m = mapPullRequest({ org, project, repoName, pr, threads, commits, links, person: ctx.person, keys, caps });
+          prRows.push(m?.pr);
+          if (m !== undefined) edgeRows.push(...m.edges);
+        }
       }
     }
     const rows = accept('pull_request', prRows, excluded), edges = accept('edge', edgeRows, excluded);
@@ -224,7 +228,7 @@ export function adoSource(o: AdoOptions): AdoSource {
       await reconcileGone(sink, 'edge', `references|${repoId}#`, new Set(keepEdges.map((e) => e.id)), at);
     }
     const overlap = o.overlapMs ?? 3_600_000;
-    return { source: SYSTEM, unit: unit.id, fetched: rows.length, written, expected: byId.size, excluded, openItems: t.openItems, errors: t.errors, complete: clean, mode, ...(clean ? { watermark: new Date(now.getTime() - overlap).toISOString() } : {}) };
+    return { source: SYSTEM, unit: unit.id, fetched: rows.length, written, expected: byId.size, excluded, openItems: t.openItems, errors: t.errors, complete: clean, mode, ...(clean && !listCut ? { watermark: new Date(now.getTime() - overlap).toISOString() } : {}) };
   }
 
   function loadDenied(unit: SourceUnit): AdoRun {
