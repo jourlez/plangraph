@@ -7,7 +7,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 
 const tmps: string[] = [];
-after(() => { for (const d of tmps) fs.rmSync(d, { recursive: true, force: true }); });
+after(() => { for (const d of tmps) fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 
 test('keep-versions removes committed old versions, keeps the current one, leaves uncommitted ones', () => {
   const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-cv-'))); tmps.push(d);
