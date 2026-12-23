@@ -39,7 +39,7 @@ export interface JiraWriter {
   transition(key: string, to: string): Promise<{ id: string; name: string }>;
   remove(key: string): Promise<void>;
   /** the field ids a create of this issue type accepts in this project (create metadata) */
-  createFields(project: string, issueType: string): Promise<Set<string>>;
+  createFields(project: string, issueType: string): Promise<Set<string> & { /** the fields the tracker requires and has no default for: id to display name */ required: Map<string, string> }>;
 }
 
 const K = '[A-Z][A-Z0-9]*-\\d+';
@@ -151,8 +151,10 @@ export function makeWriter({ baseConfig = {}, creds, fetchImpl, sleep, now: _now
       const t = list.find((x) => String(x.name ?? '').toLowerCase() === issueType.toLowerCase());
       if (!t || !/^\d+$/.test(String(t.id))) throw new JiraError('bad_fields', `the project does not offer the issue type ${oneLine(issueType, 60)}`);
       const meta = await request('GET', `${api}/issue/createmeta/${project}/issuetypes/${String(t.id)}`, undefined);
-      const fl = (Array.isArray(meta.json.fields) ? meta.json.fields : Array.isArray(meta.json.values) ? meta.json.values : []) as Array<{ fieldId?: unknown; key?: unknown }>;
-      return new Set(fl.map((f) => String(f.fieldId ?? f.key ?? '')).filter(Boolean));
+      const fl = (Array.isArray(meta.json.fields) ? meta.json.fields : Array.isArray(meta.json.values) ? meta.json.values : []) as Array<{ fieldId?: unknown; key?: unknown; name?: unknown; required?: unknown; hasDefaultValue?: unknown }>;
+      const id = (f: (typeof fl)[number]): string => String(f.fieldId ?? f.key ?? '');
+      const required = new Map(fl.filter((f) => id(f) !== '' && f.required === true && f.hasDefaultValue !== true).map((f) => [id(f), String(f.name ?? id(f))]));
+      return Object.assign(new Set(fl.map(id).filter(Boolean)), { required });
     },
   };
   return Object.freeze(writer);

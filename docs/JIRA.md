@@ -233,4 +233,8 @@ The paths use `~/` (each person's own home): inside Claude Code the trust direct
 
 ## Required fields on create
 
-A project can require a custom field when an issue is created (a required select, for example a scope). Name it in the config and it is sent on every create, never on an update: `"tracker": { "create_fields": { "customfield_10045": { "value": "ACME - Acme Scope" } } }`. The key must be a custom field id; the value is sent as given (a select takes `{"value": ...}`). The writer checks the field against the project's create form before it sends anything and refuses a field the project does not offer.
+A project can require a custom field when an issue is created (a required select, for example "Project"; Jira answers 400 "customfield_10045: Project is required"). Name it in the config and it is sent on every create, never on an update: `"tracker": { "create_fields": { "customfield_10045": { "id": "10020" } } }`. The key must be a custom field id other than the sprint and story point fields; the value is a string, number or boolean, or `{"id": ...}` or `{"value": ...}` for a select. Lists and other objects are refused. The preview lists these constants and its id covers them. Before it sends anything, `--apply` reads the project's create form: it refuses a field the project does not offer, and names a required field without a default that a create does not carry. The preview does not contact the tracker, so it cannot say that.
+
+## Sprint history
+
+Jira lists every sprint an issue has been in. The current one is the active sprint, else the earliest future one, else the latest closed one. Sprint ids are learned from that current sprint (and from the sprint list `ingest source jira` reads).

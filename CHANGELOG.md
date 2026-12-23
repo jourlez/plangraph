@@ -4,6 +4,21 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [4.5.1] - 2026-12-23
+
+### Added
+
+- `record tracker sync --preview` lists the `tracker.create_fields` constants every create also sends.
+- `--apply` names a required create field that the creates do not carry (create metadata), before anything is sent.
+
+### Changed
+
+- `tracker.create_fields` takes only a simple value, `{"id": ...}` or `{"value": ...}` per custom field, and never the sprint or story point field.
+
+### Fixed
+
+- An issue with a sprint history is read in its active sprint, else the earliest future one, else the latest closed one, not in the last or highest listed. Fetch the tracker again to correct an existing cache.
+
 ## [4.5.0] - 2026-12-23
 
 ### Added

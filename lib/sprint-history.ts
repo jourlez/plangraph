@@ -17,7 +17,7 @@ const points = (v: unknown): number | null => { const s = typeof v === 'number' 
 
 /** One closed sprint of the tracker: `id` is the tracker's own sprint id (null when the cache row carries none). */
 export interface TrackerSprint extends SprintFact { doneTickets: number; id: string | null }
-/** The id of the sprint a cache row's `sprint_name` and `sprint_state` describe: the LAST id of the `sprint` field (it lists every sprint the ticket was in, oldest first). */
+/** The id of the sprint a cache row's `sprint_name` and `sprint_state` describe: the LAST id of the `sprint` field (it lists every sprint the ticket was in, the current one last). */
 function trackerSprintId(f: Record<string, unknown>): string | null {
   const id = String(f.sprint ?? '').split(',').pop()?.trim() ?? '';
   return /^\d{1,12}$/.test(id) ? id : null;

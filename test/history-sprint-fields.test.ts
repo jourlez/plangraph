@@ -40,6 +40,6 @@ test('the sprint an issue is in now is the open one, and Sprint 6 never beats Sp
   writeHistoryRows(d, 'sprint', [sprint('jira:6', 'Acme Sprint 6', 'closed', '2026-01-01T00:00:00.000Z', '2026-01-14T00:00:00.000Z'), sprint('jira:10', 'Acme Sprint 10', 'future', '2027-03-01T00:00:00.000Z', '2027-03-14T00:00:00.000Z'), sprint('jira:8', 'Acme Sprint 8', 'future', '2027-02-01T00:00:00.000Z', '2027-02-14T00:00:00.000Z')], { seen: SEEN });
   writeHistoryRows(d, 'work_item', [{ ...workItem('ST', 1), sprints: ['jira:6', 'jira:10', 'jira:8'] }, { ...workItem('ST', 2), sprints: ['jira:6'] }], { seen: SEEN });
   const by = new Map(historyObservations(d).map((o) => [o.xid, o.fields]));
-  assert.equal(by.get('ST-1')?.sprint_name, 'Acme Sprint 10', 'the highest open sprint');
+  assert.equal(by.get('ST-1')?.sprint_name, 'Acme Sprint 8', 'the earliest future sprint');
   assert.equal(by.get('ST-2')?.sprint_name, 'Acme Sprint 6', 'only closed: the closed one');
 });
