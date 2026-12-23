@@ -2,6 +2,11 @@
 
 All notable changes are listed here, newest first. The format follows Keep a Changelog.
 
+## 4.5.0
+
+- `record link needs CONSUMER PRODUCER [--why TEXT | --remove]` adds or takes out one plan edge.
+- `record verify` is refused while a file the task lists is not in the repository; `--allow-missing` overrides.
+
 ## [Unreleased]
 
 ## [4.4.1] - 2026-12-23
