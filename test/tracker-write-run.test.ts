@@ -280,3 +280,41 @@ test('create_fields in tracker config are sent on every create and on no update;
     assert.notEqual((await w.run([...SYNC, '--preview'], null)).code, 0, JSON.stringify(bad));
   }
 });
+
+test('a re-read issue with a sprint history is in its active sprint: an update already held is skipped', async () => {
+  const at = '2026-12-01T10:00:00.000Z';
+  const r = repoWith({ users: USERS, tasks: [{ key: 'sp:a/1', summary: 'Reports', sp: 2, sprint: 8 }], xrefs: [{ type: 'ticket', id: 'sp:a/1', sys: 'jira:acme', xid: 'ACME-1' }],
+    obs: [obsRow('ACME-1', { summary: 'Reports', status: 'To Do', updated: at, sprint: '70', sprint_name: 'Acme Sprint 7', sprint_state: 'closed', story_points: '2' }), obsRow('ACME-2', { summary: 'Other', status: 'To Do', updated: at, sprint: '80', sprint_name: 'Acme Sprint 8', sprint_state: 'active' })] });
+  const fake = await fakeTracker([seedIssue('ACME-1', { points: 2, updated: at, sprints: [{ id: 80, name: 'Acme Sprint 8', state: 'active' }, { id: 70, name: 'Acme Sprint 7', state: 'closed' }] })]);
+  try {
+    const p = await r.run([...SYNC, '--preview'], null);
+    const a = await r.run([...SYNC, '--apply', '--preview-id', idOf(p.out)], fake);
+    assert.equal(a.code, 0, a.out);
+    assert.match(a.out, /ACME-1 already holds the values: skipped/);
+  } finally { await fake.close(); }
+});
+
+test('create_fields: only a simple value or {id|value}, never over a field the plan pushes; shown in the preview and covered by its id', async () => {
+  const of = (create_fields: unknown) => repoWith({ users: USERS, tasks: tasks(1), tracker: { create_fields } });
+  for (const bad of [{ customfield_10045: { id: '1', value: 'a' } }, { customfield_10045: { name: 'a' } }, { customfield_10045: { id: { x: 1 } } }, { customfield_10045: ['a'] }, { customfield_10045: null }, { customfield_10045: {} }, { customfield_10020: 9 }, { customfield_10016: 3 }, { project: { key: 'X' } }]) {
+    const res = await of(bad).run([...SYNC, '--preview'], null);
+    assert.notEqual(res.code, 0, JSON.stringify(bad));
+    assert.match(res.out, /create_fields/, JSON.stringify(bad));
+  }
+  for (const good of ['a', 3, true, { value: 'A' }]) assert.equal((await of({ customfield_10045: good }).run([...SYNC, '--preview'], null)).code, 0, JSON.stringify(good));
+  const one = await of({ customfield_10045: { id: '10020' } }).run([...SYNC, '--preview'], null), two = await of({ customfield_10045: { id: '10021' } }).run([...SYNC, '--preview'], null);
+  assert.match(one.out, /every create also sends customfield_10045 \{"id":"10020"\}/);
+  assert.notEqual(idOf(one.out), idOf(two.out));
+});
+
+test('a required create field that nothing covers is named before anything is sent', async () => {
+  const r = repoWith({ users: USERS, tasks: tasks(1) }), fake = await fakeTracker();
+  fake.required.set('customfield_10045', 'Project');
+  try {
+    const id = idOf((await r.run([...SYNC, '--preview'], null)).out);
+    const a = await r.run([...SYNC, '--apply', '--preview-id', id], fake).catch((e: Error) => ({ code: 3, out: e.message }));
+    assert.notEqual(a.code, 0);
+    assert.match(a.out, /requires customfield_10045 \(Project\).*tracker\.create_fields/);
+    assert.equal(fake.issues.size, 0, 'nothing was sent');
+  } finally { await fake.close(); }
+});

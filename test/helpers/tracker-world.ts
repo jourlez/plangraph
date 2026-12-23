@@ -16,8 +16,9 @@ const made: string[] = [];
 process.on('exit', () => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 export const jl = (rows: object[]): string => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
 
-export interface FakeIssue { /** the fields a create sent, as received */ raw?: Record<string, unknown>; key: string; summary: string; status: string; assignee: string | null; points: number | null; sprint: number | null; labels: string[]; updated: string; parent: string | null }
+export interface FakeIssue { /** the fields a create sent, as received */ raw?: Record<string, unknown>; key: string; summary: string; status: string; assignee: string | null; points: number | null; sprint: number | null; /** the whole sprint history, as Jira lists it */ sprints?: object[]; labels: string[]; updated: string; parent: string | null }
 export interface Fake {
+  /** createmeta fields marked required (id to display name) */ required: Map<string, string>;
   url: string; issues: Map<string, FakeIssue>; log: string[]; bodies: Array<{ method: string; path: string; body: unknown }>;
   /** the Nth write request (1-based, counting POST/PUT/DELETE) answers with this status instead of acting */
   failWrite: Map<number, number>;
@@ -30,10 +31,10 @@ export interface Fake {
 }
 export async function fakeTracker(seed: FakeIssue[] = []): Promise<Fake> {
   const issues = new Map(seed.map((i) => [i.key, i])), log: string[] = [], bodies: Fake['bodies'] = [];
-  const f = { issues, log, bodies, failWrite: new Map<number, number>(), dropNextCreate: false, rateLimit: 0, clock: 0 } as Omit<Fake, 'url' | 'close'>;
+  const f = { issues, log, bodies, required: new Map<string, string>(), failWrite: new Map<number, number>(), dropNextCreate: false, rateLimit: 0, clock: 0 } as Omit<Fake, 'url' | 'close'>;
   let next = 100, writes = 0;
   const stamp = (): string => new Date(Date.UTC(2026, 11, 10, 12, 0, ++f.clock)).toISOString();
-  const issueJson = (i: FakeIssue) => ({ key: i.key, fields: { summary: i.summary, status: { name: i.status }, assignee: i.assignee ? { accountId: i.assignee } : null, updated: i.updated, customfield_10016: i.points, customfield_10020: i.sprint === null ? [] : [{ id: i.sprint }], parent: i.parent ? { key: i.parent } : undefined, labels: i.labels } });
+  const issueJson = (i: FakeIssue) => ({ key: i.key, fields: { summary: i.summary, status: { name: i.status }, assignee: i.assignee ? { accountId: i.assignee } : null, updated: i.updated, customfield_10016: i.points, customfield_10020: i.sprints ?? (i.sprint === null ? [] : [{ id: i.sprint }]), parent: i.parent ? { key: i.parent } : undefined, labels: i.labels } });
   const server = http.createServer((req, res) => {
     let data = '';
     req.on('data', (c) => { data += c; });
@@ -73,7 +74,7 @@ export async function fakeTracker(seed: FakeIssue[] = []): Promise<Fake> {
       if (method === 'GET' && (m = /^\/rest\/api\/3\/issue\/([A-Z]+-\d+)\/transitions$/.exec(p))) return send(200, { transitions: [{ id: '11', name: 'Finish', to: { name: 'Done' } }, { id: '21', name: 'Reopen', to: { name: 'To Do' } }] });
       if (method === 'POST' && (m = /^\/rest\/api\/3\/issue\/([A-Z]+-\d+)\/transitions$/.exec(p))) { const i = issues.get(m[1] as string); if (i) { i.status = body?.transition?.id === '11' ? 'Done' : 'To Do'; i.updated = stamp(); } return send(204); }
       if (method === 'GET' && p === '/rest/api/3/issue/createmeta/ACME/issuetypes') return send(200, { issueTypes: [{ id: '1', name: 'Task' }, { id: '2', name: 'Epic' }] });
-      if (method === 'GET' && /^\/rest\/api\/3\/issue\/createmeta\/ACME\/issuetypes\/\d+$/.test(p)) return send(200, { fields: ['summary', 'issuetype', 'labels', 'assignee', 'parent', 'customfield_10016', 'customfield_10020', 'customfield_10045'].map((k) => ({ fieldId: k })) });
+      if (method === 'GET' && /^\/rest\/api\/3\/issue\/createmeta\/ACME\/issuetypes\/\d+$/.test(p)) return send(200, { fields: ['summary', 'issuetype', 'labels', 'assignee', 'parent', 'customfield_10016', 'customfield_10020', 'customfield_10045'].map((k) => ({ fieldId: k, ...(f.required.has(k) ? { required: true, name: f.required.get(k) } : {}) })) });
       if (method === 'GET' && p === '/rest/api/3/user/search') { const q = u.searchParams.get('query') ?? ''; return send(200, q === 'Ana' ? [{ accountId: 'acct-ana', displayName: 'Ana', active: true }] : q === 'Dup' ? [{ accountId: 'a1', displayName: 'Dup', active: true }, { accountId: 'a2', displayName: 'Dup', active: true }] : []); }
       send(404, { errorMessages: [`fake tracker: no such path ${p}`] });
     });

@@ -17,6 +17,7 @@ import { PlangraphError } from '../errors.ts';
 import { newestObs, newestPerTicket, sprintNo, sysName } from './tracker-obs.ts';
 import { historySprintRows, pointsOf } from '../../lib/status-derive.ts';
 import { pickJiraFields } from '../../lib/fetch/jira.ts';
+import { currentSprint } from '../../lib/graph/sprint.ts';
 import { readHistory } from '../../lib/history/shards.ts';
 import { resolve } from '../../lib/identity.ts';
 import { identityMapOf } from './shared.ts';
@@ -38,6 +39,9 @@ const LOG_DIR = 'cache/tracker-writes', USERS_FILE = 'cache/tracker-users.json';
 // ---------------------------------------------------------------- configuration
 interface TrackerCfg { push: PushField[]; project: string; issueType: string; epicType: string; epicPrefix: string; closeTo: string; reopenTo: string; sprintField: string | undefined; pointsField: string | undefined; /** fields a create must carry because the project requires them (a custom select, say), sent as given */ createFields: Record<string, unknown>; authorize: Authorize | null }
 const CUSTOM = /^customfield_\d{1,9}$/;
+const scalar = (v: unknown): boolean => (typeof v === 'string' && v !== '') || Number.isFinite(v) || typeof v === 'boolean';
+/** A constant a create may carry: a simple value, or one `{id}` or `{value}` (a select). */
+const constant = (v: unknown): boolean => { if (v === null || typeof v !== 'object') return scalar(v); const e = Object.entries(v); return !Array.isArray(v) && e.length === 1 && ['id', 'value'].includes(e[0]?.[0] as string) && scalar(e[0]?.[1]); };
 /** config.json `tracker`: push (default sprint, assignee, points, parent), project, issue_type, epic_type, close_to, reopen_to, fields {sprint, points}, authorize. */
 function trackerCfg(ctx: Ctx): TrackerCfg {
   // the site's own field list, when `ingest source jira` read it: config still wins
@@ -53,11 +57,14 @@ function trackerCfg(ctx: Ctx): TrackerCfg {
   const fields = (t.fields !== null && typeof t.fields === 'object' ? t.fields : {}) as Rec;
   const field = (v: unknown, fallback: unknown, name: string): string | undefined => { const x = str(v) || str(fallback); if (x === '') return undefined; if (!CUSTOM.test(x)) throw usage(`config tracker.fields.${name} must be a custom field id such as customfield_10020`); return x; };
   const cf = t.create_fields === undefined ? {} : t.create_fields;
-  if (cf === null || typeof cf !== 'object' || Array.isArray(cf) || Object.keys(cf).some((k) => !CUSTOM.test(k)) || JSON.stringify(cf).length > 2000) throw usage('config tracker.create_fields must be an object of custom field ids (customfield_10045) to the value to send, such as {"customfield_10045": {"value": "ACME - Acme Scope"}}');
+  if (cf === null || typeof cf !== 'object' || Array.isArray(cf) || Object.entries(cf).some(([k, v]) => !CUSTOM.test(k) || !constant(v)) || JSON.stringify(cf).length > 2000) throw usage('config tracker.create_fields must be an object of custom field ids (customfield_10045) to a simple value, {"id": ...} or {"value": ...}, such as {"customfield_10045": {"id": "10020"}}');
   const project = str(t.project);
   if (project !== '' && !/^[A-Z][A-Z0-9_]{0,23}$/.test(project)) throw usage('config tracker.project must be a project key such as ABC');
+  const sprintField = field(fields.sprint, fetchJira.sprint_field, 'sprint') ?? found.sprint, pointsField = field(fields.points, fetchJira.story_points_field, 'points') ?? found.points;
+  const taken = Object.keys(cf).find((k) => k === sprintField || k === pointsField);
+  if (taken !== undefined) throw usage(`config tracker.create_fields cannot set ${taken}: it is the sprint or story point field, which comes from the plan`);
   return { push, project, issueType: str(t.issue_type) || 'Task', epicType: str(t.epic_type) || 'Epic', epicPrefix: typeof t.epic_prefix === 'string' ? t.epic_prefix.slice(0, 40) : '', closeTo: str(t.close_to) || 'Done', reopenTo: str(t.reopen_to) || 'To Do',
-    sprintField: field(fields.sprint, fetchJira.sprint_field, 'sprint') ?? found.sprint, pointsField: field(fields.points, fetchJira.story_points_field, 'points') ?? found.points, createFields: cf as Record<string, unknown>, authorize: parseAuthorize(t.authorize) };
+    sprintField, pointsField, createFields: cf as Record<string, unknown>, authorize: parseAuthorize(t.authorize) };
 }
 
 // ---------------------------------------------------------------- plan and tracker sides
@@ -207,8 +214,8 @@ async function reread(read: JiraClient, key: string, cfg: TrackerCfg): Promise<S
   const j = (await read.issue(key, fields)) as unknown as { fields?: Json };
   const f = j.fields ?? {};
   const a = f.assignee as Json | null | undefined, sp = cfg.sprintField ? f[cfg.sprintField] : undefined, pt = cfg.pointsField ? f[cfg.pointsField] : undefined;
-  const ids = Array.isArray(sp) ? sp.map((s) => Number((s as Json).id)).filter(Number.isSafeInteger) : [];
-  return { summary: str(f.summary), updated: str(f.updated), status: str((f.status as Json | undefined)?.name), assignee: a ? str(a.accountId) || str(a.name) || null : null, points: typeof pt === 'number' ? pt : null, sprint: ids.length ? (ids[ids.length - 1] as number) : null, parent: str((f.parent as Json | undefined)?.key) || null };
+  const now = Array.isArray(sp) ? currentSprint((sp as Json[]).filter((s) => Number.isSafeInteger(Number(s?.id))).map((s) => ({ id: Number(s.id), name: s.name, state: s.state, start: s.startDate }))) : undefined;
+  return { summary: str(f.summary), updated: str(f.updated), status: str((f.status as Json | undefined)?.name), assignee: a ? str(a.accountId) || str(a.name) || null : null, points: typeof pt === 'number' ? pt : null, sprint: now?.id ?? null, parent: str((f.parent as Json | undefined)?.key) || null };
 }
 /** True when the issue already holds every value of the change. */
 function holds(s: Seen, payload: Json, cfg: TrackerCfg): boolean {
@@ -253,6 +260,8 @@ async function session(ctx: Ctx, cfg: TrackerCfg, needWrite: boolean): Promise<{
 function preview(ctx: Ctx, b: Built): number {
   const lines = b.changes.map((c) => oneLine(describeChange(c), 260));
   ctx.io.out(`tracker sync preview: ${b.changes.length} change(s) (${['create', 'update', 'transition', 'delete'].map((o) => `${b.changes.filter((c) => c.op === o).length} ${o}`).join(', ')}); nothing is sent`);
+  const constants = b.changes.some((c) => c.op === 'create') ? Object.entries(b.cfg.createFields) : [];
+  lines.push(...constants.map(([k, val]) => oneLine(`every create also sends ${k} ${JSON.stringify(val)}`, 260)));
   if (lines.length) ctx.io.outBlock(fenceBlock('tracker', lines));
   for (const n of b.notes) ctx.io.out(oneLine(n, 200));
   if (b.changes.some((c) => c.op === 'delete')) ctx.io.out('a delete cannot be reverted; use a tracker account without the delete permission unless you mean it');
@@ -282,9 +291,13 @@ async function apply(ctx: Ctx, v: Values, b: Built): Promise<number> {
   if (todo.some(({ c }) => c.op === 'create')) { // the field set is checked against the create metadata before the first write
     for (const type of new Set(todo.filter(({ c }) => c.op === 'create').map(({ c }) => String(c.fields.issuetype)))) {
       const ok = await w.createFields(b.project, type);
-      const used = new Set(todo.filter(({ c }) => c.op === 'create' && c.fields.issuetype === type).flatMap(({ p }) => Object.keys(p)));
+      const payloads = todo.filter(({ c }) => c.op === 'create' && c.fields.issuetype === type).map(({ p }) => p);
+      const used = new Set(payloads.flatMap((p) => Object.keys(p)));
       const missing = [...used].filter((k) => !ok.has(k));
       if (missing.length) throw refused(`the project does not accept these fields on a ${oneLine(type, 40)}: ${missing.join(', ')} (create metadata); nothing was sent`);
+      // the writer adds the project, and the tracker itself sets the reporter
+      const uncovered = [...ok.required].filter(([id]) => id !== 'project' && id !== 'reporter' && payloads.some((p) => !(id in p)));
+      if (uncovered.length) throw refused(`a ${oneLine(type, 40)} create requires ${uncovered.map(([id, name]) => `${oneLine(id, 40)} (${oneLine(name, 60)})`).join(', ')} and not every create here carries it (create metadata); a custom field with one constant value goes in config tracker.create_fields; nothing was sent`);
     }
   }
   const created = new Map<string, string>();

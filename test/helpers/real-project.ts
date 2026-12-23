@@ -68,6 +68,12 @@ export function generate(n = 1500, { closed = 12, project = 'PRJ' }: { closed?: 
   return { issues, fields, odd };
 }
 
+/** The sprint an issue is in now: the active one, else the earliest future one, else the latest closed one (the fixture's ids grow with the sprint number). */
+export function sprintNow(it: { fields: Record<string, unknown> }): SprintVal | null {
+  const s = [...((it.fields[SPRINT_FIELD] as SprintVal[] | null) ?? [])].sort((a, b) => a.id - b.id);
+  return s.find((x) => x.state === 'active') ?? s.find((x) => x.state === 'future') ?? s.at(-1) ?? null;
+}
+
 /** What `status --velocity` must print, computed from the raw tracker issues alone (not from the tool): sprint number -> finished tickets, their points, finished tickets without points.
  *  A ticket counts once, in the highest-id sprint it belongs to; only a closed sprint counts; only Done is finished. */
 export function expectedVelocity(issues: readonly Issue[]): Map<number, { done: number; pts: number; unsized: number }> {
@@ -205,7 +211,7 @@ function writePlanFresh(w: World, m: Pick<Model, 'issues'>, o: PlanOpts, cfg: Re
   const dir = path.join(w.repo, '.plangraph');
   const tickets: Ticket[] = [], schedule: GenPlan['schedule'] = [], edges: GenPlan['edges'] = [];
   const sprintOf = new Map<string, number>(), ownerOf = new Map<string, string>();
-  const placed = (f: Record<string, unknown>, i: number): number => { const sp = (f[SPRINT_FIELD] as SprintVal[] | null) ?? []; return sp.length ? sprintNumber(Math.max(...sp.map((s) => s.id))) : 1 + Math.floor((i * SPRINTS) / m.issues.length); };
+  const placed = (f: Record<string, unknown>, i: number): number => { const now = sprintNow({ fields: f }); return now ? sprintNumber(now.id) : 1 + Math.floor((i * SPRINTS) / m.issues.length); };
   for (const [idx, it] of m.issues.entries()) {
     const f = it.fields, who = (f.assignee as { displayName: string } | null)?.displayName, owner = personId(who ?? (PEOPLE[idx % PEOPLE.length] as string));
     const sprint = placed(f, idx), pts = f[POINTS_FIELD] as number | null;
