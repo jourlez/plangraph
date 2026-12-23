@@ -10,6 +10,7 @@ import { writeAtomicSafe, assertInside } from '../fsafe.ts';
 import { readCapped } from '../jsonl.ts';
 import { withLock } from '../store.ts';
 import { makeGit } from '../gitsafe.ts';
+import { execFileSync } from 'node:child_process';
 import { renameReplaceSync } from '../platform-fs.ts';
 
 const TXN = '.txn';
@@ -26,6 +27,18 @@ interface TxnHooks { beforeJournal?: () => void; beforeApply?: () => void; after
 /** durable: false skips the fsync of every staged file (a bulk conversion of fixtures, where a crash means starting again); the journal commit point is still written the same way. */
 export interface TxnOptions { hooks?: TxnHooks; lock?: { retries?: number; waitMs?: number }; durable?: boolean }
 const NO_FSYNC = { ...fs, fsyncSync: (): void => {} } as unknown as typeof fs;
+
+// Group commit: a flush per staged file costs two forced disk writes each (the file and its directory), which on macOS also forces the drive cache: 80,000 files took
+// 7 minutes. From GROUP staged files on, they are written unflushed, the system is told once to write everything out (`sync`), and then one forced flush of the staging
+// directory empties the drive cache, all BEFORE the journal (the commit point) is written and flushed. A crash before the journal rolls the transaction back as before;
+// after it, every staged byte is already on disk. Where `sync` cannot run (Windows), every file is flushed by itself.
+const GROUP = 64;
+function flushAll(dir: string): boolean {
+  if (process.platform === 'win32') return false;
+  try { execFileSync('/bin/sync', [], { stdio: 'ignore', timeout: 600_000 }); } catch { return false; }
+  let fd: number | undefined;
+  try { fd = fs.openSync(dir, 'r'); fs.fsyncSync(fd); return true; } catch { return false; } finally { if (fd !== undefined) fs.closeSync(fd); }
+}
 type Op = { op: 'write'; path: string; stage: string } | { op: 'remove'; path: string };
 interface Journal { id: string; ops: Op[] }
 
@@ -142,6 +155,7 @@ export function withTxn(root: string, fn: (tx: Txn) => void, opts?: TxnOptions):
         remove(rel) { ops.set(checkRel(rel), { op: 'remove' }); },
       });
       let i = 0;
+      const grouped = opts?.durable !== false && process.platform !== 'win32' && ops.size >= GROUP, unflushed: Array<[string, string]> = [];
       for (const p of [...ops.keys()].sort()) {
         const o = ops.get(p) as { op: 'write'; text: string } | { op: 'remove' };
         const dest = path.join(root, p);
@@ -150,9 +164,12 @@ export function withTxn(root: string, fn: (tx: Txn) => void, opts?: TxnOptions):
         try { if (fs.lstatSync(dest).isSymbolicLink()) throw fail('SYMLINK', `refusing to write through a symlink: ${path.basename(dest)}`); }
         catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; assertParentsAreDirs(root, dest); } // whatever was thrown: read its code
         const stage = `f${i++}`;
-        writeAtomicSafe(path.join(dir, stage), o.text, opts?.durable === false ? { root, fsImpl: NO_FSYNC } : { root });
+        writeAtomicSafe(path.join(dir, stage), o.text, opts?.durable === false || grouped ? { root, fsImpl: NO_FSYNC } : { root });
+        if (grouped) unflushed.push([stage, o.text]);
         list.push({ op: 'write', path: p, stage });
       }
+      // the group flush, or every file by itself when it cannot run
+      if (grouped && !flushAll(dir)) for (const [stage, text] of unflushed) writeAtomicSafe(path.join(dir, stage), text, { root });
     } catch (e) { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 }); throw e; }
     opts?.hooks?.beforeJournal?.(); // test seam: a throw here leaves the staged directory behind, as a kill would
     const journal: Journal = { id, ops: list };

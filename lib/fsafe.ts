@@ -66,10 +66,10 @@ const NOFOLLOW = fs.constants.O_NOFOLLOW || 0; // 0 on Windows: the identity che
 const same = (a: fs.Stats, b: fs.Stats) => sameFile(a, b);
 const swapped = (what: string) => fail('SWAPPED', `refusing to write: ${what} changed while it was being written`);
 
-function syncDir(dir: string) {
+function syncDir(dir: string, f: typeof fs = fs) {
   if (process.platform === 'win32') return; // fsync on a directory fd is unsupported there
   let dfd: number | undefined;
-  try { dfd = fs.openSync(dir, 'r'); fs.fsyncSync(dfd); }
+  try { dfd = fs.openSync(dir, 'r'); f.fsyncSync(dfd); }
   catch (e) { if ((e as NodeJS.ErrnoException).code !== 'EINVAL' && (e as NodeJS.ErrnoException).code !== 'ENOTSUP') throw e; } // exotic filesystems
   finally { if (dfd !== undefined) fs.closeSync(dfd); }
 }
@@ -109,5 +109,5 @@ export function writeAtomicSafe(file: string, text: string, { root, fsImpl: f = 
     try { if (f.lstatSync(tmp).isFile()) f.rmSync(tmp, { force: true }); } catch { /* gone */ } // never remove what we did not create
     throw e;
   } finally { if (fd !== undefined) f.closeSync(fd); }
-  syncDir(dir);
+  syncDir(dir, f); // an injected fsImpl that does not flush (a group commit) skips this too
 }

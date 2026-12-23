@@ -55,7 +55,7 @@ export function historySink(ctx: HistoryCtx, opts: HistorySinkOptions = {}): His
       return r.gone;
     },
     async existingIds(kind, prefix, lane): Promise<string[]> {
-      const ids = lookup.liveIds(kind, prefix);
+      const ids = lookup.liveIds(kind, prefix, { ownFolder: true });
       if (!lane || ids.length === 0) return ids;
       // a lane (one source's rows, by src.system and optionally src.native_id) needs the rows themselves, fetched by id from the index or the stale shards
       const rows = lookup.rows(kind, ids);

@@ -10,6 +10,7 @@ import { historyTableName } from './tables.ts';
 import { KINDS } from './kinds.ts';
 import type { Row } from './kinds.ts';
 import { HistoryError, listShardStats, shardRows } from './shards.ts';
+import { slugOf } from './kinds.ts';
 import type { HistoryCtx } from './shards.ts';
 import { validateRow } from './validate.ts';
 
@@ -18,9 +19,9 @@ const IN_CHUNK = 500; // bound values per IN (...) list, well under SQLite's lim
 type Split = { h: IndexHandle | null; fresh: Set<string>; stale: string[]; close(): void };
 
 /** The shards of `kind`, split into those the index answers for and those to stream. `useIndex: false` streams every shard. */
-function split(dir: string, kind: string, useIndex: boolean): Split {
+function split(dir: string, kind: string, useIndex: boolean, under?: string): Split {
   if (!KINDS.has(kind)) throw new HistoryError('BAD_KIND', `unknown history kind "${String(kind).slice(0, 40)}"`);
-  const files: Array<{ rel: string; st: fs.Stats }> = listShardStats(dir, kind), idx = useIndex && files.length > 0 ? openHistoryIndex(dir, kind) : null;
+  const files: Array<{ rel: string; st: fs.Stats }> = listShardStats(dir, kind, under), idx = useIndex && files.length > 0 ? openHistoryIndex(dir, kind) : null;
   const fresh = new Set<string>(), stale: string[] = [];
   for (const f of files) (idx?.fresh(f.rel, f.st) ? fresh.add(f.rel) : stale.push(f.rel));
   if (idx && fresh.size === 0) { idx.h.close(); return { h: null, fresh, stale, close() {} }; }
@@ -41,7 +42,8 @@ function parsed(kind: string, json: string, shard: string): Row {
 
 export interface HistoryLookup {
   /** The ids of `kind` that start with `prefix` and are not gone, sorted (plain code-unit order): readHistory(kind) filtered the same way. When one id is in several shards, the row of the last shard by path decides, as readHistory's order does. */
-  liveIds(kind: string, prefix: string): string[];
+  /** `ownFolder`: the caller's rows live in the folder of their repository (a source writing its own shards): only that folder is listed. A misplaced copy elsewhere is `check`'s finding. */
+  liveIds(kind: string, prefix: string, scope?: { ownFolder?: boolean }): string[];
   /** For each of `ids` that exists, its row as readHistory would give it (the last shard by path when an id is in several). */
   rows(kind: string, ids: readonly string[]): Map<string, Row>;
   /** For each of `ids` that exists, the first shard by path that holds it (the WriteOpts.locate of writeHistoryRows). */
@@ -50,10 +52,14 @@ export interface HistoryLookup {
   liveBySystem(kind: string): Map<string, { count: number; seen: string }>;
 }
 
+/** The one folder that holds every id with `prefix`, when the kind shards by repository (`<repo>@` commits, `<repo>:` documents); undefined: every folder. */
+const repoFolder = (kind: string, prefix: string): string | undefined =>
+  (kind === 'commit_ref' && prefix.endsWith('@')) || (kind === 'doc' && prefix.endsWith(':')) ? slugOf(prefix.slice(0, -1)) : undefined;
+
 /** The lookup of a graph directory. `useIndex: false` streams every shard (the reference path the tests compare with). */
 export function historyLookup(ctx: HistoryCtx, { useIndex = true }: { useIndex?: boolean } = {}): HistoryLookup {
   const dir = dirOf(ctx);
-  const withSplit = <T>(kind: string, fn: (s: Split) => T): T => { const s = split(dir, kind, useIndex); try { return fn(s); } finally { s.close(); } };
+  const withSplit = <T>(kind: string, fn: (s: Split) => T, under?: string): T => { const s = split(dir, kind, useIndex, under); try { return fn(s); } finally { s.close(); } };
   /** Keeps, per id, the candidate of the greatest (last: true) or least shard path. */
   const pick = <V>(m: Map<string, { rel: string; v: V }>, id: string, rel: string, v: V, last: boolean): void => {
     const have = m.get(id);
@@ -69,7 +75,7 @@ export function historyLookup(ctx: HistoryCtx, { useIndex = true }: { useIndex?:
     return out;
   });
   return {
-    liveIds: (kind, prefix) => withSplit(kind, (s) => {
+    liveIds: (kind, prefix, scope) => withSplit(kind, (s) => {
       const cand = new Map<string, { rel: string; v: boolean }>(); // id -> (shard, live)
       if (s.h) { // the primary key is in byte order (UTF-8), where the ids with one prefix are one contiguous range starting at the prefix
         const st = s.h.prepare(`SELECT "id", "shard", "gone" FROM ${historyTableName(kind)} WHERE "id" >= ? ORDER BY "id"`);
@@ -80,7 +86,7 @@ export function historyLookup(ctx: HistoryCtx, { useIndex = true }: { useIndex?:
       }
       for (const rel of s.stale) for (const r of shardRows(dir, kind, rel)) if ((r.id as string).startsWith(prefix)) pick(cand, r.id as string, rel, !r.gone, true);
       return [...cand].filter(([, c]) => c.v).map(([id]) => id).sort();
-    }),
+    }, scope?.ownFolder ? repoFolder(kind, prefix) : undefined),
     rows(kind, ids) {
       const m = byIds(kind, ids, true, '"id", "shard", "json"', (r) => parsed(kind, r.json as string, r.shard), (r) => r);
       return new Map([...m].map(([id, c]) => [id, c.v]));

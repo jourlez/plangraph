@@ -4,7 +4,17 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [4.4.0] - 2026-12-23
+
+The six findings of a second field report are fixed, and large plans (tested at 171 repositories, 200,000 history rows and 40,000 tickets) are much faster.
+
+### Added
+- `maintain compact --keep-versions N` removes old schedule versions that git already holds, keeping the current one and the newest N.
+- `setup takeover --plans`: read saved plan documents into a plan adopted from the tracker.
+
 ### Faster on large plans
+- A transaction of 64 or more files is flushed once (group commit) before its commit point, not file by file: 5,000 new node files took 36.3 s and now take 2.5 s; 200,000 history rows 310 s and now 21 s (macOS).
+- Re-syncing 171 repositories with nothing new takes 11.6 s instead of 33 s: each lists only its own history folder.
 - `ticket`, `status`, `map`, `brief` and the flow marks read links, references, requirements and repositories from the index instead of parsing every node file. On 20,000 tickets `ticket` went from 1.59 s to 0.43 s and `status` from 1.25 s to 0.49 s.
 
 ### Fixed

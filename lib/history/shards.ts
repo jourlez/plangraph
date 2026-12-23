@@ -41,7 +41,7 @@ export function listHistoryFiles(ctx: HistoryCtx, kind?: string): HistoryFile[] 
   return listShardStats(ctx, kind).map(({ st, ...f }) => f);
 }
 /** listHistoryFiles with the lstat of each file (the history reader compares it with what the index recorded, lib/history/lookup.ts). */
-export function listShardStats(ctx: HistoryCtx, kind?: string): Array<HistoryFile & { st: fs.Stats }> {
+export function listShardStats(ctx: HistoryCtx, kind?: string, under?: string): Array<HistoryFile & { st: fs.Stats }> {
   const dir = dirOf(ctx), out: Array<HistoryFile & { st: fs.Stats }> = [], root = path.join(dir, HISTORY_DIR);
   if (kind !== undefined) kindOf(kind);
   const walk = (abs: string, rel: string, k: string): void => {
@@ -53,7 +53,8 @@ export function listShardStats(ctx: HistoryCtx, kind?: string): Array<HistoryFil
     }
   };
   let kinds: string[]; try { kinds = fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory() && KINDS.has(e.name)).map((e) => e.name); } catch { return []; }
-  for (const k of kinds.sort()) if (kind === undefined || k === kind) walk(path.join(root, k), `${HISTORY_DIR}/${k}`, k);
+  // `under`: only that folder of the kind (a repository's commits and documents live in one), so a per-repository lookup does not list every shard of every repository
+  for (const k of kinds.sort()) if (kind === undefined || k === kind) walk(under === undefined ? path.join(root, k) : path.join(root, k, under), under === undefined ? `${HISTORY_DIR}/${k}` : `${HISTORY_DIR}/${k}/${under}`, k);
   return out.sort((a, b) => (a.rel < b.rel ? -1 : 1)); // paths are unique
 }
 
