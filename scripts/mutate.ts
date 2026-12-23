@@ -308,7 +308,7 @@ const MUTATIONS: Array<[string, string, string, string[]]> = [
   ["src/commands/trust.ts", "catch (e) { const m = String(", "catch (e) { return 2; const m = String(", ["test/trust-command.test.ts"]],
   ["src/commands/trust.ts", "try { where = recordTrust(target, ctx.env); }", "try { }", ["test/trust-command.test.ts"]],
   // 2.4.0: the takeover counts only label lines that name a stored criterion; the change-impact report fences the data it prints
-  ["lib/integrations/superpowers.ts", "return first !== undefined && known.has(first) && (colon", "return first !== undefined && (colon", ["test/takeover-labels.test.ts"]],
+  ["lib/integrations/superpowers/labels.ts", "return first !== undefined && known.has(first) && (colon", "return first !== undefined && (colon", ["test/takeover-labels.test.ts"]],
   ["lib/docs/generators/impact.ts", "...fencedLines(`requirement:${c.id}`, c.text, 600)", "c.text", ["test/impact.test.ts"]],
   ["src/commands/impact-io.ts", "block: body.length ? fenceBlock('stale-impact', body) : []", "block: body", ["test/impact.test.ts"]],
 ];

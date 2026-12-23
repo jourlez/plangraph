@@ -21,3 +21,6 @@ export const NO_POSIX: string | false = IS_WINDOWS ? 'relies on POSIX file seman
 
 // The mutation harness and the live-eval runners are maintainer tools: CI runs them on Linux. Their tests skip on Windows with this reason.
 export const MAINTAINER_TOOL: string | false = IS_WINDOWS ? 'a maintainer tool (mutation and eval harness) that CI runs on Linux' : false;
+
+/** a large-input test of platform-independent logic: minutes on a Windows runner, and Linux and macOS prove it */
+export const LARGE_INPUT: string | false = IS_WINDOWS ? 'a large-input test of platform-independent logic: Linux and macOS prove it' : false;

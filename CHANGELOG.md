@@ -4,6 +4,21 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [4.6.0] - 2026-12-23
+
+### Fixed
+
+- `ingest source git`: a repository's mark over 20,000 characters was saved and never loaded again, so a large repository had its whole history read on every run. Save and load now keep the same limit (4 MB), and a mark over it is reported as an open item.
+- `ingest source`: a unit no longer fails with `could not take lock` while a session hook rebuilds the index; the write is retried.
+
+### Changed
+
+- `ingest source git`: a clone whose refs did not change is not read at all, for up to a week (`--full` reads it anyway).
+### Added
+
+- CodeQL and OpenSSF Scorecard run on each push to `main` and weekly.
+- `SECURITY.md` names three more limits: one maintainer, the Azure client is tested on fixtures only, the Node floor.
+
 ## [4.5.1] - 2026-12-23
 
 ### Added

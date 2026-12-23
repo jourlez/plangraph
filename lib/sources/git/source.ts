@@ -22,7 +22,9 @@ import { AGG_FORMAT, isoOf, isSha, LOG_FORMAT, parseAgg, parseLog, ticketKeys } 
 import type { AggCommit, RawCommit, StatsMode } from './parse.ts';
 import { extOf, isSettingsFile, isVendored } from './paths.ts';
 import type { RepoIdentity } from './remote.ts';
+import { MARK_MAX } from './watermark.ts';
 import type { Watermarks } from './watermark.ts';
+import { createHash } from 'node:crypto';
 
 export interface GitSourceOptions extends CloneOptions {
   /** Where the last-read refs are remembered (default none: every load reads the whole history). */
@@ -48,6 +50,8 @@ export interface GitSource extends Source {
 const SOURCE = 'git';
 const CAPS = { contributors: 500, tags: 500, packages: 3000, codeowners: 500, docs: 2000, manifests: 400, manifestBytes: 256 * 1024, subs: 100, dirs: 100, languages: 30, keysPerCommit: 20, bodyScan: 16 * 1024 };
 const STALE_MS = 90 * 86400_000;
+/** An unchanged clone is read again after this long anyway: the age of its branches (`stale_90d`) moves with time. */
+const REREAD_MS = 7 * 86400_000;
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** At most `n` bytes of `s`, cut at a character boundary. */
@@ -102,6 +106,15 @@ export function createGitSource(o: GitSourceOptions): GitSource {
     const state: RefState = await readRefs(exec, dir);
     if (!state.ok) { run.errors.push('refs: git could not list the refs of the clone'); return run; } // nothing is known, so nothing is written or marked gone
     const commitTips = [...new Set(state.refs.map((r) => r.tip))].sort();
+
+    const wmKey = `git:${repoId}`;
+    // ---------- nothing changed ----------
+    // The mark is the tips read, then `#digest.time` (no commit id, so it is not read as one): every ref with its tip, the default branch and the options
+    // that shape the rows. The same digest means the same rows, so nothing of the repository is read again for a week.
+    const digest = createHash('sha256').update(JSON.stringify([HISTORY_VERSION, stats, tracker, projects ? [...projects].sort() : null, readmeBytes, state.defaultBranch ?? '', state.refs.map((r) => `${r.name} ${r.tip}`).sort()])).digest('hex');
+    const old = o.full ? undefined : await o.watermarks?.get(wmKey);
+    const [seenDigest, readAt] = (old?.split(',').find((t) => t.startsWith('#'))?.slice(1) ?? '').split('.');
+    if (seenDigest === digest && ctx.now().getTime() - Number(readAt) < REREAD_MS) { run.expected = 0; return run; }
     const people = new Map<string, string>();
     const personOf = (name: string, email: string): string => {
       const k = `${name}\0${email}`;
@@ -111,8 +124,6 @@ export function createGitSource(o: GitSourceOptions): GitSource {
     };
 
     // ---------- commits ----------
-    const wmKey = `git:${repoId}`;
-    const old = o.full ? undefined : await o.watermarks?.get(wmKey);
     const oldTips = old ? old.split(',').filter(isSha) : [];
     const stdin = (): string => `${[...commitTips, ...oldTips.map((t) => `^${t}`)].join('\n')}\n`;
     const logArgs = (fmt: string, mode: StatsMode): string[] => ['log', '--no-color', '-M', ...(mode === 'lines' ? ['--numstat'] : mode === 'files' ? ['--name-only'] : []), `--format=${fmt}`, '--stdin'];
@@ -313,7 +324,11 @@ export function createGitSource(o: GitSourceOptions): GitSource {
         await gone('commit_ref', `${repoId}@`, new Set());
         await gone('edge', `references|${repoId}@`, new Set());
       }
-      if (o.watermarks && commitTips.length) await o.watermarks.set(wmKey, commitTips.join(','));
+      if (o.watermarks) {
+        const mark = [...commitTips, `#${digest}.${ctx.now().getTime()}`].join(',');
+        if (mark.length > MARK_MAX) open({ class: 'limit', subject: repoId, text: `${commitTips.length} ref tips are too many to remember, so every run reads the whole history of this repository.` });
+        await o.watermarks.set(wmKey, mark);
+      }
     }
     run.excluded = [];
     return run;

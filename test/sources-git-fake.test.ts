@@ -138,7 +138,7 @@ test('git: an incremental load reads from the old tips; when they are gone it re
   const inc = await runGit({ commits }, { watermarks: wm });
   assert.equal(inc.run.fetched, 2);
   assert.deepEqual(inc.sink.gone('commit_ref'), [], 'an incremental read never marks commits gone');
-  assert.equal(wm.get('git:local/clone'), SHA(1), 'the watermark moves to the tips');
+  assert.equal(String(wm.get('git:local/clone')).replace(/,#.*/, ''), SHA(1), 'the watermark moves to the tips');
   const gone = await runGit({ commits, failWhen: (_a, input) => (input.includes(`^${SHA(9)}`) ? new Error('bad object') : undefined) }, { watermarks: memoryWatermarks([['git:local/clone', SHA(9)]]) });
   assert.ok(gone.run.openItems.some((i) => i.class === 'gap' && /history was rewritten/.test(i.text)));
   assert.equal(gone.run.fetched, 2);

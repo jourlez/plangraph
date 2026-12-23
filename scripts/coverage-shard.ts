@@ -61,7 +61,10 @@ async function run(spec: string): Promise<number> {
   const files = shardOf(groups(all).coverage, timings, Number(m[1]), Number(m[2]));
   const raw = path.join(ROOT, 'coverage', 'raw');
   fs.rmSync(raw, { recursive: true, force: true }); fs.mkdirSync(raw, { recursive: true });
-  const r = spawnSync(process.execPath, ['--test', ...files], { cwd: ROOT, stdio: 'inherit', env: { ...process.env, NODE_V8_COVERAGE: raw } });
+  // TIMINGS_OUT: also write the seconds of each file there (scripts/timing-reporter.ts), for scripts/refresh-timings.ts
+  const out = process.env.TIMINGS_OUT;
+  const report = out ? ['--test-reporter=spec', '--test-reporter-destination=stdout', '--test-reporter=./scripts/timing-reporter.ts', `--test-reporter-destination=${out}`] : [];
+  const r = spawnSync(process.execPath, ['--test', ...report, ...files], { cwd: ROOT, stdio: 'inherit', env: { ...process.env, NODE_V8_COVERAGE: raw } });
   if (r.status !== 0) return r.status ?? 1;
   fs.writeFileSync(path.join(ROOT, 'coverage', `shard-${m[1]}.json`), JSON.stringify(await mergeRaw(raw)));
   fs.rmSync(raw, { recursive: true, force: true });

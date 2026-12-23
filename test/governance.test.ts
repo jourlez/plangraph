@@ -102,3 +102,11 @@ test('README has the governance sections and a scripts table that names real scr
   assert.ok(named.length >= 8);
   for (const n of named) assert.ok(n === 'test' || n in scripts, `README table names npm script ${n}, which does not exist`);
 });
+
+test('no file under lib/, src/ or mcp/ has more than 900 lines', () => {
+  const over900 = ['lib', 'src', 'mcp'].flatMap((d) => fs.readdirSync(path.join(root, d), { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile())
+    .map((e) => path.relative(root, path.join(e.parentPath, e.name)))
+    .filter((f) => read(f).replace(/\n$/, '').split('\n').length > 900));
+  assert.deepEqual(over900, []);
+});

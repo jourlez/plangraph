@@ -22,6 +22,15 @@ export interface HistorySinkOptions {
   contested?: Readonly<Record<string, readonly string[]>>;
 }
 const CONTESTED: Readonly<Record<string, readonly string[]>> = Object.freeze({ repo: ['src', 'host', 'org', 'project', 'name', 'url', 'default_branch', 'last_commit', 'branches'] });
+const LOCKED = /^could not take lock [\w.-]+: locked/;
+/** Runs a store write again while another process holds the lock (a session hook's index build can hold it for minutes on a large graph).
+ *  Only the refusal to take the lock is retried: it happens before anything is written. Each attempt already waits for the lock itself (30 s). */
+export async function retryLocked<T>(fn: () => T, { attempts = 20, pauseMs = 2000 }: { attempts?: number; pauseMs?: number } = {}): Promise<T> {
+  for (let i = 1; ; i++) {
+    try { return fn(); }
+    catch (e) { if (i >= attempts || !(e instanceof Error) || !LOCKED.test(e.message)) throw e; await new Promise((r) => setTimeout(r, pauseMs)); }
+  }
+}
 const ENVELOPE = ['seen', 'first_seen', 'h', 'gone'];
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -47,11 +56,11 @@ export function historySink(ctx: HistoryCtx, opts: HistorySinkOptions = {}): His
         if (kind === 'edge' && prev && prev.confidence === d.confidence && prev.confidence_history) row.confidence_history = prev.confidence_history;
         draftRows.push(row as Row);
       }
-      const r = writeHistoryRows(ctx, kind, draftRows, { seen: o.seen });
+      const r = await retryLocked(() => writeHistoryRows(ctx, kind, draftRows, { seen: o.seen }));
       return { added: r.added, changed: r.changed, same: r.unchanged };
     },
     async markGone(kind, ids, at): Promise<number> {
-      const r = writeHistoryRows(ctx, kind, [], { seen: at, gone: ids, locate: (k, which) => lookup.locate(k, which) });
+      const r = await retryLocked(() => writeHistoryRows(ctx, kind, [], { seen: at, gone: ids, locate: (k, which) => lookup.locate(k, which) }));
       return r.gone;
     },
     async existingIds(kind, prefix, lane): Promise<string[]> {

@@ -10,6 +10,7 @@ import { KIND_NAMES, KINDS } from '../lib/history/kinds.ts';
 import { writeFormat, FORMAT_VERSION } from '../lib/store.ts';
 import { writeHistoryRows, listHistoryFiles } from '../lib/history/shards.ts';
 import { SAMPLES, SEEN, commit, repoId, workItem, workItemDetail, edge, resource } from './helpers/history-gen.ts';
+import { LARGE_INPUT } from './helpers/posix-mode.ts';
 
 const made: string[] = [];
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
@@ -196,7 +197,7 @@ test('the schema check refuses an index with a history table missing, an extra t
   assert.ok(r.history.shards >= 1, 'a build repairs it, from nothing');
 });
 
-test('there is no row cap on history: more than the 50,000 observation limit loads', () => {
+test('there is no row cap on history: more than the 50,000 observation limit loads', { skip: LARGE_INPUT }, () => {
   const d = graph(), rows = Array.from({ length: 60_000 }, (_, i) => commit(0, i));
   for (let i = 0; i < rows.length; i += 20_000) writeHistoryRows(d, 'commit_ref', rows.slice(i, i + 20_000), { seen: SEEN });
   const r = buildIndex({ dir: d });

@@ -182,8 +182,10 @@ test('the timings file is a map from existing test files to positive whole secon
   const entries = Object.entries(timings);
   assert.ok(entries.length > 400);
   for (const [f, sec] of entries) { assert.ok(Number.isInteger(sec) && sec >= 0, `${f}: ${sec}`); assert.ok(/^test\/.+\.test\.(mjs|ts)$/.test(f), f); }
-  const missing = all.filter((f) => !(f in timings)).length;
-  assert.ok(missing <= all.length * 0.1, `${missing} of ${all.length} test files have no recorded time: refresh scripts/test-timings.json`);
+  // a new file must not block its own first run, so a few may be missing; an entry for a file that is gone is always a mistake
+  const missing = all.filter((f) => !(f in timings)), stale = entries.map(([f]) => f).filter((f) => !fs.existsSync(path.join(ROOT, f)));
+  assert.ok(missing.length <= all.length * 0.05, `run: node scripts/refresh-timings.ts <run id of a green ci run>\n${missing.join('\n')}`);
+  assert.deepEqual(stale, [], 'run: node scripts/refresh-timings.ts <run id of a green ci run>');
 });
 
 test('shardOf with a per-file overhead balances file counts as well as recorded time', () => {

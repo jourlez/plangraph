@@ -209,8 +209,8 @@ test('hostile plan text is sanitized and capped in every stored string', () => {
   assert.match((r.findings.find((f) => f.text.startsWith('Dates')) as SpFinding).text, /…\[\+\d+ chars\]$/); // the hostile plan has a Dates constraint
 });
 test('the module never imports child_process (nothing in a plan is ever executed)', () => {
-  const src = fs.readFileSync(path.join(HERE, '../lib/integrations/superpowers.ts'), 'utf8');
-  assert.doesNotMatch(src, /child_process/);
+  const dir = path.join(HERE, '../lib/integrations/superpowers');
+  for (const f of [`${dir}.ts`, ...fs.readdirSync(dir).map((n) => path.join(dir, n))]) assert.doesNotMatch(fs.readFileSync(f, 'utf8'), /child_process/, f);
 });
 
 // ---------- ledger discovery and read-only access ----------

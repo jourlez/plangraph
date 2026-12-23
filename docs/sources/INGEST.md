@@ -67,6 +67,8 @@ Both files live in `cache/`, which the graph's `.gitignore` excludes, mode 0600:
 
 They are derived: deleting them costs a full read, never a wrong row. A run that finds a watermark reads only what is new; `--full` ignores them.
 
+A clone whose refs (names, tips, default branch) did not change since its mark is not read at all: its `git:REPO` mark ends in `#DIGEST.TIME`, and the clone is read again after 7 days so branch ages stay current. A history write that finds the store lock held by another process (a hook rebuilding the index) is retried.
+
 ## Coverage
 
 `docs/plangraph/coverage.md` (the `docs.out` directory) is rewritten at the end of every run that loaded something: counts per kind and source with the date, the latest run of each source with its status, the exclusions, and the open items with the exact access needed (docs/INSIGHT.md). A source is `failed` when its latest run has errors or its count does not reconcile.

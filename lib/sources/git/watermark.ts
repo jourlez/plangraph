@@ -4,6 +4,8 @@ export interface Watermarks {
   get(key: string): string | undefined | Promise<string | undefined>;
   set(key: string, value: string): void | Promise<void>;
 }
+/** The longest value a store keeps, on load and on save alike. A clone's mark is its ref tips joined: 4 MB is about 97,000 distinct tips. */
+export const MARK_MAX = 4 * 1024 * 1024;
 /** A store that lives as long as the process. */
 export function memoryWatermarks(initial: Iterable<[string, string]> = []): Watermarks & { entries(): [string, string][] } {
   const m = new Map<string, string>(initial);
