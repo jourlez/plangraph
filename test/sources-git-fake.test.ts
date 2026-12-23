@@ -135,16 +135,18 @@ test('git: stats=none and stats=files choose the git options; a count git did no
 test('git: an incremental load reads from the old tips; when they are gone it reads everything again and says history was rewritten; if that fails too the unit is partial', async () => {
   const commits: FakeCommit[] = [{ n: 1 }, { n: 2 }];
   const wm = memoryWatermarks([['git:local/clone', SHA(9)]]);
-  const inc = await runGit({ commits }, { watermarks: wm });
+  // an old mark is trusted only with the rows it stands for
+  const held = async () => { const sink = memorySink(); await seedRow(sink, 'commit_ref', 'local/clone@old'); return sink; };
+  const inc = await runGit({ commits }, { watermarks: wm }, await held());
   assert.equal(inc.run.fetched, 2);
   assert.deepEqual(inc.sink.gone('commit_ref'), [], 'an incremental read never marks commits gone');
   assert.equal(String(wm.get('git:local/clone')).replace(/,#.*/, ''), SHA(1), 'the watermark moves to the tips');
-  const gone = await runGit({ commits, failWhen: (_a, input) => (input.includes(`^${SHA(9)}`) ? new Error('bad object') : undefined) }, { watermarks: memoryWatermarks([['git:local/clone', SHA(9)]]) });
+  const gone = await runGit({ commits, failWhen: (_a, input) => (input.includes(`^${SHA(9)}`) ? new Error('bad object') : undefined) }, { watermarks: memoryWatermarks([['git:local/clone', SHA(9)]]) }, await held());
   assert.ok(gone.run.openItems.some((i) => i.class === 'gap' && /history was rewritten/.test(i.text)));
   assert.equal(gone.run.fetched, 2);
-  const both = await runGit({ commits, failWhen: (args) => (args.includes('log') ? new Error('always') : undefined) }, { watermarks: memoryWatermarks([['git:local/clone', SHA(9)]]) });
+  const both = await runGit({ commits, failWhen: (args) => (args.includes('log') ? new Error('always') : undefined) }, { watermarks: memoryWatermarks([['git:local/clone', SHA(9)]]) }, await held());
   assert.deepEqual(both.run.errors, ['commit log: always']);
-  const aggFail = await runGit({ commits, failWhen: (args) => (args.includes(`--format=${AGG_FORMAT}`) ? new Error('agg broke') : undefined) }, { watermarks: memoryWatermarks([['git:local/clone', SHA(9)]]) });
+  const aggFail = await runGit({ commits, failWhen: (args) => (args.includes(`--format=${AGG_FORMAT}`) ? new Error('agg broke') : undefined) }, { watermarks: memoryWatermarks([['git:local/clone', SHA(9)]]) }, await held());
   assert.deepEqual(aggFail.run.errors, ['aggregate log: agg broke']);
 });
 

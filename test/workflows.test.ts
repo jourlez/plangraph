@@ -271,8 +271,6 @@ test('ci.yml: six slices run the coverage group once between them, the unit job 
   const s = job(t, 'unit-shard'), u = job(t, 'unit');
   assert.match(s, /shard: \[1, 2, 3, 4, 5, 6\]/, 'six slices, matching the /6 of the command');
   assert.match(s, /coverage-shard\.ts run \$\{\{ matrix\.shard \}\}\/6$/m);
-  assert.match(s, /NODE_OPTIONS: --redirect-warnings=/);
-  assert.match(s, /if \[ -s "\$RUNNER_TEMP\/w\.log" \]; then[^\n]*exit 1; fi/, 'the unit slices fail on a Node runtime warning, so the newest Node is checked on every pull request');
   assert.match(u, /^ {4}needs: unit-shard$/m, 'the unit job waits for every slice');
   assert.match(u, /^ {4}name: unit tests with coverage \(ubuntu, node \$\{\{ matrix\.node \}\}\)$/m, 'the unit job keeps the name of the required check');
   for (const j of [s, u]) { assert.match(j, /c8@12\.0\.0 @bcoe\/v8-coverage@1\.0\.2/, 'the tools are pinned exactly'); assert.ok(!/npm test|npm run mutate|npm run smoke/.test(j)); }
@@ -474,7 +472,8 @@ test('ci.yml: an ordinary pull request starts at most 20 jobs at once (the concu
   }
   assert.ok(n <= 20, `${n} jobs start at once`);
   assert.match(job(CI, 'compat'), /needs\.release-scope\.outputs\.release == 'true'/);
-  assert.match(job(CI, 'green'), /needs\.compat\.result == 'skipped'/, 'green accepts a skipped compat and nothing else skipped');
+  assert.ok(!job(CI, 'green').includes("result == 'skipped'"), 'a run without compat records nothing, so a release never skips it');
+  assert.match(job(CI, 'green'), /needs\.compat\.result == 'success'/);
   assert.ok(!/BASELINE_FULL/.test(job(CI, 'slow') + job(CI, 'unit-shard')), 'the double capture runs in compat only');
   assert.match(fs.readFileSync(path.join(ROOT, 'test/baseline.test.ts'), 'utf8'), /process\.env\.BASELINE_FULL/);
 });

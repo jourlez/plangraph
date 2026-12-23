@@ -108,11 +108,14 @@ export function createGitSource(o: GitSourceOptions): GitSource {
     const commitTips = [...new Set(state.refs.map((r) => r.tip))].sort();
 
     const wmKey = `git:${repoId}`;
+    const shallow = (await tryText(exec, dir, ['rev-parse', '--is-shallow-repository']))?.trim() === 'true';
     // ---------- nothing changed ----------
     // The mark is the tips read, then `#digest.time` (no commit id, so it is not read as one): every ref with its tip, the default branch and the options
     // that shape the rows. The same digest means the same rows, so nothing of the repository is read again for a week.
-    const digest = createHash('sha256').update(JSON.stringify([HISTORY_VERSION, stats, tracker, projects ? [...projects].sort() : null, readmeBytes, state.defaultBranch ?? '', state.refs.map((r) => `${r.name} ${r.tip}`).sort()])).digest('hex');
-    const old = o.full ? undefined : await o.watermarks?.get(wmKey);
+    const digest = createHash('sha256').update(JSON.stringify([HISTORY_VERSION, stats, tracker, projects ? [...projects].sort() : null, readmeBytes, state.defaultBranch ?? '', shallow, state.refs.map((r) => `${r.name} ${r.tip}`).sort()])).digest('hex');
+    let old = o.full ? undefined : await o.watermarks?.get(wmKey);
+    // the mark lives in the git-ignored cache and the rows in the tracked history: rows that were reverted or cleaned away make the mark worthless
+    if (old !== undefined && commitTips.length && !(await sink.existingIds('commit_ref', `${repoId}@`)).length) old = undefined;
     const [seenDigest, readAt] = (old?.split(',').find((t) => t.startsWith('#'))?.slice(1) ?? '').split('.');
     if (seenDigest === digest && ctx.now().getTime() - Number(readAt) < REREAD_MS) { run.expected = 0; return run; }
     const people = new Map<string, string>();
@@ -130,7 +133,7 @@ export function createGitSource(o: GitSourceOptions): GitSource {
 
     let commits: RawCommit[] = [], agg: AggCommit[] | undefined, incremental = false, logOk = true;
     const emptyRepo = commitTips.length === 0;
-    if ((await tryText(exec, dir, ['rev-parse', '--is-shallow-repository']))?.trim() === 'true') open({ class: 'limit', subject: repoId, text: 'The clone is shallow: commits before the cut are not here, so counts and contributors cover only the part cloned.', needs: 'git fetch --unshallow in the clone' });
+    if (shallow) open({ class: 'limit', subject: repoId, text: 'The clone is shallow: commits before the cut are not here, so counts and contributors cover only the part cloned.', needs: 'git fetch --unshallow in the clone' });
     if (!emptyRepo) {
       const read = async (useOld: boolean): Promise<void> => {
         const input = useOld ? stdin() : `${commitTips.join('\n')}\n`;

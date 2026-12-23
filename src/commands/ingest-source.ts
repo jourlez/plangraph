@@ -20,6 +20,7 @@ import { buildSteps } from '../../lib/sources/build.ts';
 import type { SourceDeps } from '../../lib/sources/build.ts';
 import { SOURCE_IDS, parseSourcesConfig } from '../../lib/sources/config.ts';
 import { identityStore, readIdentityState } from '../../lib/sources/identity-store.ts';
+import { retryLocked } from '../../lib/sources/history-sink.ts';
 import { runIngest } from '../../lib/sources/run.ts';
 import type { IngestResult } from '../../lib/sources/run.ts';
 import { watermarkStore } from '../../lib/sources/state.ts';
@@ -95,7 +96,9 @@ async function ingestSource(ctx: Ctx, args: Args<Opts>): Promise<number> {
     rootOverride.push(abs);
   }
   const deps: SourceDeps = (ctx as Ctx & { sourceDeps?: SourceDeps }).sourceDeps ?? defaultSourceDeps(ctx); // sourceDeps: a test seam, never set by the shell
-  const marks = watermarkStore(readCache(ctx, MARKS), { full }), identity = identityStore(readIdentityState(readCache(ctx, IDENTITIES)));
+  // a skipped or delta read records no person: without the identity observations the marks would leave the identity pass with nobody, so both are read again
+  const seen = readCache(ctx, IDENTITIES);
+  const marks = watermarkStore(seen === null ? null : readCache(ctx, MARKS), { full }), identity = identityStore(readIdentityState(seen));
   const steps = buildSteps({
     settings: parsed.sources, deps, marks, full, rootOverride, workspaceRoot: ctx.root, graphDir: ctx.dir, hasTenant: typeof (ctx.config().jira as { tenant?: unknown } | undefined)?.tenant === 'string',
     repoIds: async () => { const live: Row[] = []; scanHistory(ctx.dir, 'repo', (r) => { if (r.gone === undefined || r.gone === null) live.push({ id: r.id } as Row); }); return live.sort(byIdOrder).map((r) => r.id as string); }, // only the ids are kept
@@ -113,13 +116,13 @@ async function ingestSource(ctx: Ctx, args: Args<Opts>): Promise<number> {
         fsx.mkdirp(coverageDir); fsx.write(rel, markdown);
         return rel;
       },
-      finish() {
+      async finish() {
+        writeCache(ctx, IDENTITIES, identity.state()); // before the marks: a run cut between the two reads again, never loses people
         const m = marks.changed();
         if (m !== null) writeCache(ctx, MARKS, m);
-        writeCache(ctx, IDENTITIES, identity.state());
         ctx.release?.();
         fs.mkdirSync(path.join(ctx.dir, '.txn'), { recursive: true });
-        withLock(path.join(ctx.dir, '.txn', 'lock'), () => { buildIndex({ dir: ctx.dir }, { swapBackoff: LOCKED_INDEX_BACKOFF_MS }); }, { retries: 1500, waitMs: 20 });
+        await rebuild(ctx);
       },
     });
   } catch (e) {
@@ -134,7 +137,7 @@ async function ingestSource(ctx: Ctx, args: Args<Opts>): Promise<number> {
     if (s?.kind === 'unavailable') throw new PlangraphError('ENV', `${src}: ${oneLine(s.reason, 300)}`, { hint: '`plangraph setup doctor`' });
   }
   say(ctx, result, Boolean(args.values.verbose));
-  if (!result.dryRun && (src === 'jira' || src === 'all') && result.failed === 0) { const w = writeDerivedHistory(ctx); if (w) ctx.io.out(`sprint history: ${w} (finished sprints for the forecast; a row you wrote is kept)`); if (writeScopeSnapshot(ctx)) ctx.io.out('scope snapshot: today\'s row written to runs/scope/ (the burn-up fills from the daily rows)'); refreshPlanStatus(ctx); }
+  if (!result.dryRun && (src === 'jira' || src === 'all') && result.failed === 0) { const w = writeDerivedHistory(ctx); if (w) ctx.io.out(`sprint history: ${w} (finished sprints for the forecast; a row you wrote is kept)`); if (writeScopeSnapshot(ctx)) ctx.io.out('scope snapshot: today\'s row written to runs/scope/ (the burn-up fills from the daily rows)'); await refreshPlanStatus(ctx); }
   const refused = result.refusals.length + result.skipped.filter((s) => s.kind === 'refused').length, unusable = result.skipped.filter((s) => s.kind === 'unavailable').length;
   ctx.io.data?.({
     dry_run: result.dryRun, unchanged: result.unchanged, failed: result.failed + unusable, refused,
@@ -146,14 +149,19 @@ async function ingestSource(ctx: Ctx, args: Args<Opts>): Promise<number> {
   return refused > 0 ? 4 : result.failed + unusable > 0 ? 1 : 0;
 }
 
+/** Rebuilds the index under the store lock, waiting out a session hook that is rebuilding it: everything was already saved, so only this step is retried. */
+async function rebuild(ctx: Ctx): Promise<void> {
+  await retryLocked(() => { withLock(path.join(ctx.dir, '.txn', 'lock'), () => { buildIndex({ dir: ctx.dir }, { swapBackoff: LOCKED_INDEX_BACKOFF_MS }); }, { retries: 1500, waitMs: 20 }); });
+}
+
 /** After a tracker read the plan's snapshot follows the tracker (a copy is refreshed from its source, never the other way round): the linked tickets' jira_status from the newest observation, a reopened ticket untouched,
  *  then a recorded `flow done` closes a task the tracker still shows as not started. The text changes only where a status differs; the index is rebuilt when it did. */
-function refreshPlanStatus(ctx: Ctx): void {
+async function refreshPlanStatus(ctx: Ctx): Promise<void> {
   let changed = 0;
   try { changed = syncStatusFromTracker(ctx) + syncStatusFromFlow(ctx); } catch { return; } // a repository with no plan tickets has nothing to refresh
   if (!changed) return;
   ctx.release?.();
-  withLock(path.join(ctx.dir, '.txn', 'lock'), () => { buildIndex({ dir: ctx.dir }, { swapBackoff: LOCKED_INDEX_BACKOFF_MS }); }, { retries: 1500, waitMs: 20 });
+  await rebuild(ctx);
   ctx.io.out(`plan status refreshed from the tracker for ${changed} ticket(s): the plan's copy follows Jira, and a ticket marked reopened keeps its reason`);
 }
 

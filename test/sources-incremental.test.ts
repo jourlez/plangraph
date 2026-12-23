@@ -54,3 +54,15 @@ test('a mark over the limit is not kept, and it takes the older one with it', ()
   assert.equal(marks.get('git:local/big'), undefined);
   assert.deepEqual(marks.changed(), { v: 1, marks: {} });
 });
+
+test('a mark without the rows it stands for is not trusted: removed history is read again in full', async () => {
+  const c = acme(), marks = memoryWatermarks();
+  const load = async (sink: ReturnType<typeof memorySink>) => {
+    const source = createGitSource({ roots: [c.api], watermarks: marks }), ctx = makeCtx();
+    return source.load((await source.plan(ctx))[0]!, sink, ctx);
+  };
+  const first = await load(memorySink());
+  const again = await load(memorySink()); // the history tier was reverted or cleaned; the mark in cache/ survived
+  assert.equal(again.fetched, first.fetched);
+  assert.equal(again.written.added, first.written.added);
+});

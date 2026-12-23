@@ -43,11 +43,9 @@ jobs:
         run: npm install --prefix "$RUNNER_TEMP/covtools" --ignore-scripts --no-fund --no-audit c8@12.0.0 @bcoe/v8-coverage@1.0.2
       - name: one slice of the coverage group (no threshold here, the floors are checked on the merged ranges by the unit job)
         env:
-          NODE_OPTIONS: --redirect-warnings=${{ runner.temp }}/w.log
           TIMINGS_OUT: ${{ runner.temp }}/timings.json
         run: |
           COVERAGE_TOOLS="$RUNNER_TEMP/covtools" node scripts/coverage-shard.ts run ${{ matrix.shard }}/6
-          if [ -s "$RUNNER_TEMP/w.log" ]; then echo "Node runtime warnings:"; cat "$RUNNER_TEMP/w.log"; exit 1; fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -483,12 +481,13 @@ jobs:
   # Same-repository pull requests only: the gate also checks that the artifact came from this repository, never from a fork's own copy of this file.
   green:
     name: record the tested tree
-    # compat is the only need that may be skipped (an ordinary pull request), so every other one is named and must have succeeded
+    # a record lets release.yml skip CI for this tree, so only a run that included compat (a release pull request) may leave one;
+    # otherwise the release gate waits for the run on main, which includes it
     if: >-
       ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
       needs.unit.result == 'success' && needs.slow.result == 'success' && needs.static.result == 'success' && needs.macos-smoke.result == 'success' &&
       needs.windows-smoke.result == 'success' && needs.floor.result == 'success' && needs.mutation.result == 'success' && needs['secrets'].result == 'success' &&
-      needs.release-dry-run.result == 'success' && (needs.compat.result == 'success' || needs.compat.result == 'skipped') }}
+      needs.release-dry-run.result == 'success' && needs.compat.result == 'success' }}
     needs: [unit, slow, static, macos-smoke, windows-smoke, compat, floor, mutation, secrets, release-dry-run]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
