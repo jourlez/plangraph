@@ -15,7 +15,7 @@ const BULLET = /^\s*(?:[-*+]|\d{1,3}[.)])\s+(?:\[[ xX]\]\s*|[\u2610\u2611\u2612\
 const HAS_ID = /^(?:[A-Z][A-Z0-9]{1,5}-)?(?:CA|AC)-?\d{1,9}[a-z]?\b/;
 
 /** The criteria of a section, one per bullet, checkbox or numbered line (indented lines continue the one above); text outside them is not a criterion. */
-export function criteriaItems(section: string): string[] {
+function criteriaItems(section: string): string[] {
   const out: string[] = [];
   for (const l of section.split('\n')) {
     const m = BULLET.exec(l);
@@ -26,7 +26,7 @@ export function criteriaItems(section: string): string[] {
 }
 
 /** The stable id of criterion `i` (from 1) of an issue: `PRJ-AC1201` is the first of PRJ-12. The reader requires an id; an item that already has one keeps it. */
-export const criterionRef = (key: string, i: number): string => {
+const criterionRef = (key: string, i: number): string => {
   const [project = 'T', n = '0'] = key.split('-');
   return `${project.replace(/[^A-Z0-9]/g, '').slice(0, 6).padEnd(2, 'X')}-AC${Number(n) * 100 + i}`;
 };

@@ -11,7 +11,7 @@ import { exitCodeOf } from '../../src/errors.ts';
 
 export const tmps: string[] = [];
 export const cleanup = (): void => { for (const d of tmps) fs.rmSync(d, { recursive: true, force: true }); };
-const TABLE: Record<string, Kind> = { ticket: 'ticket', edge: 'edge', schedule: 'schedule', finding: 'finding', evidence: 'evidence', learning: 'learning', capacity: 'capacity', sprint: 'sprint' };
+const TABLE: Record<string, Kind> = { ticket: 'ticket', edge: 'edge', schedule: 'schedule', finding: 'finding', evidence: 'evidence', learning: 'learning', capacity: 'capacity', sprint: 'sprint', link: 'link', ref: 'ref', xref: 'xref', repo: 'repo', requirement: 'requirement', decision: 'decision', team: 'team' };
 
 export function flowFixture(opts: { plan?: GenPlan; n?: number; extras?: Partial<Record<Kind, readonly Row[]>>; git?: (...a: string[]) => string; obs?: object[] } = {}) {
   const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-flow-'))); tmps.push(root);

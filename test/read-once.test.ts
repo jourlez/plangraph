@@ -22,7 +22,8 @@ test('status, ticket, check and docs list open every node file at most once', ()
   for (const argv of [['status'], ['ticket', 'T-7'], ['check'], ['docs', 'list']]) {
     const r = countPgOpens(w.root, argv);
     assert.ok(r.code === 0 || r.code === 1, `${argv.join(' ')}: exit ${r.code}\n${r.stderr}`);
-    if (argv[0] !== 'docs') assert.ok(r.files >= 300, `${argv.join(' ')}: read ${r.files} node files`); // `docs list` of a generated plan (no plan documents) opens none
+    if (argv[0] === 'check') assert.ok(r.files >= 300, `${argv.join(' ')}: read ${r.files} node files`); // check validates the text itself: it reads every file
+    else if (argv[0] === 'ticket') assert.equal(r.files, 0, `${r.files} node files read; ticket answers from the index`); // status may scan for damaged node files
     assert.ok(r.max <= 1, `${argv.join(' ')}: one node file was opened ${r.max} times (${r.opens} opens for ${r.files} files)`);
   }
 });

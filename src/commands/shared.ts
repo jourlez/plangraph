@@ -229,8 +229,15 @@ export function readJiraInput(file: string, max: number, what = 'input file'): u
 }
 
 /** The query model read from the index, so schedule-load and whatif --write changes are respected. */
+// The columns of these tables the index holds as JSON text (objects and lists); a row read back from the index must give them as the text does.
+const JSON_COLUMNS: Readonly<Record<string, readonly string[]>> = { link: ['attrs'], ref: ['plans', 'files'], repo: ['langs', 'frameworks', 'cmds', 'entry', 'owners', 'paths'], requirement: ['acceptance', 'fields'], decision: ['affects'] };
+const decoded = (v: unknown): unknown => { if (typeof v !== 'string' || !/^[[{]/.test(v)) return v; try { return JSON.parse(v); } catch { return v; } };
+
 /** loadExtras' `index` reader over this run's index. */
-export const indexKind = (ctx: Ctx): ((kind: string) => Array<Record<string, unknown>>) => (kind) => indexRows(ctx.db() as never, kind, 'rowid');
+export const indexKind = (ctx: Ctx): ((kind: string) => Array<Record<string, unknown>>) => (kind) => indexRows(ctx.db() as never, kind, 'rowid').map((r) => {
+  for (const c of JSON_COLUMNS[kind] ?? []) if (r[c] !== undefined) r[c] = decoded(r[c]);
+  return r;
+});
 
 export function modelFromDb(ctx: Ctx): Model {
   const d = ctx.db();
