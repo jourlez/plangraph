@@ -4,6 +4,8 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [4.6.2] - 2026-12-24
+
 ### Fixed
 
 - `ingest source ado`: a range of pull requests with more comment text than one history file holds (8 MB) failed the repository on every run. The largest pull requests of that range are stored without their threads, and an open item says so.
