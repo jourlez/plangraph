@@ -55,7 +55,7 @@ function compact<T extends Record<string, Cell>>(o: T): Record<string, Cell> {
 }
 
 interface Entry { arm: string; lower: string; name: string; type: string; ltype: string; group: string | undefined; raw: Json; rowId: string }
-interface Detail { site?: Json; web?: Json; functions?: string[]; language?: string; sourceUrl?: string; metrics?: ReturnType<typeof executionSummary>; access: { readable: true } | { readable: false; reason: string }; errors: string[] }
+interface Detail { site?: Json; web?: Json; functions?: string[]; language?: string; functionsRefused?: true; sourceUrl?: string; metrics?: ReturnType<typeof executionSummary>; access: { readable: true } | { readable: false; reason: string }; errors: string[] }
 
 const propsOf = (d: Detail | undefined): Json | undefined => (d?.site !== undefined && isObj(d.site.properties) ? d.site.properties : undefined);
 const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, ' ').slice(0, 200);
@@ -154,8 +154,8 @@ export function azureSource(deps: AzureSourceDeps): Source {
       // ---- apps: site, site configuration, functions, deployment source, 30-day executions
       const sites = entries.filter((e) => e.ltype === SITE && e.lower.startsWith(`/subscriptions/${sub}/`));
       const details = new Map<string, Detail>();
-      const safe = async <T>(d: Detail, what: string, f: () => Promise<T>, quiet: readonly string[] = ['not_found']): Promise<T | undefined> => {
-        try { return await f(); } catch (e) { if (!quiet.includes(code(e))) d.errors.push(`${what}: ${msg(e)}`); return undefined; }
+      const safe = async <T>(d: Detail, what: string, f: () => Promise<T>, quiet: readonly string[] = ['not_found'], alsoQuiet: (e: unknown) => boolean = () => false): Promise<T | undefined> => {
+        try { return await f(); } catch (e) { if (!quiet.includes(code(e)) && !alsoQuiet(e)) d.errors.push(`${what}: ${msg(e)}`); return undefined; }
       };
       await pool(sites, deps.concurrency ?? 4, async (e) => {
         const d: Detail = { access: { readable: true }, errors: [] }, fn = /functionapp/i.test(strOf(e.raw.kind) ?? '');
@@ -172,6 +172,7 @@ export function azureSource(deps: AzureSourceDeps): Source {
         if (isObj(web)) d.web = isObj(web.properties) ? web.properties : web;
         if (fn) {
           const names: string[] = [], languages: string[] = [];
+          // ARM asks the app for this list: a 400 or no answer at all means its host is down or misconfigured, a fact about that app, not a failed read of the subscription
           const ok = await safe(d, `${e.name} functions`, async () => {
             for await (const p of azPages(get, `${ARM}${e.arm}/functions?api-version=${API.web}`, 'arm')) for (const f of p.items) {
               const props = isObj(f) && isObj(f.properties) ? f.properties : (f as Json), n = (isObj(props) ? strOf(props.name) : undefined) ?? (isObj(f) ? strOf(f.name)?.split('/').pop() : undefined);
@@ -179,7 +180,8 @@ export function azureSource(deps: AzureSourceDeps): Source {
               const l = isObj(props) ? strOf(props.language) : undefined; if (l !== undefined) languages.push(l);
             }
             return true;
-          });
+          }, ['not_found', 'bad_request'], (err) => code(err) === 'network' && msg(err).endsWith(': timeout'));
+          if (ok === undefined) d.functionsRefused = true;
           if (ok === true) { d.functions = [...new Set(names)].sort(); const lang = languages.find((l) => /^(dotnetassembly|dotnet-isolated)$/i.test(l)); if (lang !== undefined) d.language = lang; }
           const w = new Date(now.getTime() - 30 * 86_400_000).toISOString();
           const m = await safe(d, `${e.name} metrics`, async () => (await get(`${ARM}${e.arm}/providers/Microsoft.Insights/metrics?api-version=${API.metrics}&metricnames=FunctionExecutionCount&aggregation=Total&interval=P1D&timespan=${w}/${at}`)).json, ['not_found', 'forbidden', 'bad_request']);
@@ -230,7 +232,8 @@ export function azureSource(deps: AzureSourceDeps): Source {
         }) as unknown as HistoryRowDraft;
         rows.push(row);
         if (d !== undefined && !d.access.readable) open({ class: 'access', subject: e.rowId, text: `app ${e.name} could not be read: ${d.access.reason}`, needs: `Reader on subscription ${sub}` });
-        if (fn && rt.runtime?.stack === 'dotnet' && rt.runtime.model === undefined && d?.access.readable) open({ class: 'unverified', subject: e.rowId, text: `worker model (in-process or isolated) of ${e.name} is not determinable: only the app setting FUNCTIONS_WORKER_RUNTIME says, and app settings are not read` });
+        if (d?.functionsRefused) open({ class: 'unverified', subject: e.rowId, text: `the function list of ${e.name} could not be read, so its functions are not recorded` });
+        else if (fn && rt.runtime?.stack === 'dotnet' && rt.runtime.model === undefined && d?.access.readable) open({ class: 'unverified', subject: e.rowId, text: `worker model (in-process or isolated) of ${e.name} is not determinable: only the app setting FUNCTIONS_WORKER_RUNTIME says, and app settings are not read` });
       }
 
       // ---- limits stated once per app type

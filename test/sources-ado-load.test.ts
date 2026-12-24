@@ -348,3 +348,10 @@ test('a repository or pull request list too large to read marks nothing gone and
   const pulls = await make({ ...w2, get: big(/searchCriteria\.status=completed/, w2) }, { watermark: () => '2026-04-10T00:00:00.000Z' }).load({ id: 'prs:platform/acme-api', label: 'x' }, memorySink(), ctxFor());
   assert.equal(pulls.watermark, undefined);
 });
+
+test('threads dropped to keep a history file under its limit are a limit open item of the repository', async () => {
+  const sink = memorySink(), put = sink.put.bind(sink);
+  sink.put = async (kind, rows, opts) => { const r = await put(kind, rows, opts); return kind === 'pull_request' ? { ...r, trimmed: 2 } : r; };
+  const run = await make(adoWorld()).load({ id: 'prs:platform/acme-api', label: 'x' }, sink, ctxFor());
+  assert.deepEqual(run.openItems.map((o) => [o.class, o.subject]), [['limit', REPO('acme-api')]]);
+});

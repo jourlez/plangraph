@@ -146,7 +146,7 @@ const KINDS_LIST: readonly KindDef[] = [
     droppable: 'paths',
   }),
   def({
-    name: 'pull_request', idRule: '`<repo id>#<number>`, for example `azure-devops/<org>/<project>/<repo>#12`',
+    name: 'pull_request', droppable: 'threads', idRule: '`<repo id>#<number>`, for example `azure-devops/<org>/<project>/<repo>#12`',
     fields: [f('repo', 'id', R), f('title', 'text', R), f('description', 'text'), f('state', S, R), f('author', 'person'), f('created', 'time', R), f('closed', 'time'), f('source_branch', S), f('target_branch', S),
       f('reviewers', objs(f('person', 'person', R), f('vote', 'integer'))), f('work_items', list('id'), R), f('labels', list(S)), f('comment_count', 'integer'), f('threads', list('map')), f('commit_shas', list(S)), f('files_changed', 'integer'), f('merge_commit', S)],
     checkId: (r) => (new RegExp(`^${str(r.repo).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}#[0-9]+$`).test(str(r.id)) ? null : 'id must be "<repo>#<number>"'),

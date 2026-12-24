@@ -59,12 +59,21 @@ export function excludeFromParent(root: string): 'added' | 'present' | 'no-repo'
 }
 
 export interface GraphCommit { added: number; changed: number; gone: number; message: string }
+// A git run that is killed (a timeout, a closed session) leaves index.lock behind, and every later commit fails. No command here runs git for an hour, so an
+// older lock in this private repository has no owner. A large first commit can take minutes, hence the long timeout.
+const GIT_MS = 600_000, STALE_LOCK_MS = 3_600_000;
+function dropStaleLock(file: string): void {
+  const st = lstat(file);
+  if (st?.isFile() && Date.now() - st.mtimeMs > STALE_LOCK_MS) fs.rmSync(file, { force: true });
+}
+
 /** ONE commit in the graph's own repository with everything that changed (derived files are in its .gitignore): `plangraph: <command> (<a> added, <c> changed,
  * <g> gone)`. null when `dir` is not a workspace graph or nothing changed. The author is the user's git identity, else `plangraph <plangraph@localhost>`;
  * signing is off and hooks never run (lib/gitsafe.ts); nothing is pushed. Throws what git throws. */
 export function commitGraph(dir: string, command: string, env: Env = process.env): GraphCommit | null {
   if (!isWorkspaceGraph(dir)) return null;
-  const pin = pinned(dir, env), run = (...a: string[]): string => gitBytes(dir, a, { env: pin, timeoutMs: 60000 }).toString('utf8');
+  const pin = pinned(dir, env), run = (...a: string[]): string => gitBytes(dir, a, { env: pin, timeoutMs: GIT_MS }).toString('utf8');
+  dropStaleLock(path.join(dir, '.git', 'index.lock'));
   run('add', '-A');
   const n = { added: 0, changed: 0, gone: 0 };
   for (const line of run('diff', '--cached', '--name-status', '--no-renames').split('\n')) { const s = line[0]; if (s === 'A') n.added++; else if (s === 'D') n.gone++; else if (s !== undefined) n.changed++; }

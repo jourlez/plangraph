@@ -47,7 +47,7 @@ export interface AdoRun extends SourceRun { complete: boolean; mode: 'full' | 'd
 export interface AdoSource extends Source { load(unit: SourceUnit, sink: HistorySink, ctx: SourceContext): Promise<AdoRun> }
 
 const ZERO: PutResult = { added: 0, changed: 0, same: 0 };
-const addPut = (a: PutResult, b: PutResult): PutResult => ({ added: a.added + b.added, changed: a.changed + b.changed, same: a.same + b.same });
+const addPut = (a: PutResult, b: PutResult): PutResult => ({ added: a.added + b.added, changed: a.changed + b.changed, same: a.same + b.same, trimmed: (a.trimmed ?? 0) + (b.trimmed ?? 0) });
 const DAY = 86_400_000;
 const NO_RUNS: RunStats = { windows: [{ window_days: 30, total: 0, succeeded: 0, failed: 0 }, { window_days: 90, total: 0, succeeded: 0, failed: 0 }], recent: [] };
 
@@ -223,6 +223,7 @@ export function adoSource(o: AdoOptions): AdoSource {
     const clean = !t.st.partial && excluded.length === 0;
     if (rows.length > 0 || complete) written = addPut(written, await sink.put('pull_request', rows, { seen: at, source: SYSTEM, unit: unit.id, complete }));
     if (keepEdges.length > 0 || complete) written = addPut(written, await sink.put('edge', keepEdges, { seen: at, source: SYSTEM, unit: unit.id, complete }));
+    if (written.trimmed) t.openItems.push({ class: 'limit', subject: repoId, text: 'Some ranges of pull requests hold more comment text than one history file takes; the largest ones there are stored without their threads.' });
     if (complete) {
       await reconcileGone(sink, 'pull_request', `${repoId}#`, goodIds, at);
       await reconcileGone(sink, 'edge', `references|${repoId}#`, new Set(keepEdges.map((e) => e.id)), at);

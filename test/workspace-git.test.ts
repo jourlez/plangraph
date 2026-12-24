@@ -84,3 +84,16 @@ test('excludeFromParent: a plain folder has nothing to exclude; a repository get
   fs.rmSync(path.join(root, '.git'), { recursive: true, force: true }); fs.writeFileSync(path.join(root, '.git'), 'gitdir: x\n');
   assert.equal(excludeFromParent(root), 'unsafe');
 });
+
+test('a lock left by a killed git run does not block every later commit; a fresh lock is left alone', () => {
+  const dir = graph(); initGraphRepo(dir, ISO);
+  put(dir, 'nodes/a', 'one\n');
+  const lock = path.join(dir, '.git', 'index.lock');
+  fs.writeFileSync(lock, '');
+  assert.throws(() => commitGraph(dir, 'record node', ISO), 'a lock that may belong to a running git is respected');
+  assert.equal(fs.existsSync(lock), true);
+  const old = new Date(Date.now() - 2 * 3_600_000);
+  fs.utimesSync(lock, old, old);
+  assert.equal(commitGraph(dir, 'record node', ISO)?.added, 2);
+  assert.equal(fs.existsSync(lock), false);
+});
