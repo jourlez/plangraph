@@ -238,7 +238,7 @@ Index columns: `repo`, `sha`, `date`, `author`, `files_changed`. Indexes: `shard
 
 ### 3.9 `pull_request`
 
-A pull request with every comment thread.
+A pull request with every comment thread. When a shard would pass its size limit, the largest rows in it are stored without `threads` (`comment_count` stays) and the Azure DevOps source writes a `limit` open item.
 
 Id: `<repo id>#<number>`, for example `azure-devops/<org>/<project>/<repo>#12`. Shard: `<repo>/<number div 250>`.
 

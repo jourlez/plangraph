@@ -4,6 +4,11 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+### Fixed
+
+- `ingest source ado`: a range of pull requests with more comment text than one history file holds (8 MB) failed the repository on every run. The largest pull requests of that range are stored without their threads, and an open item says so.
+- Workspace graph: an `index.lock` left by a killed git run made every later automatic commit fail. A lock older than an hour is removed.
+
 ## [4.6.1] - 2026-12-23
 
 ### Fixed

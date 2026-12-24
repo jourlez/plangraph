@@ -301,3 +301,16 @@ test('commit rows that would overfill their shard lose the file paths of the lar
   const later = writeHistoryRows(d, 'commit_ref', rows, { seen: '2027-01-01T00:00:00.000Z' });
   assert.deepEqual([later.shards, later.changed, later.unchanged, later.trimmed], [[], 0, 150, res.trimmed], 'a later read of the same commits changes nothing and still says what is trimmed');
 });
+
+test('pull request rows that would overfill their shard lose the comment threads of the largest ones, and keep the rest of the row', () => {
+  const d = tmp(), threads = Array.from({ length: 40 }, (_, i) => ({ id: i, comments: [{ id: 1, text: 'x'.repeat(1500) }] }));
+  const rows = Array.from({ length: 200 }, (_, i) => ({ ...base('pull_request'), id: `${repoId(1)}#${i + 1}`, repo: repoId(1), threads, comment_count: 40 }) as unknown as Row);
+  const res = writeHistoryRows(d, 'pull_request', rows, { seen: SEEN });
+  assert.ok(res.trimmed > 0 && res.trimmed < 200, `trimmed ${res.trimmed}`);
+  const stored = readHistory(d, 'pull_request');
+  assert.equal(stored.length, 200);
+  assert.equal(stored.filter((r) => r.threads === undefined).length, res.trimmed);
+  assert.ok(stored.every((r) => r.comment_count === 40), 'the count of comments stays');
+  assert.ok(fs.statSync(path.join(d, res.shards[0] as string)).size <= MAX_SHARD_BYTES);
+  assert.deepEqual(writeHistoryRows(d, 'pull_request', rows, { seen: SEEN }).shards, [], 'the same rows write nothing');
+});
