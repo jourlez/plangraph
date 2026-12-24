@@ -266,3 +266,10 @@ test('three resources of one name and one type (across resource groups, or under
   assert.equal(ids.filter((x) => /default@microsoft\.storage\/storageaccounts\/blobservices@g4~[0-9a-f]{8}$/.test(x)).length, 2, 'a hash tells the same-group pair apart');
   assert.equal(run.errors.length, 0);
 });
+
+test('a function app whose function list answers 400 (its host is down) is an open item, not a failed subscription', async () => {
+  const r = rig([site('broken', { kind: 'functionapp' })], (p) => (p.endsWith('/sites/broken') ? {} : p.endsWith('/sites/broken/functions') ? new AzError('bad_request', 'host runtime error', 400) : undefined));
+  const { run } = await load(r);
+  assert.deepEqual(run.errors, []);
+  assert.ok(run.openItems.some((o) => o.class === 'unverified' && o.subject.endsWith('/broken') && /function list/.test(o.text)));
+});
