@@ -267,6 +267,15 @@ test('three resources of one name and one type (across resource groups, or under
   assert.equal(run.errors.length, 0);
 });
 
+test('a function list that never answers (the same sick host) is an open item; another network error still fails the read', async () => {
+  const listing = (message: string) => rig([site('broken', { kind: 'functionapp' })], (p) => (p.endsWith('/sites/broken') ? {} : p.endsWith('/sites/broken/functions') ? new AzError('network', message) : undefined));
+  const slow = (await load(listing('network error on GET management.azure.com/x: timeout'))).run;
+  assert.deepEqual(slow.errors, []);
+  assert.ok(slow.openItems.some((o) => o.class === 'unverified' && o.subject.endsWith('/broken') && /function list/.test(o.text)));
+  const down = (await load(listing('network error on GET management.azure.com/x: getaddrinfo ENOTFOUND'))).run;
+  assert.equal(down.errors.length, 1);
+});
+
 test('a function app whose function list answers 400 (its host is down) is an open item, not a failed subscription', async () => {
   const r = rig([site('broken', { kind: 'functionapp' })], (p) => (p.endsWith('/sites/broken') ? {} : p.endsWith('/sites/broken/functions') ? new AzError('bad_request', 'host runtime error', 400) : undefined));
   const { run } = await load(r);

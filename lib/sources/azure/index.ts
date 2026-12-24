@@ -154,8 +154,8 @@ export function azureSource(deps: AzureSourceDeps): Source {
       // ---- apps: site, site configuration, functions, deployment source, 30-day executions
       const sites = entries.filter((e) => e.ltype === SITE && e.lower.startsWith(`/subscriptions/${sub}/`));
       const details = new Map<string, Detail>();
-      const safe = async <T>(d: Detail, what: string, f: () => Promise<T>, quiet: readonly string[] = ['not_found']): Promise<T | undefined> => {
-        try { return await f(); } catch (e) { if (!quiet.includes(code(e))) d.errors.push(`${what}: ${msg(e)}`); return undefined; }
+      const safe = async <T>(d: Detail, what: string, f: () => Promise<T>, quiet: readonly string[] = ['not_found'], alsoQuiet: (e: unknown) => boolean = () => false): Promise<T | undefined> => {
+        try { return await f(); } catch (e) { if (!quiet.includes(code(e)) && !alsoQuiet(e)) d.errors.push(`${what}: ${msg(e)}`); return undefined; }
       };
       await pool(sites, deps.concurrency ?? 4, async (e) => {
         const d: Detail = { access: { readable: true }, errors: [] }, fn = /functionapp/i.test(strOf(e.raw.kind) ?? '');
@@ -172,7 +172,7 @@ export function azureSource(deps: AzureSourceDeps): Source {
         if (isObj(web)) d.web = isObj(web.properties) ? web.properties : web;
         if (fn) {
           const names: string[] = [], languages: string[] = [];
-          // 400 is the app answering for itself (its host is down or misconfigured): a fact about that app, not a failed read of the subscription
+          // ARM asks the app for this list: a 400 or no answer at all means its host is down or misconfigured, a fact about that app, not a failed read of the subscription
           const ok = await safe(d, `${e.name} functions`, async () => {
             for await (const p of azPages(get, `${ARM}${e.arm}/functions?api-version=${API.web}`, 'arm')) for (const f of p.items) {
               const props = isObj(f) && isObj(f.properties) ? f.properties : (f as Json), n = (isObj(props) ? strOf(props.name) : undefined) ?? (isObj(f) ? strOf(f.name)?.split('/').pop() : undefined);
@@ -180,7 +180,7 @@ export function azureSource(deps: AzureSourceDeps): Source {
               const l = isObj(props) ? strOf(props.language) : undefined; if (l !== undefined) languages.push(l);
             }
             return true;
-          }, ['not_found', 'bad_request']);
+          }, ['not_found', 'bad_request'], (err) => code(err) === 'network' && msg(err).endsWith(': timeout'));
           if (ok === undefined) d.functionsRefused = true;
           if (ok === true) { d.functions = [...new Set(names)].sort(); const lang = languages.find((l) => /^(dotnetassembly|dotnet-isolated)$/i.test(l)); if (lang !== undefined) d.language = lang; }
           const w = new Date(now.getTime() - 30 * 86_400_000).toISOString();
