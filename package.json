@@ -42,11 +42,11 @@
     "prepare": "lefthook install"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.10",
-    "@types/node": "26.6.11",
-    "knip": "6.54.0",
-    "lefthook": "2.3.2",
-    "typescript": "7.0.2"
+    "@biomejs/biome": "2.6.11",
+    "@types/node": "26.6.12",
+    "knip": "6.57.0",
+    "lefthook": "2.3.3",
+    "typescript": "7.1.2"
   },
   "repository": {
     "type": "git",
