@@ -4,6 +4,12 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+### Changed
+
+- A plan write (`record link needs`, a task move, any command that writes plan text) updates the index in place. Before, every such write copied the whole index, history included, into a new file: 69 s on an index of 1.2 GB, 1.7 s now. The result equals a full rebuild, table by table.
+- `check`, `status` and `maintain build` no longer read every history file again after a plan write: the store check keeps its history scan until a history file changes (13 s down to 2.5 s on the same graph).
+- A read that starts while a build is committing waits for it (about three seconds at most) instead of failing with `the index has a SQLite journal file beside it`.
+
 ## [4.6.2] - 2026-12-24
 
 ### Fixed

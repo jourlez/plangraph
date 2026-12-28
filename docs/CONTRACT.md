@@ -231,7 +231,9 @@ database it came from, and a read-only open of a database with a hot journal fai
 forged index (digest recomputed as above) would otherwise become the index on the next `maintain schedule` or `record repair --write`, and block every
 read until removed by hand. plangraph never uses WAL, builds with `journal_mode=OFF` (no journal at all for the temp file), and its own writes
 (journal mode DELETE) remove their journal on commit, so no sidecar is ever legitimately beside the index when a command starts (tested:
-build, reads, `record repair --write`, `maintain schedule` and `export` leave none). So: every index open (reads, writes, the hook's card) refuses a
+build, reads, `record repair --write`, `maintain schedule` and `export` leave none). The one legitimate journal is the one a build keeps for the length of its in-place transaction: a reader that
+meets a journal while the build lock (`.txn/index-build.lock`) is held waits about three seconds for it to go, then refuses like any other (`test/index-in-place.test.ts`). A build killed inside that
+transaction leaves its journal; it is refused, never replayed, and `plangraph maintain build` then builds in full. So: every index open (reads, writes, the hook's card) refuses a
 `plangraph.sqlite-journal`, `-wal` or `-shm` beside the index before SQLite sees the file: exit 2, `error: the index has a SQLite journal file
 beside it (plangraph.sqlite-journal); it is never replayed`, `try: plangraph maintain build` (the hook prints nothing, exit 0). `plangraph maintain build` removes a
 regular sidecar of the index and of its own temp name right before the rename (it belongs to a prior or foreign index and is never
