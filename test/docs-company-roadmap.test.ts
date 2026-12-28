@@ -8,6 +8,7 @@ import { buildDocs, checkDocs, listDocs } from '../lib/docs/registry.ts';
 import { exportDoc } from '../lib/docs/export.ts';
 import { forecast } from '../lib/forecast.ts';
 import { memfs } from './helpers/docsfs.ts';
+import { openStore } from '../lib/planstore.ts';
 import { makeWorld } from './helpers/world.ts';
 import type { Extras } from '../lib/docs/types.ts';
 import type { HistoryRecord } from '../lib/forecast.ts';
@@ -209,4 +210,90 @@ test('from the command line: built from the graph, stale after the tracker statu
   assert.equal((await w.run(['docs', 'check', '--ci'])).code, 0);
   const ex = await w.run(['docs', 'export', 'company-roadmap']);
   assert.equal(ex.code, 0, ex.err.join(' ')); assert.ok(ex.out.join('\n').includes('](https://tracker.example.com/browse/T-2)'));
+});
+
+test('a check stays fresh when only the order of the rows changed, as an in-place index patch leaves them', async () => {
+  const cfg = cfgOf(), ex = extras({ forecast: { history: HISTORY, actuals: [] }, trackers: [...TRACKERS, { id: 'sp:pay/3', sys: 'github:acme/app', xid: 'ABC-3' }, { id: 'sp:pay/3', sys: 'jira', xid: 'ABC-3' }] }), f = memfs();
+  const edges = [{ consumer: 'sp:pay/2', producer: 'sp:pay/1' }, { consumer: 'sp:pay/3', producer: 'sp:pay/1' }], schedule = SCHEDULE.map(([key, owner, sprint]) => ({ key, owner, sprint }));
+  const m = (turn: <T>(xs: T[]) => T[]) => buildModel({ tickets: turn([...TICKETS]), config: cfg, edges: turn([...edges]), schedule: turn([...schedule]) });
+  buildDocs(m((xs) => xs), cfg, f, ex);
+  const row = checkDocs(m((xs) => xs.reverse()), cfg, f, { ...ex, trackers: [...(ex.trackers ?? [])].reverse() }).rows.find((r) => r.id === 'company-roadmap');
+  assert.equal(row?.status, 'fresh');
+  // the same through the commands: a patched index and one built from nothing hold the rows in another order
+  const w = await makeWorld({ epics: ['sp:pay'], config: { docs: { areas: [{ name: 'Area One', projects: ['T'] }] } }, tickets: [1, 2, 3].map((i) => ({ key: `sp:pay/${i}`, epic: 'sp:pay', sp: i, sprint: i })) });
+  assert.equal((await w.run(['maintain', 'build'])).code, 0);
+  const store = openStore({ dir: w.dir, root: w.root } as never), rows = store.readKind('ticket', { defaults: false });
+  store.writeKind('ticket', rows.map((r) => (r.key === 'sp:pay/1' ? { ...r, sp: 5 } : r)));
+  assert.equal((await w.run(['maintain', 'build'])).code, 0);
+  assert.equal((await w.run(['docs', 'build'])).code, 0);
+  for (const n of fs.readdirSync(w.dir).filter((x) => x.includes('sqlite'))) fs.rmSync(path.join(w.dir, n));
+  assert.equal((await w.run(['maintain', 'build'])).code, 0);
+  const again = await w.run(['docs', 'check', '--ci']);
+  assert.equal(again.code, 0, again.out.join(' '));
+});
+
+test('a tracker status is text from outside: plain words print, markdown is taken out and fenced, a name or a summary the policy leaves out is withheld', () => {
+  const cfg = cfgOf({ include: [] }), st = (jira_status: string, c = cfg, ex = extras()): string => (/^\| S2 \| ABC-2 \| (.*?) \| 5 \|/m.exec(page(c, ex, mk(c, { 'sp:pay/2': { jira_status } }))) as RegExpExecArray)[1] as string;
+  for (const plain of ['In Review', 'IN_REVIEW', 'To-Do', 'QA/UAT', 'En revisi\u00f3n']) assert.equal(st(plain), plain);
+  for (const bad of ['![x](//evil.zz/p.png)', '[Open](//evil.zz/x)', '![a][b]', '`run` **now**']) { const t = st(bad); assert.match(t, /^<untrusted n="[0-9a-f]{8}">[^<>]*<\/untrusted>$/, bad); assert.doesNotMatch(t, /[[\]()!`*]/, bad); }
+  assert.match(st('Ready for the review'), /^<untrusted n="[0-9a-f]{8}">Ready for the review<\/untrusted>$/, 'a sentence is fenced');
+  const held = '[withheld: contains data the docs policy leaves out]';
+  for (const named of ['Waiting for Ana Lopez', 'waiting for ANA LOPEZ', 'Waiting for the approval of the manager Ana Lopez', 'Blocked by ben', 'Ask Lopez', 'Ask *Ana* *Lopez*', 'Take a card payment']) assert.equal(st(named), held, named);
+  assert.equal(st('Ask jdoe', cfg, extras({ modules: [{ repo: 'r', path: 'p', authors: ['jdoe'] }] })), held, 'an author of the history');
+  assert.equal(st('See https://evil.example.com/x'), '[withheld: contains a URL, host, email or token]');
+  assert.match(st('Waiting for Ana Lopez', cfgOf({ include: ['names'] })), />Waiting for Ana Lopez</, 'names listed: the text stays');
+});
+
+test('open work with no sprint is said on the line of its epic, for the planned and for the forecast finish', () => {
+  const cfg = cfgOf(), run = (left: readonly string[], ex: Partial<Extras> = {}): string => page(cfg, extras({ forecast: { history: HISTORY, actuals: [] }, ...ex }), buildModel({
+    tickets: [...TICKETS, { key: 'sp:pay/4', epic: 'sp:pay', sp: 8 }], config: cfg, schedule: SCHEDULE.filter(([key]) => !left.includes(key)).map(([key, owner, sprint]) => ({ key, owner, sprint })) }));
+  const trackers = [...TRACKERS, { id: 'sp:pay/4', sys: 'jira', xid: 'ABC-4' }];
+  const one = section(run([], { trackers }), '## Area One');
+  assert.match(one, /Planned finish: S2, without 1 open ticket that has no sprint\. Forecast finish: P50 S\d+, P80 S\d+, without 1 open task that has no sprint\./);
+  // a gap with no sprint is no ticket: only the forecast, which counts every task, names it
+  const gap = section(run(['sp:pay/3'], { trackers }), '## Area One');
+  assert.match(gap, /Planned finish: S2, without 1 open ticket that has no sprint\. Forecast finish: P50 S\d+, P80 S\d+, without 2 open tasks that have no sprint\./);
+  assert.match(run(['sp:pay/3'], { trackers }), /^Forecast finish \[.*with or without a ticket\. 2 open tasks have no sprint and are not in it\.$/m);
+  assert.match(section(run(['sp:pay/2', 'sp:pay/3'], { trackers }), '## Area One'), /Planned finish: unscheduled \(2 open tickets have no sprint\)\. Forecast finish: nothing open is placed\./);
+  assert.doesNotMatch(page(cfg, extras({ forecast: { history: HISTORY, actuals: [] } })), /no sprint/);
+});
+
+test('an area name that equals a ticket title or a name does not stop the build; one with an address is withheld', () => {
+  for (const include of [[], ['tracker_links'], ['names', 'tracker_text']]) {
+    const t = page(cfgOf({ include, areas: [{ name: 'Take a card payment', projects: ['ABC'] }, { name: 'ana', projects: ['HLP'] }] }));
+    assert.match(t, /^## Take a card payment$/m); assert.match(t, /^## ana$/m);
+  }
+  for (const bad of ['See https://evil.example.com', '![x](//evil.zz/p.png)', `ghp_${'a1'.repeat(12)}`, `${'x '.repeat(40)}evil.example.com`]) {
+    const t = page(cfgOf({ areas: [{ name: bad, projects: ['ABC'] }, { name: bad, projects: ['HLP'] }] }));
+    assert.doesNotMatch(t, /evil|ghp_/, bad);
+    assert.match(section(t, '## [withheld: contains a URL, host, email or token] (entry 1)'), /^### sp:pay/m);
+    assert.match(section(t, '## [withheld: contains a URL, host, email or token] (entry 2)'), /^### sp:help/m);
+    assert.match(t, /^- entry 2: its name holds a link, a host, an e-mail or a token and is not printed\.$/m);
+  }
+});
+
+test('a docs.areas that cannot be read as written says so on the page', () => {
+  const notes = (areas: unknown): string[] => page(cfgOf({ areas })).split('\n').filter((l) => /^- (entry|docs\.areas|\d+ |\.\.\.)/.test(l));
+  assert.deepEqual(notes(AREAS), []);
+  assert.doesNotMatch(page(), /Problems in/);
+  assert.deepEqual(notes([{ name: 'A', projects: ['ABC'] }, { name: 'A', projects: ['HLP'] }]), ['- entry 2: left out, an earlier entry has the same name.']);
+  assert.deepEqual(notes([{ name: 'A', projects: 'ABC' }, { name: 'B', projects: ['HLP', 3], epics: 7 }]), ['- entry 1: `projects` is not a list of texts; what is not a text is ignored.', '- entry 2: `projects` is not a list of texts; what is not a text is ignored.', '- entry 2: `epics` is not a list of texts; what is not a text is ignored.']);
+  assert.deepEqual(notes([null, { name: 5 }, { name: ' ' }, { name: 'No product area' }]), ['- entry 1: left out, it has no name.', '- entry 2: left out, it has no name.', '- entry 3: left out, it has no name.', '- entry 4: left out, `No product area` is the heading of the epics in no area.']);
+  assert.deepEqual(notes(Array.from({ length: 25 }, (_, i) => ({ name: `Area ${i}` }))), ['- 5 entries after the first 20 areas are left out.']);
+  assert.deepEqual(notes({ name: 'A' }), ['- docs.areas is not a list: no area is read.']);
+  const many = notes(Array.from({ length: 30 }, () => null)); assert.equal(many.length, 11); assert.equal(many[10], '- ... and 20 more.');
+  // no areas at all is not a mistake: no page
+  for (const off of [undefined, null, []]) assert.ok(!listDocs(mk(), cfgOf({ areas: off }), extras()).some((l) => l.includes('company-roadmap')));
+});
+
+test('tasks of no epic stand under a plain label, and an epic with no tasks is listed under Gaps', () => {
+  const cfg = cfgOf(), more: Ticket[] = [{ key: 'sp:lone/1', sp: 1 }, { key: 'sp:empty', summary: 'Nothing planned', epic: '' }, { key: 'sp:bare', epic: '' }, { key: 'sp:over', epic: '', impl_status: 'done' }];
+  const m = buildModel({ tickets: [...TICKETS, ...more], config: cfg, schedule: SCHEDULE.map(([key, owner, sprint]) => ({ key, owner, sprint })) });
+  const t = page(cfg, extras({ trackers: [...TRACKERS, { id: 'sp:empty', sys: 'jira', xid: 'ABC-50' }] }), m), gaps = section(t, '## Gaps: work with no ticket');
+  assert.match(t, /^### \(no epic\)$/m); assert.match(gaps, /^\| No product area \| \(no epic\) \| sp:lone\/1 \| 1 \|/m);
+  assert.match(section(t, '## Area One'), /^### sp:empty \(ABC-50\) .*\n\n0 tickets, 0 done, 0 points\. Planned finish: no tasks yet\. Forecast finish: no tasks yet\.$/m);
+  assert.match(gaps, /^\| Area One \| sp:empty \| \(no tasks\) \|/m); assert.match(gaps, /^\| No product area \| sp:bare \| \(the epic itself, no tasks\) \|/m);
+  assert.match(gaps, /An epic marked `no tasks` has nothing planned under it\./);
+  assert.match(t, /Gaps: 2 tasks and 4 epics have no ticket, 2 epics have no tasks;/);
+  assert.doesNotMatch(t, /sp:over/, 'a closed epic is no gap');
 });
