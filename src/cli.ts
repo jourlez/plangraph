@@ -11,14 +11,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { clean, envelope } from '../lib/render.ts';
 import { oneLine, guardOutput, sanitizeText } from '../lib/sanitize.ts';
-import { FormatError, checkFormat } from '../lib/store.ts';
+import { FormatError, checkFormat, acquireLock } from '../lib/store.ts';
 import { migrateIfOlder, needsManualMigration } from '../lib/migrate/auto.ts';
 import { PlangraphError, EXIT, exitCodeOf, errorLines, didYouMean } from './errors.ts';
 import { registry as defaultRegistry, resolveCommand } from './registry.ts';
 import { parse } from './args.ts';
 import { makeContext as defaultMakeContext, STALE_WARNING } from './context.ts';
 import { syncIndexAfterWrite } from './db.ts';
-import { commitGraph, isWorkspaceGraph } from '../lib/workspace.ts';
+import { commitGraph, isWorkspaceGraph, packGraph } from '../lib/workspace.ts';
 import type { Ctx, ShellCtx, IO, ContextOptions } from './context.ts';
 import type { Command } from './registry.ts';
 
@@ -108,13 +108,22 @@ const rawOf = (io: IO) => (text: unknown): void => { const s = rawText(text); if
 
 /** Workspace graphs (setup init --workspace: the graph directory holds its own .git): ONE commit in that repository after a command that wrote and succeeded
  * (`plangraph: <command> (<a> added, <c> changed, <g> gone)`, lib/workspace.ts commitGraph). Never for another kind of graph, never in another repository, off with
- * config.json `workspace.autocommit: false`. A failure is one fixed warning (none in a hook, which must never print) and never changes the exit code. */
+ * config.json `workspace.autocommit: false`. A failure is one fixed warning (none in a hook, which must never print) and never changes the exit code.
+ * After the commit the repository is packed when it holds too many loose objects or packs (lib/workspace.ts packGraph): never in a hook (a hook has seconds, and a killed
+ * packing is what once stopped git's own for good), one line on stderr first, because a batch can take a while. The commit and the packing of two
+ * plangraph processes never overlap: both run under `.txn/git.lock`. */
 function commitWorkspace(ctx: ShellCtx, name: string, env: Record<string, string | undefined>, warn: ((line: string) => void) | null): void {
   try {
     if (!isWorkspaceGraph(ctx.dir)) return;
     let on = true;
     try { const ws = ctx.config().workspace; on = !(ws !== null && typeof ws === 'object' && (ws as Record<string, unknown>).autocommit === false); } catch { /* an unreadable config: the default (on) stands */ }
-    if (on) commitGraph(ctx.dir, name, env);
+    if (!on) return;
+    fs.mkdirSync(path.join(ctx.dir, '.txn'), { recursive: true });
+    using _git = acquireLock(path.join(ctx.dir, '.txn', 'git.lock'), { retries: 250, waitMs: 20 });
+    commitGraph(ctx.dir, name, env);
+    if (warn === null) return;
+    try { packGraph(ctx.dir, env, { say: (f) => warn(`plangraph: packing the graph repository (${f.loose} loose objects, ${f.packs} pack${f.packs === 1 ? '' : 's'}): ${f.how === 'gc' ? 'git gc makes one pack of all, which can take minutes' : 'one batch now, the rest after the next commands that write'}`) }); }
+    catch { warn('warning: packing the graph repository failed (nothing was lost; see `git -C <graph directory> fsck`)'); }
   } catch { warn?.('warning: the automatic commit in the graph repository failed (nothing was lost; see `git -C <graph directory> status`)'); }
 }
 
