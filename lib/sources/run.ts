@@ -192,11 +192,11 @@ export async function runIngest(input: IngestInput): Promise<IngestResult> {
 
   // ---- the identity pass: people, and the person ids that changed
   const at = now().toISOString();
-  const pass = input.identity.pass(input.policy), state = input.identity.state();
+  const before = new Set(await replace.existingIds('person', 'person:'));
+  const pass = input.identity.pass(input.policy, before), state = input.identity.state();
   const scrub = scrubber(state.observations);
   const persons = [...pass.persons].map(([id, p]) => personRow(id, p, input.policy, scrub));
   if (pass.unattributed) persons.push(unattributedRow(UNATTRIBUTED));
-  const before = new Set(await replace.existingIds('person', 'person:'));
   const put = await replace.put('person', persons, { seen: at, source: 'plangraph', unit: 'identity', complete: true });
   // a graph with people and no observations (the cache was deleted, or the repository was just cloned) knows only whom this run saw: until a run reads every source in full, a
   // person is gone only when the pass says who they became, and no identity item is closed

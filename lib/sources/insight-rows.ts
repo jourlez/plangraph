@@ -112,6 +112,8 @@ export function openItemRow(item: InsightOpenItem, origin: Origin | null): Draft
 
 // ---------------------------------------------------------------------------------------------------------------- people
 const hash = (s: string): string => createHash('sha256').update(s).digest('hex').slice(0, 8);
+/** The slug of an identity key (`git:ana@x.example`) without the identifier in it: the system and the hash `scrubber` puts in its place (`git-1a2b3c4d`). */
+export const hashedSlug = (key: string): string => { const i = key.indexOf(':'); return `${key.slice(0, i)}-${hash(key.slice(i + 1).toLowerCase())}`; };
 
 /** Replaces every identifier the observations hold (emails, logins, ids and the identity keys made of them) in `text` by `#<8 hex of its hash>`: the same text always gives the same result, and the identifier is not in it. */
 export function scrubber(observations: readonly StoredObservation[]): (text: string) => string {

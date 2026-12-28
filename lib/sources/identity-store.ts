@@ -9,6 +9,7 @@ import { identityKeyOf, resolveIdentities, slugOf } from '../insight/identity.ts
 import type { IdentityResult, Person } from '../insight/identity.ts';
 import type { IdentityObservation } from './port.ts';
 import type { IdentityPolicy } from './config.ts';
+import { hashedSlug } from './insight-rows.ts';
 
 export const UNATTRIBUTED = 'person:unattributed';
 const MAX_OBSERVATIONS = 200_000;
@@ -53,13 +54,39 @@ const labelOf = (o: StoredObservation): string => {
   return o.login?.trim() || (o.email?.includes('@') ? o.email.slice(0, o.email.indexOf('@')).split('+')[0] as string : '') || o.id?.trim() || '';
 };
 
+/**
+ * The ids of the people no source gives a name: resolveIdentities names them after the identity key, which holds an email, a login or an id, and a person id is committed. A new one is
+ * made of the hash of the key. One that exists stays as it is, in either form: known from the last pass (`resolved`), else because the graph holds it (`stored`).
+ */
+function hideKeys(people: readonly Person[], resolved: ReadonlyMap<string, string>, stored: ReadonlySet<string>): Person[] {
+  const nameless = people.filter((p) => p.aliases.length === 0 && p.display_name === p.refs[0]).sort((a, b) => ((a.refs[0] as string) < (b.refs[0] as string) ? -1 : 1));
+  if (nameless.length === 0) return [...people];
+  const ids = new Map<Person, string>(), hidden = new Set(nameless), taken = new Set(people.filter((p) => !hidden.has(p)).map((p) => p.id)), owned = new Set(resolved.values());
+  const give = (p: Person, id: string): void => { ids.set(p, id); taken.add(id); };
+  const forms = (p: Person): string[] => p.refs.flatMap((r) => [slugOf(r), hashedSlug(r)]);
+  for (const p of nameless) {
+    const own = p.refs.map((r) => resolved.get(r)).find((s) => s !== undefined && !taken.has(s) && forms(p).some((f) => s === f || (s.startsWith(`${f}-`) && /^\d+$/.test(s.slice(f.length + 1)))));
+    if (own !== undefined) give(p, own);
+  }
+  const nth = (base: string, n: number): string => (n === 1 ? base : `${base}-${n}`);
+  for (const p of nameless) {
+    if (ids.has(p)) continue;
+    const held = forms(p).flatMap((f) => { const out: string[] = []; for (let n = 1; stored.has(`person:${nth(f, n)}`); n++) out.push(nth(f, n)); return out; }).find((s) => !taken.has(s) && !owned.has(s));
+    let n = 1;
+    if (held === undefined) while (taken.has(nth(hashedSlug(p.refs[0] as string), n)) || owned.has(nth(hashedSlug(p.refs[0] as string), n))) n++;
+    give(p, held ?? nth(hashedSlug(p.refs[0] as string), n));
+  }
+  return people.map((p) => ({ ...p, id: ids.get(p) ?? p.id })).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
 export interface IdentityStore {
   /** SourceContext.person: the id of the person this observation is. Records the observation. Stable: the same identity gets the same id in every run. */
   person(o: IdentityObservation): string;
   /** The state to keep (after pass(), `resolved` is the new grouping). */
   state(): IdentityState;
-  /** Resolve every observation ever recorded into people and say which ids changed. Call once, after the last source. */
-  pass(policy: IdentityPolicy): IdentityPass;
+  /** Resolve every observation ever recorded into people and say which ids changed. Call once, after the last source. `stored`: the ids of the people the graph holds, so a person
+   *  with no name keeps the id an earlier version gave (made of the identifier) also when the cache that knew it is lost. */
+  pass(policy: IdentityPolicy, stored?: ReadonlySet<string>): IdentityPass;
   /** Whether the observations are fewer than what the graph was built from: the store started with none though the graph has people (`known`). Kept in the state, so later runs
    *  that read only a part know it too, until a run that read everything (`whole`) settles it. */
   incomplete(known: boolean, whole: boolean): boolean;
@@ -102,8 +129,9 @@ export function identityStore(initial: IdentityState = emptyIdentityState()): Id
       partial = !whole && (partial || (known && initial.observations.length === 0));
       return partial;
     },
-    pass(policy): IdentityPass {
-      const result = resolveIdentities([...seen.values()].map((o) => ({ system: o.system, name: o.name ?? '', ...(o.email !== undefined ? { email: o.email } : {}), ...(o.login !== undefined ? { login: o.login } : {}), ...(o.id !== undefined ? { id: o.id } : {}) })), policy.overrides, policy.config);
+    pass(policy, stored = new Set()): IdentityPass {
+      const found = resolveIdentities([...seen.values()].map((o) => ({ system: o.system, name: o.name ?? '', ...(o.email !== undefined ? { email: o.email } : {}), ...(o.login !== undefined ? { login: o.login } : {}), ...(o.id !== undefined ? { id: o.id } : {}) })), policy.overrides, policy.config);
+      const result: IdentityResult = policy.storeIdentifiers ? found : { ...found, persons: hideKeys(found.persons, resolved, stored) };
       const next = new Map<string, string>(), persons = new Map<string, Person>();
       for (const p of result.persons) { persons.set(`person:${p.id}`, p); for (const ref of p.refs) next.set(ref, p.id); }
       // which new ids each old id turned into: the id an identity had before this pass (the last pass, else the one handed out in this run)

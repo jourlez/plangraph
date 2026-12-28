@@ -107,7 +107,7 @@ Resources are tied to repositories through the repository rows already in the hi
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `store_identifiers` | boolean | **false** | whether a `person` row carries the emails, logins and ids of the person. False: none is stored in any row, and the identity keys in open items and in `coverage.md` are replaced by a hash. Switching it off removes what an earlier run stored |
+| `store_identifiers` | boolean | **false** | whether a `person` row carries the emails, logins and ids of the person. False: none is stored in any row, and the identity keys in open items and in `coverage.md` are replaced by a hash. Switching it off removes what an earlier run stored, but for the id of a person no source gives a name: an id made of an email, login or id stays as it is, a new one is made of a hash |
 | `domains` | list of email domains | none | the organization's own domains: only these allow the same-local-part merge (docs/INSIGHT.md) |
 | `bot_patterns`, `generic_local_parts` | lists | the module defaults | replace the lists of docs/INSIGHT.md |
 | `merge`, `keep_separate` | lists of pairs of references | none | a human decision: two identities are one person, or are never merged |

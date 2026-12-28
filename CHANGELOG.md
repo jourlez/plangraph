@@ -51,6 +51,7 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 - `ingest saved --sys jira`: an issue whose `fields` left `summary`, `updated`, `resolutiondate` or `issuelinks` out (a slimmed connector result) blanked those values in the cache. A field the file does not carry now keeps its cached value. A row that was blanked is restored by the next result that carries the field.
 - `ingest saved --sys jira`: a copy older than the cached one replaced it, and the same issue twice in the input (a full and a slim copy) blanked the summary, the assignee or the story points. An older copy now only fills what the cached row does not know (gap `older`), and the copies of one issue are applied oldest first.
 - An issue held by both the fetch cache and the history tier was chosen by two different rules: `check --drift`, `flow` and `status --identities` always took the cache row, the other readers the row seen later. Every reader now uses one rule: the row seen later, the history row on the same day, and an empty summary, status or updated is filled from the other row. The history row now carries the issue's `blocks` links as the cache row does.
+- `ingest source`: the id of a person no source gives a name was made of the email, login or id (`person:git-ana-acme-example`) also with `identity.store_identifiers` false, so an email could be read from a committed row. A new such person gets an id made of a hash. A person who has an id keeps it, so nothing changes in an existing graph and nobody is there twice.
 
 ## [4.6.2] - 2026-12-24
 

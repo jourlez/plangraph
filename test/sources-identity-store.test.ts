@@ -97,6 +97,38 @@ test('person rows: identifiers only under the policy; the default policy replace
   assert.equal(unattributedRow(UNATTRIBUTED).display_name, 'Unattributed');
 });
 
+test('pass: a person with no name gets an id made of a hash when identifiers are not stored; an id that exists already stays, whatever its form', () => {
+  const zed = { system: 'git', email: 'zed@acme.example' } as const, KEY = 'git:zed@acme.example', OLD = 'git-zed-acme-example';
+  const ids = (s: ReturnType<typeof identityStore>, policy = POLICY, stored?: ReadonlySet<string>): string[] => [...s.pass(policy, stored).persons.keys()];
+  const fresh = identityStore(); fresh.person(zed);
+  const [hashed] = ids(fresh);
+  assert.match(hashed as string, /^person:git-[0-9a-f]{8}$/);
+  assert.equal(fresh.person(zed), hashed, 'rows of the next run name the same id');
+  assert.deepEqual(ids(identityStore(readIdentityState(fresh.state()))), [hashed]);
+  const open = identityStore(); open.person(zed);
+  assert.deepEqual(ids(open, { ...POLICY, storeIdentifiers: true }), [`person:${OLD}`], 'with identifiers stored the id is as before');
+  // an id from before: known from the cache, or only from the graph
+  const cached = identityStore({ v: 1, observations: [zed], resolved: { [KEY]: OLD } });
+  assert.deepEqual([cached.person(zed), ids(cached)], [`person:${OLD}`, [`person:${OLD}`]]);
+  const lost = identityStore(); lost.person(zed);
+  assert.deepEqual(ids(lost, POLICY, new Set([`person:${OLD}`])), [`person:${OLD}`]);
+  // another address of the same spelling is a new person: it never takes the id of the first
+  const second = { system: 'git', email: 'zed.acme@example' } as const;
+  const two = identityStore({ v: 1, observations: [zed], resolved: { [KEY]: OLD } }); two.person(second);
+  const pass = two.pass(POLICY, new Set([`person:${OLD}`]));
+  assert.equal(pass.persons.get(`person:${OLD}`)?.refs[0], KEY);
+  assert.equal([...pass.persons.keys()].filter((i) => /^person:git-[0-9a-f]{8}$/.test(i)).length, 1);
+  // two from before with one spelling keep their numbers
+  const pair = identityStore({ v: 1, observations: [zed, second], resolved: { [KEY]: `${OLD}-2`, 'git:zed.acme@example': OLD } });
+  assert.deepEqual([...pair.pass(POLICY).persons].map(([i, p]) => [i, p.refs[0]]), [[`person:${OLD}`, 'git:zed.acme@example'], [`person:${OLD}-2`, KEY]]);
+  // the same address seen by a second system joins the person and does not move the id; a name does, as for everybody
+  const joined = identityStore(readIdentityState(fresh.state())); joined.person({ system: 'directory', email: 'zed@acme.example' });
+  assert.deepEqual(ids(joined), [hashed]);
+  joined.person({ system: 'git', name: 'Zed Moss', email: 'zed@acme.example' });
+  const named = joined.pass(POLICY);
+  assert.deepEqual([[...named.persons.keys()], named.renames.get(hashed as string)], [['person:zed-moss'], 'person:zed-moss']);
+});
+
 // ---------------------------------------------------------------------------------------------------------------- rewrite
 const graph = (): string => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'pg-rewrite-')); fs.writeFileSync(path.join(d, 'format.json'), '{}'); return d; };
 const draft = (kind: string, over: Record<string, unknown> = {}): never => { const { seen: _s, first_seen: _f, h: _h, ...rest } = SAMPLES[kind] as Record<string, unknown>; return { ...rest, ...over } as never; };
