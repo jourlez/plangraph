@@ -12,7 +12,7 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ### Fixed
 
-- `try` and `record repair` refused a sprint the schedule already used when `end_sprint` in `config.json` was lower (`OUT_OF_RANGE`). The range now ends at the later of `end_sprint` and the last placed sprint, as `forecast` already did.
+- `try` and `record repair` (with `--find` and `--relieve`) refused or never offered a sprint the schedule already used when `end_sprint` in `config.json` was lower (`OUT_OF_RANGE`). The range now ends at the later of `end_sprint` and the last placed sprint, as `forecast` already did.
 
 ## [4.6.2] - 2026-12-24
 
