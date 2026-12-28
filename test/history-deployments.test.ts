@@ -5,7 +5,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { main } from '../src/cli.ts';
 import { buildIndex, openIndex } from '../src/db.ts';
-import { writeHistoryRows } from '../lib/history/shards.ts';
+import { readHistory, writeHistoryRows } from '../lib/history/index.ts';
 import { validateRow } from '../lib/history/validate.ts';
 import { KINDS } from '../lib/history/kinds.ts';
 import { DEPLOY_MATCH, deployOrigin, deployments } from '../lib/history/query-deploy.ts';
@@ -35,6 +35,7 @@ test('rule 1, a record that names a build: pipeline when that build of that orga
   for (const other of [run({ org: 'other' }), run({ build: '11' }), run({ org: null })]) assert.equal(deployOrigin(d, { ...NONE, byBuild: [other] }).origin, 'unknown');
   const miss = deployOrigin(d, { byBuild: [], byCommit: [run({ commit: 'b'.repeat(40) })], ofApp: [run()] });
   assert.deepEqual([miss.origin, miss.run, miss.basis], ['unknown', null, 'names build 10, which the graph does not hold'], 'a named build is never replaced by a commit or a time match');
+  assert.equal(deployOrigin({ ...d, at: '2026-06-01T09:00:00.000Z' }, { ...NONE, byBuild: [run()] }).basis, 'names build 10, whose stored run started after it', 'the graph holds the run: the reason says why it is no match');
   assert.equal(deployOrigin({ ...d, build: { org: null, id: '10' } }, { ...NONE, byBuild: [run({ org: null })] }).origin, 'pipeline');
   assert.equal(deployOrigin(d, { ...NONE, byBuild: [run({ started: null })] }).origin, 'pipeline', 'a run without a start time is taken from its finish time');
 });
@@ -155,4 +156,35 @@ test('AC-3: an app whose history could not be read is listed as a gap in its tra
   ]);
   const j = await cli('trace', ETL, '--json');
   assert.deepEqual(j.data.deployments.unreadable, [{ class: 'access', text: 'deployment history of prod-acme-etl is not readable: AuthorizationFailed, needs Reader', needs: 'Reader on subscription x (Microsoft.Web/sites/deployments/read)' }]);
+});
+
+test('AC-3: an app that could not be read at all shows its app-level open item in trace, so "none recorded" never stands alone', async () => {
+  const NOTIFY = `azure:${PROD}/prod-acme-notify`, base = { v: 1, kind: 'open_item', src: { system: 'plangraph' }, subject: NOTIFY, opened: '2026-06-15T00:00:00.000Z', status: 'open' };
+  writeHistoryRows(g.dir, 'open_item', [
+    { ...base, id: 'open:app-notify', class: 'access', text: 'app prod-acme-notify could not be read: AuthorizationFailed, needs Reader', needs: 'Reader on subscription x' },
+    { ...base, id: 'open:fn-notify', class: 'unverified', text: 'the function list of prod-acme-notify could not be read, so its functions are not recorded' },
+  ], { seen: '2026-06-15T00:00:00.000Z' });
+  buildIndex({ dir: g.dir });
+  assert.deepEqual((await cli('trace', NOTIFY)).out.filter((l) => l.startsWith('deployment')), [
+    'deployments of prod-acme-notify: none recorded',
+    'deployment history gap [access]: app prod-acme-notify could not be read: AuthorizationFailed, needs Reader; needs Reader on subscription x',
+  ]);
+});
+
+test('rule 3, which pipelines are of the app: a live deployed_as edge or its name in the definition in any letter case; an edge marked gone links nothing', () => {
+  const look = (app: string): unknown[] => { buildIndex({ dir: g.dir }); using db = openIndex(acmeIndexFile(g.dir)); return deployments(db, app).items.map((i) => [i.origin, i.run?.pipelineName ?? null]); };
+  const src = { system: 'azure' }, seen = '2026-06-16T00:00:00.000Z', app = `azure:${PROD}/prod-acme-webhooks`, repo = 'azure-devops/acme/platform/acme-api', edge = `deployed_as|${repo}|${app}`;
+  writeHistoryRows(g.dir, 'deployment', [{ v: 1, src, kind: 'deployment', id: `${app}@z`, resource: app, at: '2026-05-23T09:05:00.000Z' }], { seen });
+  assert.deepEqual(look(app), [['manual', null]]);
+  writeHistoryRows(g.dir, 'edge', [{ v: 1, src, kind: 'edge', id: edge, type: 'deployed_as', from: repo, to: app, evidence: [{ kind: 'tag' }], confidence: 'declared', confidence_history: [{ at: seen, to: 'declared', reason: 'x', by: 'azure' }] }], { seen });
+  assert.deepEqual(look(app), [['pipeline', 'acme-api-ci']]);
+  writeHistoryRows(g.dir, 'edge', [], { seen, gone: [edge] });
+  assert.deepEqual(look(app), [['manual', null]]);
+  // the jobs app is linked only by its name in the text of acme-batch-deploy: the same record under a resource whose name differs in case
+  const upper = `azure:${PROD}/PROD-Acme-Jobs-X`, jobs = readHistory(g.dir, 'deployment').find((r) => r.resource === JOBS) as Record<string, unknown>;
+  const res = readHistory(g.dir, 'resource').find((r) => r.id === JOBS) as Record<string, unknown>;
+  const bare = ({ h: _h, seen: _s, first_seen: _f, ...r }: Record<string, unknown>) => r;
+  writeHistoryRows(g.dir, 'resource', [{ ...bare(res), id: upper, name: 'PROD-Acme-Jobs' } as never], { seen });
+  writeHistoryRows(g.dir, 'deployment', [{ ...bare(jobs), id: `${upper}@j`, resource: upper } as never], { seen });
+  assert.deepEqual(look(upper), [['pipeline', 'acme-batch-deploy']]);
 });

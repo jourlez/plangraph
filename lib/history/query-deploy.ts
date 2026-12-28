@@ -4,13 +4,13 @@
 //
 // The rule, in this order (DEPLOY_MATCH holds the numbers):
 //   1. The record names a build (`build.id` of `build.org`): `pipeline` when a stored run has that build id in that organization (case ignored) and
-//      did not start more than 5 minutes after the deployment; `unknown` when no stored run has it (the graph cannot tell: the run is older than the
-//      stored runs, or its project is not loaded).
+//      did not start more than 5 minutes after the deployment; `unknown` when none is stored (the graph cannot tell: the run is older than the
+//      stored runs, or its project is not loaded) or the stored one started later.
 //   2. Else the record names a commit: `pipeline` when a stored run built that commit and the deployment lies between 5 minutes before the run
 //      started and 24 hours after it finished; else `manual`.
 //   3. Else: `pipeline` when a run of a pipeline of the same app was running at that time (from 5 minutes before it started to 5 minutes after it
-//      finished). A pipeline is of the app when its repository has a `deployed_as` edge to the app (or, for a slot, to its app), its `deploys_to`
-//      lists it, or its definition text names the app. Else `manual`.
+//      finished). A pipeline is of the app when its repository has a live `deployed_as` edge to the app (or, for a slot, to its app), its `deploys_to`
+//      lists it, or its definition text names the app (in any letter case). Else `manual`.
 import { HARD, clamp, edgesAt, nodeInfo, parseRow, rowOf, tableOf } from './query-core.ts';
 import type { Db } from './query-core.ts';
 import type { Row } from './kinds.ts';
@@ -36,8 +36,8 @@ export function deployOrigin(d: DeployFact, c: RunCandidates): DeployVerdict {
   const at = ms(d.at), skew = DEPLOY_MATCH.skewMs;
   if (d.build !== null) {
     const org = d.build.org?.toLowerCase() ?? null, id = d.build.id;
-    const run = newest(c.byBuild, (r) => r.build === id && (r.org?.toLowerCase() ?? null) === org && startOf(r) <= at + skew);
-    return run !== null ? { origin: 'pipeline', run, basis: 'build id' } : { origin: 'unknown', run: null, basis: `names build ${id}, which the graph does not hold` };
+    const held = c.byBuild.filter((r) => r.build === id && (r.org?.toLowerCase() ?? null) === org), run = newest(held, (r) => startOf(r) <= at + skew);
+    return run !== null ? { origin: 'pipeline', run, basis: 'build id' } : { origin: 'unknown', run: null, basis: `names build ${id}, ${held.length > 0 ? 'whose stored run started after it' : 'which the graph does not hold'}` };
   }
   if (d.commit !== null) {
     const sha = d.commit.toLowerCase();
@@ -67,23 +67,25 @@ export interface DeploymentsView {
   total: number;
   /** the newest `limit` records, newest first, and how many of them are of each origin */
   items: DeploymentItem[]; byOrigin: Record<DeployOrigin, number>;
-  /** open items that say the history could not be read */
+  /** open items that say the history, or the whole app, could not be read */
   unreadable: Array<{ class: string; text: string; needs: string | null }>;
 }
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
 const runOf = (json: unknown): RunFact => { const r = parseRow(json, 'pipeline_run'); return { id: String(r.id), pipeline: String(r.pipeline), org: str(r.org), build: String(r.build), number: str(r.number), result: str(r.result), started: str(r.started), finished: String(r.finished), commit: str(r.commit), requested_for: str(r.requested_for) }; };
 const RUNS = 200;
+/** The open items of an app (lib/sources/azure) that explain a missing history: its list was refused or unusable, or the app itself could not be read, so its history was never asked. */
+const UNREADABLE = /^(?:deployment history of |app \S+ could not be read: )/;
 
-/** The pipelines of an app: those whose repository is deployed as the app (or, for a slot, as its app), those whose `deploys_to` lists either, and those whose definition text names the app (its whole name, not a part of a longer one). */
+/** The pipelines of an app: those whose repository is deployed as the app (or, for a slot, as its app), those whose `deploys_to` lists either, and those whose definition text names the app (its whole name in any letter case, not a part of a longer one). An edge marked gone links nothing. */
 function pipelinesOf(db: Db, ids: readonly string[], appName: string | null): string[] {
   const out = new Set<string>();
   if (appName !== null && appName.length >= 3) {
-    const whole = new RegExp(`(?:^|[^A-Za-z0-9_-])${appName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|[^A-Za-z0-9_-])`);
-    for (const p of db.all(`SELECT id, json_extract(json,'$.definition') AS d FROM ${tableOf('pipeline')} WHERE instr(json, ?) > 0 ORDER BY id LIMIT 200`, appName) as Array<{ id: string; d: unknown }>) if (typeof p.d === 'string' && whole.test(p.d)) out.add(p.id);
+    const whole = new RegExp(`(?:^|[^A-Za-z0-9_-])${appName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|[^A-Za-z0-9_-])`, 'i');
+    for (const p of db.all(`SELECT id, json_extract(json,'$.definition') AS d FROM ${tableOf('pipeline')} WHERE instr(lower(json), lower(?)) > 0 ORDER BY id LIMIT 200`, appName) as Array<{ id: string; d: unknown }>) if (typeof p.d === 'string' && whole.test(p.d)) out.add(p.id);
   }
   for (const id of ids) {
-    for (const e of edgesAt(db, 'to', id, ['deployed_as'], 200)) for (const p of db.all(`SELECT id FROM ${tableOf('pipeline')} WHERE repo = ? ORDER BY id LIMIT 200`, e.from) as Array<{ id: string }>) out.add(p.id);
+    for (const e of edgesAt(db, 'to', id, ['deployed_as'], 200)) if (e.gone === null) for (const p of db.all(`SELECT id FROM ${tableOf('pipeline')} WHERE repo = ? ORDER BY id LIMIT 200`, e.from) as Array<{ id: string }>) out.add(p.id);
     for (const p of db.all(`SELECT id, json FROM ${tableOf('pipeline')} WHERE instr(json, ?) > 0 ORDER BY id LIMIT 200`, JSON.stringify(id)) as Array<{ id: string; json: unknown }>) if (((parseRow(p.json, 'pipeline').deploys_to ?? []) as unknown[]).includes(id)) out.add(p.id);
   }
   return [...out].sort();
@@ -129,6 +131,6 @@ export function deployments(db: Db, idOrName: string, opts: { limit?: number } =
     };
   });
   const unreadable = (db.all(`SELECT json FROM ${tableOf('open_item')} WHERE subject = ? AND status = 'open' AND gone IS NULL ORDER BY id LIMIT 20`, id) as Array<{ json: unknown }>).map((r) => parseRow(r.json, 'open_item'))
-    .filter((o) => String(o.text).startsWith('deployment history of ')).map((o) => ({ class: String(o.class), text: String(o.text), needs: str(o.needs) }));
+    .filter((o) => UNREADABLE.test(String(o.text))).map((o) => ({ class: String(o.class), text: String(o.text), needs: str(o.needs) }));
   return { found: true, resource: id, candidates: [], name: str(row.name), app: /^microsoft\.web\/sites(\/slots)?$/i.test(String(row.type)), total, items, byOrigin, unreadable };
 }
