@@ -4,6 +4,7 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { planWorld, cleanupWorlds } from './helpers/open-count.ts';
 import { readStoreAt } from '../lib/planstore.ts';
@@ -158,4 +159,23 @@ test('a reopening undone by a proof alone: the in-place update restores the done
   inPlace(w);
   assert.deepEqual(statusOf(w.file, 'T-1'), ['done', 'Done']);
   sameAsFull(w);
+});
+
+test('a reader that meets the journal of a running build waits for it; a journal with no build running is refused at once', async () => {
+  const w = world(), journal = `${w.file}-journal`, lock = path.join(w.dir, '.txn', 'index-build.lock');
+  fs.mkdirSync(path.dirname(lock), { recursive: true });
+  fs.writeFileSync(journal, 'x');
+  let t0 = Date.now();
+  assert.throws(() => openIndex(w.file, { dir: w.dir }), /journal file beside it/);
+  assert.ok(Date.now() - t0 < 500, 'no build is running: no wait');
+  fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, token: 't' }));
+  // the build commits 300 ms from now: its journal goes first, then its lock
+  const done = spawn(process.execPath, ['-e', `setTimeout(() => { require('node:fs').rmSync(${JSON.stringify(journal)}); require('node:fs').rmSync(${JSON.stringify(lock)}); }, 300)`], { stdio: 'ignore' });
+  t0 = Date.now();
+  { using h = openIndex(w.file, { dir: w.dir }); assert.equal(h.stale, false); }
+  assert.ok(Date.now() - t0 >= 200, 'the reader waited for the commit');
+  await new Promise((resolve) => done.on('close', resolve));
+  // a build that never commits: the reader gives up after the waits and refuses, as for a leftover journal
+  fs.writeFileSync(journal, 'x'); fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, token: 't' }));
+  try { assert.throws(() => openIndex(w.file, { dir: w.dir }), /journal file beside it/); } finally { fs.rmSync(journal); fs.rmSync(lock); }
 });
