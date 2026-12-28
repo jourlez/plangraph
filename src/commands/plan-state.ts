@@ -2,7 +2,7 @@
 // `plangraph record drop` makes one (src/commands/drop.ts), so the index, the solver, verify and readiness never see it and its schedule slot is freed. A finished task is never dropped.
 // A task removed as the same work as another (`**Removed:** Same work as KEY`, `Merged into sp:SLUG/ID`) hands its links to that task, or to the one that task was merged into: every task that needed it now
 // needs the other one, and the links it held that no plan text states (recorded by hand or from the tracker) move too. A link that cannot move (it would close a loop, or the other task is not in the plan)
-// stays, and `check` reports it (NEEDS_DROPPED). A task whose mark is gone from the text is restored with its slot, as `record drop --undo` does; the links that moved stay where they are and are listed. Which
+// stays, and `check` reports it (NEEDS_DROPPED). A task whose mark is gone from the text is restored with the slot its text states, else with the slot it had; the links that moved stay where they are and are listed. Which
 // tombstones the text made, and the task each was merged into, are kept as meta rows (lib/plan-marks.ts), deleted when the task is live and unmarked: a tombstone made by `record drop` is never touched here.
 // One transaction for refs, links, marks and tickets; then the schedule.
 import { openStore } from '../../lib/planstore.ts';
@@ -22,8 +22,8 @@ const LABEL: Readonly<Record<PlanState['kind'], string>> = { removed: 'Removed',
 /** `ignored`: marked tasks that stay in the plan, and why. `left`: the links moved by a merge whose mark is gone: they still name the task they moved to (`now`); `was` is the restored task, `stated` a link another plan's text states. */
 export interface PlanStateResult { dropped: string[]; restored: string[]; moved: number; unmoved: number; ignored: Array<{ key: string; why: string }>; left: Array<{ consumer: string; producer: string; was: string; now: string | null; stated: boolean }> }
 
-/** Applies the marks of one plan (`states`: the marked tasks; `restored`: tasks with a stored mark and none in the text). Writes nothing when nothing changes. */
-export function applyPlanStates(ctx: Ctx, states: ReadonlyArray<{ key: string } & PlanState>, restored: readonly string[]): PlanStateResult {
+/** Applies the marks of one plan (`states`: the marked tasks; `restored`: tasks with a stored mark and none in the text; `stated`: the owner and the sprint the text states, by key). Writes nothing when nothing changes. */
+export function applyPlanStates(ctx: Ctx, states: ReadonlyArray<{ key: string } & PlanState>, restored: readonly string[], stated: ReadonlyMap<string, { owner: string | null; sprint: number | null }>): PlanStateResult {
   const none: PlanStateResult = { dropped: [], restored: [], moved: 0, unmoved: 0, ignored: [], left: [] };
   if (!states.length && !restored.length) return none;
   const store = openStore(ctx), day = ctx.now().toISOString().slice(0, 10);
@@ -56,7 +56,8 @@ export function applyPlanStates(ctx: Ctx, states: ReadonlyArray<{ key: string } 
     back.push(t); nextMarks.delete(key);
     const rest: Row = Object.fromEntries(Object.entries(r).filter(([k]) => !(DROP_COLS as readonly string[]).includes(k)));
     if (Object.keys(rest).length > 1) nextRefs.set(key, rest); else nextRefs.delete(key);
-    if (typeof r.dropped_owner === 'string' && Number.isInteger(r.dropped_sprint) && !cur.has(key)) slots.push({ version: 'current', key, owner: r.dropped_owner, sprint: r.dropped_sprint });
+    const says = stated.get(key), owner = says?.owner ?? r.dropped_owner, sprint = says?.sprint ?? r.dropped_sprint; // what the user wrote wins: the schedule is copied into the document after this
+    if (typeof owner === 'string' && Number.isInteger(sprint) && !cur.has(key)) slots.push({ version: 'current', key, owner, sprint });
   }
   // the merges, now that it is known which tasks this load takes out and brings back: a chain of merges ends on its last task, and one that ends on no live task moves nothing
   const returned = new Set(back.map((t) => String(t.key))), isLive = (k: string): boolean => returned.has(k) || (live.has(k) && !gone.has(k));

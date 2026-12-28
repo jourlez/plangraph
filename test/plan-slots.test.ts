@@ -239,3 +239,32 @@ test('check judges only what the document states: nothing is reported after a cl
   assert.match(out, /PLAN_SLOT_MISMATCH sp:w\/1: the plan document says Ben, the schedule says Ana, sprint 2/);
   assert.match(out, /PLAN_SLOT_MISMATCH sp:w\/2: the plan document says sprint 3, the schedule says Ana, sprint 1/);
 });
+
+test('a restored task takes the slot its text states; the slot it was dropped with is used only for what the text leaves out', async () => {
+  const mark = '**Cancelled:** The client cut it.\n', now = async (w: World): Promise<string> => { const r = readStoreAt(w.dir).readKind('schedule', { defaults: false }).find((x) => (x.version ?? 'current') === 'current' && x.key === 'sp:w/2'); return r === undefined ? 'none' : `${String(r.owner)} ${String(r.sprint)}`; };
+  const cases: Array<[string, string, string]> = [ // the lines the user wrote, the slot after the restore, the lines after it
+    [slot('Ben', 3), 'Ben 3', slot('Ben', 3)], ['', 'Ana 2', slot('Ana', 2)], ['**Assignee:** Ben\n', 'Ben 2', slot('Ben', 2)], ['**Sprint:** 3\n', 'Ana 3', slot('Ana', 3)],
+  ];
+  for (const [lines, placed, after] of cases) {
+    const { w, f } = await ingested(), text = (body: string): string => plan(task(1, slot('Ana', 1)), task(2, body), task(3, slot('Ana', 3)));
+    put(w, text(slot('Ana', 2) + mark));
+    assert.equal((await w.run(['ingest', 'plan', NAME])).code, 0);
+    assert.equal(fs.readFileSync(f, 'utf8'), text(mark), 'a task that left the schedule has no slot lines');
+    assert.equal(await now(w), 'none');
+    put(w, text(lines));
+    const r = await w.run(['ingest', 'plan', NAME]);
+    assert.match(r.out.join('\n'), /^restored: sp:w\/2$/m);
+    assert.equal(await now(w), placed);
+    assert.equal(fs.readFileSync(f, 'utf8'), lines === '' ? text('').replace('t2\n', `t2\n${after}`) : text(after));
+    assert.doesNotMatch(await w.text(['check']), /PLAN_SLOT_MISMATCH/);
+  }
+});
+
+test('a task restored with a slot in its text is placed also when it had none before', async () => {
+  const w = await makeWorld({ tickets: [] }), text = (body: string): string => plan(task(1, slot('Ana', 1)), task(2, body)), f = put(w, text('**Backlog:** later\n'));
+  assert.equal((await w.run(['ingest', 'plan', NAME])).code, 0);
+  put(w, text(slot('Ben', 1)));
+  assert.equal((await w.run(['ingest', 'plan', NAME])).code, 0);
+  assert.equal(sprintOf(w, 'sp:w/2'), 1);
+  assert.equal(fs.readFileSync(f, 'utf8'), text(slot('Ben', 1)));
+});

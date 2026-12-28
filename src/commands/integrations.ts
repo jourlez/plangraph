@@ -215,7 +215,7 @@ async function spIngestOne(ctx: Ctx, args: IngestArgs, again?: Set<string>): Pro
     const r = SP.ingestPlan({ plan: parsed, ledger, existing: { ...existing, repos: spRead(ctx, 'repo'), marks: (await import('../../lib/plan-marks.ts')).marksOf(spRead(ctx, 'meta')) }, reassign: Boolean(v.reassign), owner, sprint: sprintArg !== undefined ? +sprintArg : undefined } as IngestOpts); // ingestPlan destructures owner and sprint without defaults: undefined and absent read the same
     spWrite(ctx, Object.entries(names).map(([k, kind]) => [kind, r[k as keyof typeof names], existing[k]] as [Kind, Rec[], Rec[]])); // k is a key of names; ingestPlan returns one record list per name
     const p = r.report, n = (k: number, w: string) => `${k} ${w}${k === 1 ? '' : 's'}`, extra: string[] = [];
-    const marks = (await import('./plan-state.ts')).applyPlanStates(ctx, p.states, p.restored); // after the write: the marked tasks leave the plan as record drop would take them out
+    const marks = (await import('./plan-state.ts')).applyPlanStates(ctx, p.states, p.restored, new Map([...(await import('../../lib/plan-slots.ts')).statedSlots(parsed)].map(([id, s]) => [`${p.key}/${id}`, s]))); // after the write: the marked tasks leave the plan as record drop would take them out
     const out1 = marks.dropped.length, back1 = marks.restored.length, keysOf = (ks: readonly string[]): string => ks.map((k) => ident(k, 120)).join(', ');
     if (out1) extra.push(`took ${n(out1, 'task')} out of the plan (the text marks ${out1 === 1 ? 'it' : 'them'} removed, cancelled or parked)`);
     if (back1) extra.push(`restored ${n(back1, 'task')} whose mark is gone (run the same command again to read ${back1 === 1 ? 'its' : 'their'} links)`);

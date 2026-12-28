@@ -34,7 +34,7 @@ function refusal(t: SpTask, lines: readonly string[], slot: Slot | null): string
 export function setSlots(text: string, name: string, slots: ReadonlyMap<string, Slot | null>): SlotEdit {
   const plan = parsePlan(text, name), parts = text.split(/(\r?\n)/), lines = parts.filter((_, i) => i % 2 === 0), eols = parts.filter((_, i) => i % 2 === 1); // the last line has no ending
   for (const id of slots.keys()) if (!plan.tasks.some((t) => t.id === id)) throw new Error(`task ${id} is not in ${name}`);
-  const edits = new Map<number, string | null>(), above = new Map<number, string[]>(), below = new Map<number, string[]>(), refused: SlotEdit['refused'] = [], want = new Map(plan.tasks.map((t) => [t.id, statedBy(plan, t)]));
+  const edits = new Map<number, string | null>(), above = new Map<number, string[]>(), below = new Map<number, string[]>(), refused: SlotEdit['refused'] = [], want = statedSlots(plan);
   let changed = 0;
   for (const t of plan.tasks) {
     const slot = slots.get(t.id), at = t.slotLines, a = at.assignee[0], s = at.sprint[0];
@@ -68,10 +68,12 @@ export function setSlots(text: string, name: string, slots: ReadonlyMap<string, 
   return { text: next, changed, refused };
 }
 
+/** The slot each task of a parsed plan states, by task id. */
+export const statedSlots = (plan: ParsedPlan): Map<string, { owner: string | null; sprint: number | null }> => new Map(plan.tasks.map((t) => [t.id, statedBy(plan, t)]));
+
 /** The slot each task's text states: its owner and its sprint, each null when the document has no such line (or a value the plan reader does not accept). */
 export function slotsOf(text: string, name: string): Map<string, { owner: string | null; sprint: number | null }> {
-  const plan = parsePlan(text, name);
-  return new Map(plan.tasks.map((t) => [t.id, statedBy(plan, t)]));
+  return statedSlots(parsePlan(text, name));
 }
 
 /** The indexes of every slot line of a document, or null when it does not parse. The last document is kept: a plan is fingerprinted one task after the other. */
