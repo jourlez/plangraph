@@ -70,7 +70,8 @@ export function planSlotsLine(r: ReturnType<typeof syncPlanSlots>): string | nul
 }
 
 /** Every plan task whose document states an owner or a sprint that the current schedule does not hold: one line each. Only what a line of the document states is judged: an owner or a sprint that
- *  came from `ingest plan --owner --sprint` has no line, and a task that states only one of the two and is not scheduled is what a clean ingest leaves. */
+ *  came from `ingest plan --owner --sprint` has no line. A task the schedule does not hold is reported also when its own lines state only an owner or only a sprint; the `**Sprint:**` of the plan header
+ *  supplies the sprint of a task that names its owner (that task states both), and a task with no slot line of its own is never reported. */
 export function planSlotMismatches(ctx: Ctx): string[] {
   const store = openStore(ctx), now = current(store.readKind('schedule', { defaults: false }) as Row[]), live = new Set((store.readKind('ticket', { defaults: false }) as Row[]).map((t) => String(t.key)));
   const byPlan = new Map<string, string[]>(); for (const [k, p] of planOf(ctx)) if (live.has(k)) (byPlan.get(p) ?? byPlan.set(p, []).get(p) as string[]).push(k);
@@ -81,8 +82,11 @@ export function planSlotMismatches(ctx: Ctx): string[] {
     for (const k of keys.sort()) {
       const { owner, sprint } = stated.get(taskId(k)) ?? { owner: null, sprint: null }, s = now.get(k);
       const says = oneLine([...(owner === null ? [] : [owner]), ...(sprint === null ? [] : [`sprint ${sprint}`])].join(', '), 100);
-      if (s === undefined) { if (owner !== null && sprint !== null) out.push(`PLAN_SLOT_MISMATCH ${ident(k, 120)}: the plan document says ${says}, the schedule does not hold the task; read the document again (plangraph ingest plan ${oneLine(rel, 160)})`); }
-      else if ((owner !== null && owner.toLowerCase() !== s.owner.toLowerCase()) || (sprint !== null && sprint !== s.sprint)) out.push(`PLAN_SLOT_MISMATCH ${ident(k, 120)}: the plan document says ${says}, the schedule says ${oneLine(s.owner, 80)}, sprint ${s.sprint}; ${owner === null ? `the document names no owner, so reading it again does not move the task: record the move (plangraph record repair ${ident(k, 120)} --sprint ${sprint} --reason TEXT)` : `read the document again to follow it (plangraph ingest plan ${oneLine(rel, 160)} --reassign) or record a move to rewrite it (plangraph record repair)`}`);
+      if (s === undefined) {
+        if (owner === null && sprint === null) continue; // no slot line of its own: the header sprint alone places nothing
+        const half = owner === null || sprint === null, both = half ? `${owner ?? 'no owner'}, ${sprint === null ? 'no sprint' : `sprint ${sprint}`}` : says;
+        out.push(`PLAN_SLOT_MISMATCH ${ident(k, 120)}: the plan document says ${oneLine(both, 100)}, the schedule does not hold the task; ${half ? 'write the missing line or take the other out, then ' : ''}read the document again (plangraph ingest plan ${oneLine(rel, 160)})`);
+      } else if ((owner !== null && owner.toLowerCase() !== s.owner.toLowerCase()) || (sprint !== null && sprint !== s.sprint)) out.push(`PLAN_SLOT_MISMATCH ${ident(k, 120)}: the plan document says ${says}, the schedule says ${oneLine(s.owner, 80)}, sprint ${s.sprint}; ${owner === null ? `the document names no owner, so reading it again does not move the task: record the move (plangraph record repair ${ident(k, 120)} --sprint ${sprint} --reason TEXT)` : `read the document again to follow it (plangraph ingest plan ${oneLine(rel, 160)} --reassign) or record a move to rewrite it (plangraph record repair)`}`);
     }
   }
   return out;

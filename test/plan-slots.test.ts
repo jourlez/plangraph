@@ -210,21 +210,23 @@ test('a reference row that names no document never stops a move', async () => {
   assert.equal(fs.readFileSync(f, 'utf8'), text.replace('**Sprint:** 2', '**Sprint:** 3'));
 });
 
-test('check judges only what the document states: nothing is reported after a clean ingest, whichever line or flag gave the owner and the sprint', async () => {
+test('check judges only what the document states: after a clean ingest only a task that states just an owner or just a sprint and is not scheduled is reported', async () => {
   const header = (sprint: number, ...tasks: string[]): string => plan(...tasks).replace('**Goal:** g\n', `**Goal:** g\n**Sprint:** ${sprint}\n`);
-  const cases: Array<[string, string, string[]]> = [
+  const cases: Array<[string, string, string[], RegExp?]> = [
     ['the sprint of the plan header', header(2, task(1, '**Assignee:** Ana\n'), task(2, slot('Ana', 1))), []],
     ['owner and sprint from flags', plan(task(1, ''), task(2, slot('Ana', 1))), ['--owner', 'Ben', '--sprint', '2']],
     ['the sprint from a flag', plan(task(1, '**Assignee:** Ana\n'), task(2, slot('Ana', 1))), ['--owner', 'Ben', '--sprint', '2']],
     ['the owner from a flag', plan(task(1, '**Sprint:** 2\n'), task(2, slot('Ana', 1))), ['--owner', 'Ben', '--sprint', '1']],
     ['the plan header and flags', header(2, task(1, ''), task(2, slot('Ana', 1))), ['--owner', 'Ben', '--sprint', '1']],
-    ['an owner with no sprint', plan(task(1, '**Assignee:** Ana\n'), task(2, slot('Ana', 1))), []],
-    ['a sprint with no owner', plan(task(1, '**Sprint:** 2\n'), task(2, slot('Ana', 1))), []],
+    ['an owner with no sprint', plan(task(1, '**Assignee:** Ana\n'), task(2, slot('Ana', 1))), [], /PLAN_SLOT_MISMATCH sp:w\/1: the plan document says Ana, no sprint, the schedule does not hold the task/],
+    ['a sprint with no owner', plan(task(1, '**Sprint:** 2\n'), task(2, slot('Ana', 1))), [], /PLAN_SLOT_MISMATCH sp:w\/1: the plan document says no owner, sprint 2, the schedule does not hold the task/],
+    ['no slot line, only the sprint of the plan header', header(2, task(1, ''), task(2, slot('Ana', 1))), []],
   ];
-  for (const [name, text, flags] of cases) {
+  for (const [name, text, flags, reported] of cases) {
     const w = await makeWorld({ tickets: [] }), f = put(w, text), r = await w.run(['ingest', 'plan', NAME, ...flags]);
     assert.equal(r.code, 0, [...r.out, ...r.err].join('\n'));
-    assert.doesNotMatch(await w.text(['check']), /PLAN_SLOT_MISMATCH/, name);
+    const checked = await w.text(['check']);
+    if (reported === undefined) assert.doesNotMatch(checked, /PLAN_SLOT_MISMATCH/, name); else assert.match(checked, reported, name);
     assert.equal(fs.readFileSync(f, 'utf8'), text, `${name}: ingest writes nothing into the document`);
   }
   const w = await makeWorld({ tickets: [] }), text = header(2, task(1, '**Assignee:** Ana\n'), task(2, slot('Ana', 1)));
