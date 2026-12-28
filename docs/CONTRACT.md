@@ -109,7 +109,9 @@ keeps the real clock. The golden tests force their own value whatever the parent
 schedule row; an `sp:` task is exempt until someone places it). Its one line adds ` | unplaced N (plangraph check --independent lists them)` only when N > 0, and
 `--json` data is `{ tickets, links, violations, overCap, loopFree, lastSprint, unplaced }` (`tickets` counts the placed ones, as the line does). N is
 `plangraph check --independent`'s own UNPLACED count (check calls `verifyPlan`, the function behind the card's violation count), so `check --independent` exiting 1 on UNPLACED
-and `check` saying all is well can no longer both happen.
+and `check` saying all is well can no longer both happen. When there are any, the data also holds the count and the lines (200 at most) of the strict-rule violations
+(`violationList`), the person-sprints over cap (`overCapList`), `PLAN_SLOT_MISMATCH` (`slotMismatches`, `slotMismatchList`), `TICKET_RULE` (`ticketRules`,
+`ticketRuleList`) and `CONFIG` (`configErrors`, `configErrorList`).
 
 Session hook: `plangraph maintain card --if-present` (with or without `--refresh`) prints nothing and exits 0 whenever anything fails: a too-old Node, a bad
 `.plangraphrc`, a refused graph directory (`PLANGRAPH_DIR` or `--dir` absolute or escaping), a missing or corrupt index, a bad option, or any
@@ -284,8 +286,9 @@ Every name below is registered (`plangraph explain --json`) and covered by a tes
 | `OPEN_IN_CLOSED_SPRINT` | an open ticket placed in a closed sprint (`check`, exit 1) | |
 | `OWNER_UNKNOWN` | a schedule owner with no person node while person nodes exist | |
 | `NEEDS_DROPPED` | a task that needs a task that is out of the plan (dropped by `record drop`, or marked `**Removed:**`, `**Cancelled:**` or `**Backlog:**` in its plan document): an error, exit 1, while the task that needs it is scheduled and open; a note otherwise | |
-| `PLAN_SLOT_MISMATCH` | a plan task whose document states an owner or a sprint that the current schedule does not hold (an error, exit 1); only what a line of the document states is judged (the `**Sprint:**` of the plan header counts for a task that names its owner), so an owner or a sprint given by `ingest plan --owner --sprint` is not. A task the schedule does not hold is reported also when its own lines state only an owner or only a sprint, unless the header `**Sprint:**` supplies the missing sprint; a task with no slot line of its own is never reported | |
+| `PLAN_SLOT_MISMATCH` | a plan task whose document states an owner or a sprint that the current schedule does not hold (an error, exit 1); only what a line of the document states is judged (the `**Sprint:**` of the plan header counts for a task that names its owner), so an owner or a sprint given by `ingest plan --owner --sprint` is not. A task the schedule does not hold is reported also when its own lines state only an owner or only a sprint, unless the header `**Sprint:**` supplies the missing sprint; a task with no slot line of its own is never reported, nor is a finished task the schedule does not hold | |
 | `TICKET_RULE` | a scheduled open ticket that breaks `max_points` or `titles` of config `conformance` (an error, exit 1); printed only when the config names one of the two | |
+| `CONFIG` | an option of `conformance.max_points` or `conformance.titles` that cannot be read, such as a pattern that is not valid or a text where a list belongs (an error, exit 1; the rest of the check runs; `check --conformance` exits 2 on it). For `handoff_delay` it is a warning | |
 | `EXTENDS_SUGGESTED` | two plans list one file and no needs edge orders them (a note, never written; add an `**Extends:**` line) | |
 
 ### Modules, progress, scope and live documents

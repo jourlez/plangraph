@@ -29,10 +29,54 @@ const RULES = ['load', 'handoff', 'epics', 'parent', 'one_to_one', 'max_points',
 
 const res = (rule: string, checked: number, violations: string[], proves: string, cannot: string): RuleResult => ({ rule, ran: true, checked, violations, proves, cannot });
 
+interface TitleOptions { verbs: ReadonlySet<string>; words: ReadonlyArray<readonly [string, RegExp]>; forbid: readonly RegExp[]; maxLen: number }
+type Ticket = Pick<ConfTask, 'key' | 'title' | 'sp'>;
+/** The options of `max_points` and `titles` (null: the rule does not run), with one text per option that cannot be read. Such an option is left out and the others still count. */
+function ticketOptions(cfg: Rec): { max: number | null; titles: TitleOptions | null; problems: string[] } {
+  const problems: string[] = [], bad = (at: string, v: unknown, why: string): void => { problems.push(`conformance.${at} ${JSON.stringify(v).slice(0, 80)} ${why}`); };
+  const given = (v: unknown): boolean => v !== undefined && v !== null, on = (v: unknown): boolean => v !== undefined && v !== false, isObj = (v: unknown): boolean => typeof v === 'object' && !Array.isArray(v);
+  const number = (at: string, v: unknown): number | null => { if (typeof v === 'number') return v; bad(at, v, 'is not a number'); return null; };
+  const texts = (at: string, v: unknown): string[] => { if (Array.isArray(v) && v.every((x) => typeof x === 'string' || typeof x === 'number')) return v.map(String); bad(at, v, 'is not a list of texts'); return []; };
+  let max: number | null = null, titles: TitleOptions | null = null;
+  if (on(cfg.max_points)) {
+    const v = cfg.max_points, inner = obj(v).max;
+    max = v === true || !given(v) || (isObj(v) && !given(inner)) ? 8 : isObj(v) ? number('max_points.max', inner) : number('max_points', v);
+  }
+  if (on(cfg.titles)) {
+    const o = obj(cfg.titles);
+    if (given(cfg.titles) && cfg.titles !== true && !isObj(cfg.titles)) bad('titles', cfg.titles, 'is not an object of options');
+    else {
+      // a letter with an accent has two spellings in Unicode: verbs, forbidden words and titles are compared in the composed one (NFC)
+      const plain = (at: string, v: unknown): string[] => (given(v) ? texts(at, v) : []).map((x) => x.trim().normalize('NFC')).filter(Boolean);
+      const verbs = new Set(plain('titles.verbs', o.verbs).map((x) => x.toLowerCase()));
+      // forbid_words: plain words or names that may not appear in a title (a whole word, any letter case); no pattern to write
+      const words = plain('titles.forbid_words', o.forbid_words).map((w) => [w, new RegExp(`(?<![\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu')] as const);
+      const forbid = (given(o.forbid) ? texts('titles.forbid', o.forbid) : ['\\(part \\d+ of \\d+\\)']).flatMap((x) => { try { return [new RegExp(x, 'i')]; } catch (e) { bad('titles.forbid', x, `is not a valid pattern: ${e instanceof Error ? e.message : String(e)}`); return []; } });
+      titles = { verbs, words, forbid, maxLen: (given(o.max_length) ? number('titles.max_length', o.max_length) : null) ?? 100 };
+    }
+  }
+  return { max, titles, problems };
+}
+function maxPointsRule(tasks: readonly Ticket[], max: number): RuleResult {
+  const v = tasks.filter((t) => t.sp !== null && t.sp > max).map((t) => `${t.key}: ${t.sp} points`).sort();
+  return res('max_points', tasks.length, v, `no task has more than ${max} points`, 'that a task of 8 points or less is small enough');
+}
+function titlesRule(tasks: readonly Ticket[], { verbs, words, forbid, maxLen }: TitleOptions): RuleResult {
+  const v: string[] = [];
+  for (const t of tasks) {
+    const title = t.title.normalize('NFC'), w = title.trim().split(/\s+/)[0]?.toLowerCase() ?? '', word = words.find(([, r]) => r.test(title))?.[0];
+    const why = verbs.size > 0 && !verbs.has(w) ? `starts with "${w}", not a listed verb` : word !== undefined ? `holds the word "${word}", which may not appear in a title` : forbid.some((r) => r.test(t.title)) ? 'holds a forbidden pattern' : t.title.length > maxLen ? `is ${t.title.length} characters, the limit is ${maxLen}` : /[.:;,]$/.test(t.title.trim()) ? 'ends with punctuation' : '';
+    if (why !== '') v.push(`${t.key} "${t.title.slice(0, 80)}" ${why}`);
+  }
+  return res('titles', tasks.length, v, 'every title starts with a listed verb, holds no forbidden pattern, fits the length limit and has no trailing punctuation', 'that a title is clear or true to the work');
+}
+
 /** Every rule the config names, in a fixed order. @throws Error for a rule name that does not exist or an option of the wrong kind. */
 export function conformance(input: ConfInput, cfgIn: unknown): RuleResult[] {
   const cfg = obj(cfgIn);
   for (const k of Object.keys(cfg)) if (k !== 'block_apply' && !(RULES as readonly string[]).includes(k)) throw new Error(`config conformance.${k} is not a rule (${RULES.join(', ')})`);
+  const mine = ticketOptions(cfg);
+  if (mine.problems.length > 0) throw new Error(`config ${mine.problems.join('; ')}`);
   const out: RuleResult[] = [];
   const on = (r: string): boolean => cfg[r] !== undefined && cfg[r] !== false;
   const open = input.tasks.filter((t) => t.open), byKey = new Map(input.tasks.map((t) => [t.key, t]));
@@ -101,24 +145,8 @@ export function conformance(input: ConfInput, cfgIn: unknown): RuleResult[] {
     for (const i of input.unownedIssues) v.push(`issue ${i} has no plan task`);
     out.push(res('one_to_one', input.tasks.length, v, 'no task has two tracker issues, no issue has two tasks, no issue in scope is without a task', 'that a task has an issue yet (an unlinked task is created by the push)'));
   }
-  if (on('max_points')) {
-    const max = num(obj(cfg.max_points).max ?? cfg.max_points, 8), v = input.tasks.filter((t) => t.sp !== null && t.sp > max).map((t) => `${t.key}: ${t.sp} points`).sort();
-    out.push(res('max_points', input.tasks.length, v, `no task has more than ${max} points`, 'that a task of 8 points or less is small enough'));
-  }
-  if (on('titles')) {
-    const o = obj(cfg.titles), verbs = new Set((Array.isArray(o.verbs) ? o.verbs : []).map((x) => String(x).toLowerCase())), maxLen = num(o.max_length, 100);
-    const forbid = (Array.isArray(o.forbid) ? o.forbid : ['\\(part \\d+ of \\d+\\)']).map((x) => new RegExp(String(x), 'i'));
-    // forbid_words: plain words or names that may not appear in a title (a whole word, any letter case); no pattern to write
-    const words = (Array.isArray(o.forbid_words) ? o.forbid_words : []).map((x) => String(x).trim()).filter(Boolean).map((w) => [w, new RegExp(`(?<![\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu')] as const);
-    const v: string[] = [];
-    for (const t of input.tasks) {
-      const w = t.title.trim().split(/\s+/)[0]?.toLowerCase() ?? '';
-      const word = words.find(([, r]) => r.test(t.title))?.[0];
-      const why = verbs.size > 0 && !verbs.has(w) ? `starts with "${w}", not a listed verb` : word !== undefined ? `holds the word "${word}", which may not appear in a title` : forbid.some((r) => r.test(t.title)) ? 'holds a forbidden pattern' : t.title.length > maxLen ? `is ${t.title.length} characters, the limit is ${maxLen}` : /[.:;,]$/.test(t.title.trim()) ? 'ends with punctuation' : '';
-      if (why !== '') v.push(`${t.key} "${t.title.slice(0, 80)}" ${why}`);
-    }
-    out.push(res('titles', input.tasks.length, v, 'every title starts with a listed verb, holds no forbidden pattern, fits the length limit and has no trailing punctuation', 'that a title is clear or true to the work'));
-  }
+  if (mine.max !== null) out.push(maxPointsRule(input.tasks, mine.max));
+  if (mine.titles !== null) out.push(titlesRule(input.tasks, mine.titles));
   if (on('files')) {
     const ex = obj(obj(cfg.files).exempt), v: string[] = [];
     for (const t of input.tasks) if (t.files === 0 && (t.noFiles ?? null) === null && !Object.hasOwn(ex, t.key) && !Object.keys(ex).some((p) => p.endsWith('*') && t.key.startsWith(p.slice(0, -1)))) v.push(`${t.key} lists no file and has no exemption`);
@@ -136,10 +164,8 @@ export function conformance(input: ConfInput, cfgIn: unknown): RuleResult[] {
 }
 
 /** The ticket rules of a conformance section (`max_points`, `titles`) over the given tickets, for `plangraph check`: the other rules need the tracker and the requirements and stay with
- *  `check --conformance`. The empty list when the section names neither rule. @throws Error as conformance() does for an option of the wrong kind. */
-export function ticketRules(tickets: ReadonlyArray<{ key: string; title: string; sp: number | null }>, cfgIn: unknown): RuleResult[] {
-  const cfg = obj(cfgIn), mine = Object.fromEntries(Object.entries(cfg).filter(([k]) => k === 'max_points' || k === 'titles'));
-  if (Object.keys(mine).length === 0) return [];
-  const tasks: ConfTask[] = tickets.map((t) => ({ key: t.key, title: t.title, sp: t.sp, owner: null, sprint: null, open: true, epic: null, plan: null, files: 0, issues: [] }));
-  return conformance({ tasks, epicIssue: new Map(), edges: [], parentOf: new Map(), unownedIssues: [], caps: {}, minPerSprint: {}, requirements: null, doneOverOpen: [] }, mine).filter((r) => r.ran);
+ *  `check --conformance`. No result when the section names neither rule. `problems`: one text per option that cannot be read (conformance() throws for it); what can be read is still checked. */
+export function ticketRules(tickets: readonly Ticket[], cfgIn: unknown): { results: RuleResult[]; problems: string[] } {
+  const { max, titles, problems } = ticketOptions(obj(cfgIn));
+  return { results: [...(max === null ? [] : [maxPointsRule(tickets, max)]), ...(titles === null ? [] : [titlesRule(tickets, titles)])], problems };
 }
