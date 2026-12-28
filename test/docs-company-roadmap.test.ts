@@ -297,3 +297,22 @@ test('tasks of no epic stand under a plain label, and an epic with no tasks is l
   assert.match(t, /Gaps: 2 tasks and 4 epics have no ticket, 2 epics have no tasks;/);
   assert.doesNotMatch(t, /sp:over/, 'a closed epic is no gap');
 });
+
+test('a tracker key or an id that is itself markdown is never a live link, on the page and on the epic pages', () => {
+  const bad = '[a](//evil.zz)', image = '![b](//evil.zz/p.png)', live = /\]\(\/\/|!\[/;
+  for (const include of [[], ['names', 'tracker_text', 'tracker_links']]) {
+    const cfg = cfgOf({ include }, { sources: { jira: { site_url: SITE } } });
+    // many tasks: the one-line-per-epic form with its epic pages; few: the full page
+    for (const n of [2, 320]) {
+      const tickets: Ticket[] = [{ key: 'sp:pay', epic: '' }, { key: `${image}/1`, epic: image, sp: 1 }, { key: `sp:pay/${bad}`, epic: 'sp:pay', sp: 1 }], trackers = [{ id: 'sp:pay', sys: 'jira', xid: image }];
+      for (let i = 1; i <= n; i++) { tickets.push({ key: `sp:pay/${i}`, epic: 'sp:pay', sp: 1 }); trackers.push({ id: `sp:pay/${i}`, sys: 'jira', xid: i === 1 ? bad : i === 2 ? 'acme/app#12' : `ABC-${i}` }); }
+      const f = memfs(), r = buildDocs(buildModel({ tickets, config: cfg, schedule: [] }), cfg, f, { trackers });
+      assert.deepEqual(r.violations, []);
+      const pages = [...f.files].filter(([k]) => k.includes('company-roadmap')); assert.equal(pages.length, n === 2 ? 1 : 3);
+      for (const [k, text] of pages) assert.doesNotMatch(text, live, k);
+      const all = pages.map(([, text]) => text).join('\n');
+      assert.match(all, /^\| unscheduled \| <untrusted n="[0-9a-f]{8}">a \/\/evil\.zz<\/untrusted> \|/m); assert.match(all, /^\| unscheduled \| acme\/app#12 \|/m);
+      assert.match(all, /\| <untrusted n="[0-9a-f]{8}">sp:pay\/ a \/\/evil\.zz<\/untrusted> \|/); assert.match(all, /<untrusted n="[0-9a-f]{8}">b \/\/evil\.zz\/p\.png<\/untrusted>/);
+    }
+  }
+});

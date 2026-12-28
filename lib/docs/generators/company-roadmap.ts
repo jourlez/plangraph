@@ -8,6 +8,7 @@
 //   no sprint: open work that is not placed has no part in either finish; the line of its epic says how much there is.
 //   status: tracker text. One or two plain words print as they are, anything else is fenced with its markdown taken out, and a status that holds a value the policy
 //     leaves out (a person's name, a ticket title) is withheld.
+//   key: a tracker key or an id that is not made of plain characters is fenced with its markdown taken out, so a key cannot be a link or an image of its own.
 //   link: `[KEY](<sources.jira.site_url>/browse/KEY)` only when docs.include lists tracker_links; else the key as text. The address comes from the config, the key
 //     has the shape of a tracker key, and the data-class scan reads the data values (scan), so no text from outside can put an address into the page. An area name is the owner's own
 //     text: it is checked for an address or a token only, so one that equals a ticket title stops nothing.
@@ -16,7 +17,7 @@ import { forecast } from '../../forecast.ts';
 import { isEpicKey } from '../../sizegate.ts';
 import { sprintDates, sprintLength } from '../../sprint-now.ts';
 import { oneLine } from '../../sanitize.ts';
-import { WITHHELD, WITHHELD_CLASS, cmp, fenceStable, idText, short, slugName } from '../fence.ts';
+import { WITHHELD, WITHHELD_CLASS, cmp, fenceStable, short, slugName } from '../fence.ts';
 import { classTests, hasD24, knownOf } from '../policy.ts';
 import { defineGenerator, docsOpt, mdTable, num, peopleNames, title, who } from './common.ts';
 import type { Model, PlanConfig, Ticket } from '../../model.ts';
@@ -58,6 +59,10 @@ function siteOf(cfg: PlanConfig): string {
   if (typeof s !== 'string') return '';
   try { const u = new URL(s); return u.protocol === 'https:' && u.username === '' && u.password === '' && u.port === '' && u.pathname === '/' && u.search === '' && u.hash === '' ? u.origin : ''; } catch { return ''; }
 }
+/** Text from outside without the characters that make a Markdown link, image, code or emphasis. */
+const noMarkdown = (s: string): string => s.replace(/[[\]()!`*~\\|]/g, ' ').replace(/\s+/g, ' ').trim();
+/** A ticket, epic or tracker key for print. A tracker key, an sp: id and any other key of plain characters print as they are; anything else is text from outside: its markdown goes and it is fenced. */
+const keyText = (s: string): string => (KEY.test(s) || (s.length <= 80 && /^[\p{L}\p{N}_/&.:#@'-]+$/u.test(s)) ? s : fenceStable(noMarkdown(oneLine(s, Infinity)), 80));
 const projectOf = (key: string): string => key.slice(0, key.lastIndexOf('-'));
 const sprintOf = (model: Model, key: string): number | null => { const p = model.sched.get(key); return p && Number.isInteger(p.sprint) ? (p.sprint as number) : null; };
 const epicOf = (t: Ticket): string => (typeof t.epic === 'string' && t.epic !== '' ? t.epic : NO_EPIC);
@@ -99,7 +104,7 @@ function statusText(model: Model, policy: DataPolicy, extras: Extras): (raw: str
   const known = knownOf(model, extras), full = (extras.people ?? []).flatMap((p) => [p.id, p.name ?? '']), parts = full.flatMap((n) => n.split(/\s+/)).filter((w) => w.length >= 3);
   const tests = classTests(policy, known), named = classTests(policy, { names: [...(known.names ?? []), ...full, ...parts].map((n) => n.toLowerCase()) }), seen = new Map<string, string>();
   const print = (raw: string): string => {
-    const all = oneLine(raw, Infinity), t = all.replace(/[[\]()!`*~\\|]/g, ' ').replace(/\s+/g, ' ').trim();
+    const all = oneLine(raw, Infinity), t = noMarkdown(all);
     if (hasD24(all) || hasD24(t)) return WITHHELD;
     if ([all, t].some((x) => tests.some(([, hit]) => hit(x)) || named.some(([, hit]) => hit(x.toLowerCase())))) return WITHHELD_CLASS;
     return t.length <= 30 && /^[\p{L}\p{N}_/&.'-]+(?: [\p{L}\p{N}_/&.'-]+)?$/u.test(t) && t === all ? t : fenceStable(t, 30);
@@ -110,13 +115,13 @@ function facts(model: Model, policy: DataPolicy, c: Ctx) {
   const g = groups(model, c.extras, c.cfg), names = peopleNames(c.extras), len = sprintLength(c.cfg), ends: Record<string, string> = {}, say = statusText(model, policy, c.extras);
   const item = (t: Ticket): Item => {
     const p = model.sched.get(t.key), done = isClosed(model, t.key), st = typeof t.jira_status === 'string' && t.jira_status !== '' ? t.jira_status : t.impl_status;
-    return { k: idText(t.key), tk: g.tracksOf(t.key).map((x) => ({ xid: idText(x.xid), jira: x.jira })), s: done ? 'done' : st ? say(st) : 'todo', done, sp: num(t.sp), sprint: sprintOf(model, t.key), o: who(p?.owner ?? t.owner ?? '', policy, names), t: title(t, policy) };
+    return { k: keyText(t.key), tk: g.tracksOf(t.key).map((x) => ({ xid: keyText(x.xid), jira: x.jira })), s: done ? 'done' : st ? say(st) : 'todo', done, sp: num(t.sp), sprint: sprintOf(model, t.key), o: who(p?.owner ?? t.owner ?? '', policy, names), t: title(t, policy) };
   };
   const bySprint = (a: Item, b: Item): number => (a.sprint === null ? (b.sprint === null ? 0 : 1) : b.sprint === null ? -1 : a.sprint - b.sprint) || cmp(a.tk[0]?.xid ?? a.k, b.tk[0]?.xid ?? b.k);
   const epics: Epic[] = g.epics.map((e) => {
     const items = e.items.map(item).sort(bySprint), placed = items.filter((i) => i.sprint !== null).map((i) => i.sprint as number), open = items.filter((i) => !i.done);
     const last = open.filter((i) => i.sprint !== null).map((i) => i.sprint as number), row = model.tickets.get(e.id), gaps = e.gaps.map(item).sort((a, b) => cmp(a.k, b.k)), loose = open.length - last.length;
-    return { id: e.id, e: e.id === NO_EPIC ? NO_EPIC : idText(e.id), area: e.area, tk: e.tracks.map((x) => ({ xid: idText(x.xid), jira: x.jira })), t: row ? title(row, policy) : '', items, gaps,
+    return { id: e.id, e: e.id === NO_EPIC ? NO_EPIC : keyText(e.id), area: e.area, tk: e.tracks.map((x) => ({ xid: keyText(x.xid), jira: x.jira })), t: row ? title(row, policy) : '', items, gaps,
       first: placed.length ? Math.min(...placed) : null, last: last.length ? Math.max(...last) : null, open: open.length, loose, looseAll: loose + gaps.filter((i) => !i.done && i.sprint === null).length };
   }).sort((a, b) => (a.first === null ? (b.first === null ? 0 : 1) : b.first === null ? -1 : a.first - b.first) || cmp(a.id, b.id));
   for (const n of new Set(epics.flatMap((e) => (e.last === null ? [] : [e.last])))) { const d = sprintDates(model.sprints ?? [], n, len); if (d) ends[String(n)] = d.end; }
