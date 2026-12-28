@@ -1144,7 +1144,8 @@ test('a dropped task stays dropped: reading its plan document again does not bri
   const again = ingest(PLAN, LEDGER, withTomb);
   assert.ok(!again.tickets.some((x) => x.key === gone), 'the dropped task has no ticket after a second ingest');
   assert.equal(again.tickets.length, first.tickets.length - 1, 'every other task is still there');
-  assert.ok(!again.edges.some((e) => e.consumer === gone || e.producer === gone), 'and no link names it');
+  assert.ok(!again.edges.some((e) => e.consumer === gone), 'it holds no link of its own');
+  assert.deepEqual(again.edges.filter((e) => e.producer === gone).map((e) => e.consumer).sort(), first.edges.filter((e) => e.producer === gone).map((e) => e.consumer).sort(), 'a task whose text still names it keeps that link, so check reports it (NEEDS_DROPPED)');
   const control = ingest(PLAN, LEDGER, { ...existing, tickets: existing.tickets.filter((x) => x.key !== gone) });
   assert.ok(control.tickets.some((x) => x.key === gone), 'without the tombstone the same ingest does bring it back (the document still holds it)');
 });

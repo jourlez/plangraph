@@ -844,19 +844,21 @@
    "problems": [],
    "warnings": [],
    "planWarnings": [],
-   "ledgerWarnings": []
+   "ledgerWarnings": [],
+   "states": [],
+   "restored": []
   }
  },
  "sp-ingest-sweep": [
-  "drop0 ed4072ffdb8ed77a",
-  "drop2 7c64540cf3a763b8",
-  "drop4 ed4072ffdb8ed77a",
-  "drop6 f50a192583b19d71",
-  "drop8 ed4072ffdb8ed77a",
-  "crlf ed4072ffdb8ed77a",
-  "double ed4072ffdb8ed77a",
-  "half 77666de7fadca6a5",
-  "empty dcefde3f5cb92bcb"
+  "drop0 06f83edb13fced60",
+  "drop2 6a497e02494896d3",
+  "drop4 06f83edb13fced60",
+  "drop6 df76fcf0d8916516",
+  "drop8 06f83edb13fced60",
+  "crlf 06f83edb13fced60",
+  "double 06f83edb13fced60",
+  "half 1fb270f0ea53a94c",
+  "empty 5d87744f841a1f69"
  ],
  "sp-ledger": {
   "plan": "docs/superpowers/plans/2026-11-20-widget-export.md",
@@ -1196,7 +1198,9 @@
     "problems": [],
     "warnings": [],
     "planWarnings": [],
-    "ledgerWarnings": []
+    "ledgerWarnings": [],
+    "states": [],
+    "restored": []
    }
   }
  },
@@ -1367,7 +1371,9 @@
     "problems": [],
     "warnings": [],
     "planWarnings": [],
-    "ledgerWarnings": []
+    "ledgerWarnings": [],
+    "states": [],
+    "restored": []
    }
   }
  },
@@ -1793,7 +1799,9 @@
     "problems": [],
     "warnings": [],
     "planWarnings": [],
-    "ledgerWarnings": []
+    "ledgerWarnings": [],
+    "states": [],
+    "restored": []
    }
   }
  },
@@ -1964,7 +1972,9 @@
     "problems": [],
     "warnings": [],
     "planWarnings": [],
-    "ledgerWarnings": []
+    "ledgerWarnings": [],
+    "states": [],
+    "restored": []
    }
   }
  },
@@ -2251,7 +2261,9 @@
     "problems": [],
     "warnings": [],
     "planWarnings": [],
-    "ledgerWarnings": []
+    "ledgerWarnings": [],
+    "states": [],
+    "restored": []
    }
   }
  },
@@ -2451,7 +2463,9 @@
     "problems": [],
     "warnings": [],
     "planWarnings": [],
-    "ledgerWarnings": []
+    "ledgerWarnings": [],
+    "states": [],
+    "restored": []
    }
   }
  },
@@ -2975,7 +2989,9 @@
    "problems": [],
    "warnings": [],
    "planWarnings": [],
-   "ledgerWarnings": []
+   "ledgerWarnings": [],
+   "states": [],
+   "restored": []
   }
  },
  "sp-tokens": [

@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { oneLine } from '../../sanitize.ts';
 import { checkRepoPath } from '../../gitsafe.ts';
-import type { ParsedPlan, PlanHeader, PlanLinks, SpTask } from './common.ts';
+import type { ParsedPlan, PlanHeader, PlanLinks, PlanState, SpTask } from './common.ts';
 import { ID, LIMITS, fail, hasDigit, lt } from './common.ts';
 import { RX, h1Title, normLine, taskHeading, taskTitle } from './scan.ts';
 import { COVERAGE_MAX, expandCoverage } from './coverage.ts';
@@ -75,6 +75,14 @@ const REQ_ID = /^R-[0-9a-f]{6}(?:[0-9a-f]{2}){0,29}$/;
 const JIRA_KEY = /^[A-Z][A-Z0-9_]{0,23}-\d{1,9}$/;
 const REPO_ID = /^(?:repo:)?[a-z0-9][a-z0-9._-]{0,59}$/;
 const PERSON_ID = /^[\p{L}\p{N}][\p{L}\p{N}._ -]{0,79}$/u; // letters of any script (Josué, Zoë), digits, space, . _ -
+const STATE_KIND: Readonly<Record<string, PlanState['kind']>> = { removed: 'removed', cancelled: 'cancelled', canceled: 'cancelled', backlog: 'parked', parked: 'parked' };
+const MERGED = /^(?:same work as|merged into|duplicate of|replaced by|moved to)\s+`?([^\s`,;()]+)/i;
+/** The state a `**Removed:** reason` line gives a task (scan.ts RX.state). A reason that starts with `Same work as KEY` (or one of the other four forms) names the task that takes its place. */
+function stateOf(label: string, raw: string): PlanState {
+  const reason = oneLine(raw.trim(), 200), tok = MERGED.exec(reason)?.[1]?.replace(/[.:]+$/, '');
+  const into = tok === undefined ? undefined : SP_REF.test(tok) ? planTaskKey(tok) : JIRA_KEY.test(tok) ? tok : undefined;
+  return { kind: STATE_KIND[label.toLowerCase()] as PlanState['kind'], reason, ...(into !== undefined ? { into } : {}) }; // the label is one of the five RX.state reads
+}
 function setMeta(into: Partial<SpTask> & Partial<PlanLinks>, label: string, raw: string, where: string, warnings: string[]): void {
   const k = label.toLowerCase(), v = raw.trim().replace(/^`(.*)`$/, '$1').trim();
   const bad = () => warnings.push(`${where}: ${label} value not recorded (not a valid ${label.toLowerCase()}: ${oneLine(v, 40)})`);
@@ -183,6 +191,8 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
     if (st) { task.steps++; if (st[1] !== ' ') task.ticked++; mode = null; continue; }
     const ex2 = RX.extends.exec(l);
     if (ex2) { mode = null; setExtends(task, ex2[1] as string, where, warnings); continue; }
+    const sm = RX.state.exec(l);
+    if (sm) { mode = null; task.state = stateOf(sm[1] as string, sm[2] as string); continue; } // both groups are not optional
     const tm2 = RX.meta.exec(l);
     if (tm2) { mode = null; setMeta(task, tm2[1] as string, tm2[2] as string, where, warnings); continue; }
     const pts = RX.points.exec(l); if (pts) { task.points = Number(pts[1]); continue; }

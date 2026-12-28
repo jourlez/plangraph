@@ -211,9 +211,14 @@ async function spIngestOne(ctx: Ctx, args: IngestArgs, again?: Set<string>): Pro
     const gone = (epic: string): boolean => { const ps = (existing.refs as Rec[]).filter((r) => String(r.key) === epic || String(r.key).startsWith(`${epic}/`)).flatMap((r) => (Array.isArray(r.plans) ? (r.plans as Array<{ plan?: unknown }>) : [])).map((p) => String(p?.plan ?? '')).filter(Boolean); return ps.length > 0 && ps.every((p) => !fs.existsSync(path.resolve(ctx.root, p))); };
     const sus = SP.findRenamedPlan(parsed, existing.tickets as Rec[], gone);
     if (sus) throw new PlangraphError('DATA', `${oneLine(parsed.slug, 60)}: ${sus.matched} of ${sus.total} task titles match ${oneLine(sus.epic, 120)}, whose plan file is gone (renamed?)`, { hint: 're-run with --was PATH_OF_THE_OLD_FILE to keep its tickets, or restore that file to keep both plans' });
-    const r = SP.ingestPlan({ plan: parsed, ledger, existing: { ...existing, repos: spRead(ctx, 'repo') }, reassign: Boolean(v.reassign), owner, sprint: sprintArg !== undefined ? +sprintArg : undefined } as IngestOpts); // ingestPlan destructures owner and sprint without defaults: undefined and absent read the same
+    const r = SP.ingestPlan({ plan: parsed, ledger, existing: { ...existing, repos: spRead(ctx, 'repo'), marks: (await import('../../lib/plan-marks.ts')).marksOf(spRead(ctx, 'meta')) }, reassign: Boolean(v.reassign), owner, sprint: sprintArg !== undefined ? +sprintArg : undefined } as IngestOpts); // ingestPlan destructures owner and sprint without defaults: undefined and absent read the same
     spWrite(ctx, Object.entries(names).map(([k, kind]) => [kind, r[k as keyof typeof names], existing[k]] as [Kind, Rec[], Rec[]])); // k is a key of names; ingestPlan returns one record list per name
     const p = r.report, n = (k: number, w: string) => `${k} ${w}${k === 1 ? '' : 's'}`, extra: string[] = [];
+    const marks = (await import('./plan-state.ts')).applyPlanStates(ctx, p.states, p.restored); // after the write: the marked tasks leave the plan as record drop would take them out
+    if (marks.dropped) extra.push(`took ${n(marks.dropped, 'task')} out of the plan (the text marks ${marks.dropped === 1 ? 'it' : 'them'} removed, cancelled or parked)`);
+    if (marks.restored) extra.push(`restored ${n(marks.restored, 'task')} whose mark is gone (run the same command again to read ${marks.restored === 1 ? 'its' : 'their'} links)`);
+    if (marks.moved) extra.push(`moved ${n(marks.moved, 'link')} to the task a removed one was merged into`);
+    if (marks.unmoved) extra.push(`${n(marks.unmoved, 'link')} could not move (plangraph check lists ${marks.unmoved === 1 ? 'it' : 'them'})`);
     if (p.unclassified) extra.push(`${n(p.unclassified, 'unclassified ledger line')} (first: line ${p.firstUnclassified})`);
     if (p.removed) extra.push(`removed ${n(p.removed, 'task')} no longer in the plan`);
     if (p.orphanSchedule) extra.push(`${n(p.orphanSchedule, 'schedule row')} for removed tasks left in place`);

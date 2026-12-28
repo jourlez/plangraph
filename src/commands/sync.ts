@@ -147,17 +147,19 @@ function oneNeed(ctx: Ctx, consumer: string, producer: string, remove: boolean, 
   needBrain(ctx);
   const store = openStore(ctx), tickets = store.readValidated('ticket', {}) as Array<Record<string, unknown>>, have = new Set(tickets.map((t) => String(t.key))), lag = gap ?? lagsOf(tickets).get(consumer);
   if (gap !== undefined && !(Number.isInteger(gap) && gap >= 1 && gap <= 99)) throw usage('--lag is a whole number of sprints from 1 to 99');
+  const there = (store.readKind('edge', { defaults: false }) as Array<Record<string, unknown>>).find((e) => e.consumer === consumer && e.producer === producer);
   const unknown = [consumer, producer].filter((k) => !have.has(k));
-  if (unknown.length) throw usage(`no such ticket: ${unknown.map((k) => ident(k, 120)).join(', ')}`);
+  if (unknown.length && !(remove && there)) throw usage(`no such ticket: ${unknown.map((k) => ident(k, 120)).join(', ')}`); // a link that is stored can always be taken out, also when one end was dropped from the plan since
   if (consumer === producer) throw usage('a task cannot need itself');
   const name = `${ident(consumer, 120)} needs ${ident(producer, 120)}`;
   const unlinked = (on: boolean): void => { // kept on the consumer, so a removal outlives the tracker's copy of the link
-    const t = tickets.find((x) => String(x.key) === consumer) as Record<string, unknown>, was = Array.isArray(t.unlinked) ? (t.unlinked as string[]) : [];
+    const t = tickets.find((x) => String(x.key) === consumer);
+    if (t === undefined) return; // the consumer was dropped from the plan: it holds no removal list
+    const was = Array.isArray(t.unlinked) ? (t.unlinked as string[]) : [];
     if (was.includes(producer) === on) return;
     const list = on ? [...was, producer].sort() : was.filter((p) => p !== producer), { unlinked: _gone, ...rest } = t;
     store.writeChangedWithDelta([{ kind: 'ticket', rows: tickets.map((x) => (x === t ? { ...rest, ...(list.length ? { unlinked: list } : {}) } : x)) as never, old: tickets as never }], undefined, { validate: true });
   };
-  const there = (store.readKind('edge', { defaults: false }) as Array<Record<string, unknown>>).find((e) => e.consumer === consumer && e.producer === producer);
   if (remove) {
     if (!there) { ctx.io.out(`no link to remove: the plan does not hold "${name}"`); return 1; }
     store.removeRows('edge', [{ consumer, producer }], { precheck: true });
@@ -201,7 +203,7 @@ function manyNeeds(ctx: Ctx, file: string, dry: boolean): number {
     if (extra !== undefined) { bad(`unknown field ${ident(extra, 40)}`); return; }
     if (typeof c !== 'string' || typeof p !== 'string' || c === '' || p === '') { bad('consumer and producer must be ticket keys'); return; }
     const unknown = [c, p].filter((k) => !have.has(k));
-    if (unknown.length) { bad(`no such ticket: ${unknown.map((k) => ident(k, 120)).join(', ')}`); return; }
+    if (unknown.length && !(r.remove === true && stored.has(pair(c, p)))) { bad(`no such ticket: ${unknown.map((k) => ident(k, 120)).join(', ')}`); return; }
     if (c === p) { bad(`${ident(c, 120)} cannot need itself`); return; }
     if (listed.has(pair(c, p))) { bad(`${ident(c, 120)} needs ${ident(p, 120)} is listed twice`); return; }
     listed.add(pair(c, p));

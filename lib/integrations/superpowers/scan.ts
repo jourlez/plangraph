@@ -76,6 +76,7 @@ export const RX = {
   pointsAny: /^\s*(?:[-*]\s+)?\*{0,2}Points:\*{0,2}\s*(\S.*)$/i, // any other `Points:` line with a value: a warning, never a silent no-size
   meta: /^\s*(?:[-*]\s+)?\*\*(Assignee|Sprint|Ticket|Repo|Requirements|Lag|Due):\*\*\s*(.*)$/i,
   coverage: /^\s*(?:[-*]\s+)?\*\*Spec coverage(?:[ \t]*\([^)]{0,40}\))?:\*\*\s*(.*)$/i, // an optional `(...)` suffix: `**Spec coverage (this part):**`
+  state: /^\s*(?:[-*]\s+)?\*\*(Removed|Cancelled|Canceled|Backlog|Parked):\*\*\s*(.*)$/i, // a task the plan text takes out of the plan: its reason follows
   label: /^\*\*[A-Za-z][\w ]{0,30}:\*\*/,
   taskShaped: /^#{2,4}\s+\S+\s+[A-Za-z]?\d/,
 };

@@ -1,0 +1,127 @@
+// A task the plan text takes out of the plan (**Removed:**, **Cancelled:**, **Backlog:**) leaves the plan as `record drop` would take it out; a task merged into another hands over its links;
+// `check` fails while a scheduled task still needs a task that is out of the plan; a finished task is never taken out.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { makeWorld } from './helpers/world.ts';
+import type { World } from './helpers/world.ts';
+import { parsePlan } from '../lib/integrations/superpowers.ts';
+import { readStoreAt } from '../lib/planstore.ts';
+
+const task = (n: number, body = '', sprint = n): string => `### Task ${n}: t${n}\n\n**Assignee:** Ana\n**Sprint:** ${sprint}\n${body}Points: 1\n\n**Interfaces:**\n- Consumes: none\n- Produces: nothing\n\n- [ ] **Step 1: x**\n\n`;
+const plan = (...tasks: string[]): string => `# P Plan\n\n**Goal:** g\n\n${tasks.join('')}`;
+const put = (w: World, name: string, text: string): string => { const d = path.join(w.root, 'docs', 'superpowers', 'plans'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, `${name}.md`), text); return `docs/superpowers/plans/${name}.md`; };
+const ingest = async (w: World, file: string) => { const r = await w.run(['ingest', 'plan', file]); assert.equal(r.code, 0, [...r.out, ...r.err].join('\n')); return r.out.join('\n'); };
+const edges = (w: World): string[] => readStoreAt(w.dir).readKind('edge', { defaults: false }).map((e) => `${String(e.consumer)} > ${String(e.producer)}`).sort();
+const keys = (w: World): string[] => readStoreAt(w.dir).readKind('ticket', { defaults: false }).map((t) => String(t.key)).filter((k) => k.includes('/')).sort();
+const placed = (w: World): string[] => readStoreAt(w.dir).readKind('schedule', { defaults: false }).filter((r) => (r.version ?? 'current') === 'current').map((r) => String(r.key)).sort();
+
+test('parsePlan reads the mark of a task: its kind, its reason and the task it was merged into', () => {
+  const p = parsePlan(plan(task(1, '**Removed:** Same work as ABC-12 (audit)\n'), task(2, '**Removed:** Merged into sp:other-plan/3 (audit)\n'), task(3, '**Backlog:** No work is spent there. Not scheduled.\n'), task(4, '**Cancelled:** The client cut it (Task 2).\n'), task(5, '**Removed:** Done in the tracker.\n'), task(6)), 'docs/superpowers/plans/w.md');
+  assert.deepEqual(p.tasks.map((t) => t.state ?? null), [
+    { kind: 'removed', reason: 'Same work as ABC-12 (audit)', into: 'ABC-12' }, { kind: 'removed', reason: 'Merged into sp:other-plan/3 (audit)', into: 'sp:other-plan/3' },
+    { kind: 'parked', reason: 'No work is spent there. Not scheduled.' }, { kind: 'cancelled', reason: 'The client cut it (Task 2).' }, { kind: 'removed', reason: 'Done in the tracker.' }, null]);
+});
+
+test('a removed task leaves the plan and its slot; check fails while a scheduled task still needs it, and names both', async () => {
+  const w = await makeWorld({ tickets: [] });
+  const f = put(w, 'w', plan(task(1), task(2), task(3)));
+  await ingest(w, f);
+  assert.equal((await w.run(['record', 'link', 'needs', 'sp:w/3', 'sp:w/2'])).code, 0);
+  assert.equal((await w.run(['check'])).code, 0);
+  put(w, 'w', plan(task(1), task(2, '**Removed:** The old page is switched off instead.\n'), task(3)));
+  assert.match(await ingest(w, f), /took 1 task out of the plan/);
+  assert.deepEqual(keys(w), ['sp:w/1', 'sp:w/3']);
+  assert.deepEqual(placed(w), ['sp:w/1', 'sp:w/3'], 'its slot is free');
+  assert.match(await w.text(['ticket', 'sp:w/2']), /dropped .*Removed: The old page is switched off instead.*the plan file marks it/s);
+  const c = await w.run(['check']);
+  assert.equal(c.code, 1);
+  assert.match([...c.out, ...c.err].join('\n'), /error: NEEDS_DROPPED sp:w\/3 -> sp:w\/2 \(dropped [-\d]+: .*Removed: The old page/);
+  assert.equal((await w.run(['record', 'link', 'needs', 'sp:w/3', 'sp:w/2'])).code, 2, 'a new link to a task that is out of the plan is refused');
+  assert.equal((await w.run(['record', 'link', 'needs', 'sp:w/3', 'sp:w/2', '--remove'])).code, 0, 'the stored link can be taken out');
+  assert.equal((await w.run(['check'])).code, 0);
+  assert.match(await ingest(w, f), /ingested sp:w/, 'reading the same text again changes nothing');
+  assert.deepEqual(keys(w), ['sp:w/1', 'sp:w/3']);
+});
+
+test('a task removed as the same work as another hands its links over: the check passes with nothing to do by hand', async () => {
+  const w = await makeWorld({ tickets: [] });
+  const f = put(w, 'w', plan(task(1), task(2), task(3), task(4, '', 4).replace('Consumes: none', 'Consumes: Task 2 (its export)')));
+  await ingest(w, f);
+  assert.equal((await w.run(['record', 'link', 'needs', 'sp:w/3', 'sp:w/2', '--why', 'by hand'])).code, 0);
+  put(w, 'w', plan(task(1), task(2, '**Removed:** Same work as sp:w/1 (audit)\n'), task(3), task(4, '', 4).replace('Consumes: none', 'Consumes: Task 2 (its export)')));
+  assert.match(await ingest(w, f), /took 1 task out of the plan.*moved 2 links to the task a removed one was merged into/);
+  assert.deepEqual(edges(w), ['sp:w/3 > sp:w/1', 'sp:w/4 > sp:w/1']);
+  assert.equal((await w.run(['check'])).code, 0);
+  await ingest(w, f); // the text still says Task 2: the link is read as a link to the task it was merged into
+  assert.deepEqual(edges(w), ['sp:w/3 > sp:w/1', 'sp:w/4 > sp:w/1']);
+  assert.match(await w.text(['ticket', 'sp:w/2']), /its links moved to sp:w\/1/);
+});
+
+test('a link that cannot move stays and the check lists it', async () => {
+  const w = await makeWorld({ tickets: [] });
+  const f = put(w, 'w', plan(task(1), task(2), task(3)));
+  await ingest(w, f);
+  for (const [c, p] of [['sp:w/3', 'sp:w/2'], ['sp:w/1', 'sp:w/3']]) assert.equal((await w.run(['record', 'link', 'needs', c as string, p as string])).code, 0);
+  put(w, 'w', plan(task(1), task(2, '**Removed:** Same work as sp:w/1\n'), task(3))); // sp:w/3 needs sp:w/2 would become sp:w/3 needs sp:w/1, and sp:w/1 already needs sp:w/3
+  assert.match(await ingest(w, f), /1 link could not move \(plangraph check lists it\)/);
+  assert.deepEqual(edges(w), ['sp:w/1 > sp:w/3', 'sp:w/3 > sp:w/2']);
+  const c = await w.run(['check']);
+  assert.equal(c.code, 1);
+  assert.match([...c.out, ...c.err].join('\n'), /error: NEEDS_DROPPED sp:w\/3 -> sp:w\/2/);
+});
+
+test('a parked task comes back, with its slot, when its mark is taken out of the text', async () => {
+  const w = await makeWorld({ tickets: [] });
+  const f = put(w, 'w', plan(task(1), task(2, '**Backlog:** Not now.\n')));
+  await ingest(w, f);
+  assert.deepEqual([keys(w), placed(w)], [['sp:w/1'], ['sp:w/1']]);
+  put(w, 'w', plan(task(1), task(2)));
+  assert.match(await ingest(w, f), /restored 1 task whose mark is gone/);
+  assert.deepEqual([keys(w), placed(w)], [['sp:w/1', 'sp:w/2'], ['sp:w/1', 'sp:w/2']]);
+  assert.equal((await w.run(['check'])).code, 0);
+});
+
+test('a finished task is never taken out, so a link to it is never reported', async () => {
+  const w = await makeWorld({ tickets: [{ key: 'sp:w/1', sp: 1, owner: 'Ana', sprint: 1, tracker: { xid: 'ABC-1', status: 'Done' } }, { key: 'sp:w/2', sp: 1, owner: 'Ana', sprint: 2 }] });
+  assert.equal((await w.run(['record', 'link', 'needs', 'sp:w/2', 'sp:w/1'])).code, 0);
+  const f = put(w, 'w', plan(task(1, '**Removed:** Done in the tracker.\n'), task(2).replace('Consumes: none', 'Consumes: Task 1')));
+  const out = await ingest(w, f);
+  assert.doesNotMatch(out, /took 1 task out/);
+  assert.deepEqual(keys(w), ['sp:w/1', 'sp:w/2']);
+  const c = await w.run(['check']);
+  assert.doesNotMatch([...c.out, ...c.err].join('\n'), /NEEDS_DROPPED/);
+});
+
+test('a dependency the text states on a task that is out of the plan keeps failing the check on every load, until the text changes', async () => {
+  const w = await makeWorld({ tickets: [] });
+  const body = (mark: string, consumes: string): string => plan(task(1, mark), task(2).replace('Consumes: none', `Consumes: ${consumes}`));
+  const f = put(w, 'w', body('**Cancelled:** The client cut it.\n', 'Task 1 (its table)'));
+  for (let i = 0; i < 3; i++) {
+    assert.match(await ingest(w, f), i === 0 ? /took 1 task out of the plan/ : /ingested sp:w/);
+    assert.deepEqual(edges(w), ['sp:w/2 > sp:w/1'], `load ${i + 1}`);
+    const c = await w.run(['check']);
+    assert.equal(c.code, 1, `load ${i + 1}`);
+    assert.match([...c.out, ...c.err].join('\n'), /error: NEEDS_DROPPED sp:w\/2 -> sp:w\/1 \(dropped [-\d]+: .*Cancelled: The client cut it/);
+  }
+  put(w, 'w', body('**Cancelled:** The client cut it.\n', 'none'));
+  await ingest(w, f);
+  assert.deepEqual(edges(w), []);
+  assert.equal((await w.run(['check'])).code, 0);
+});
+
+test('a stated link that cannot move to the merged task is read again as the link to the removed one, never as a loop', async () => {
+  const w = await makeWorld({ tickets: [] });
+  const body = (mark: string): string => plan(task(1).replace('Consumes: none', 'Consumes: Task 3'), task(2, mark), task(3).replace('Consumes: none', 'Consumes: Task 2'));
+  const f = put(w, 'w', body(''));
+  await ingest(w, f);
+  put(w, 'w', body('**Removed:** Same work as sp:w/1\n'));
+  for (let i = 0; i < 3; i++) {
+    await ingest(w, f);
+    assert.deepEqual(edges(w), ['sp:w/1 > sp:w/3', 'sp:w/3 > sp:w/2'], `load ${i + 1}`);
+    const c = await w.run(['check']);
+    assert.equal(c.code, 1, `load ${i + 1}`);
+    assert.match([...c.out, ...c.err].join('\n'), /error: NEEDS_DROPPED sp:w\/3 -> sp:w\/2/);
+  }
+});
