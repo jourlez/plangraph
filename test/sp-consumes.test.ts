@@ -177,3 +177,17 @@ test('ingest plan DIR: a plan that names a task of a plan read after it gets its
   assert.doesNotMatch(out, /UNRESOLVED Consumes sp:b-second\/1\b/);
   assert.match(await w.text(['ticket', 'sp:a-first/1']), /needs \(1\): sp:b-second\/1/);
 });
+
+test('ingest plan DIR through a symlinked folder runs the second pass too', async () => {
+  const w = await makeWorld({ tickets: [] });
+  const dir = path.join(w.root, 'docs', 'superpowers', 'plans'); fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'a-first.md'), plan('sp:b-second/1, sp:b-second/7'));
+  fs.writeFileSync(path.join(dir, 'b-second.md'), plan('none'));
+  fs.symlinkSync(dir, path.join(w.root, 'plans'), 'dir');
+  const r = await w.run(['ingest', 'plan', 'plans']);
+  const out = r.out.join('\n');
+  assert.equal(r.code, 0, r.err.join('\n'));
+  assert.match(out, /second pass: 1 plan with/);
+  assert.equal(out.split('UNRESOLVED Consumes sp:b-second/7').length - 1, 1);
+  assert.match(await w.text(['ticket', 'sp:a-first/1']), /needs \(1\): sp:b-second\/1/);
+});

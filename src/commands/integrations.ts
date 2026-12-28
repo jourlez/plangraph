@@ -230,7 +230,7 @@ async function spIngestOne(ctx: Ctx, args: IngestArgs, again?: Set<string>): Pro
     // A task hidden inside an HTML comment, or a **Assignee:**, **Points:**, ... value that was not recorded, is silent data loss: those warnings are always shown (with the task and the value); the rest only with -v.
     // A reference that made no link is lost work order: always shown too (a count is never enough to find it).
     const unresolved = p.planWarnings.some((w) => w.includes('UNRESOLVED'));
-    if (again && unresolved) again.add(plan.real);
+    if (again && unresolved) again.add(planArg); // as the batch names it, not the resolved path (a symlinked folder)
     const kept = again && unresolved ? p.planWarnings.filter((w) => !w.includes('UNRESOLVED')) : p.planWarnings;
     const shownPlan = V ? kept : kept.filter((w) => /swallows a task heading| value not recorded|names a duration|\(no edge|UNRESOLVED/.test(w));
     if (shownPlan.length) ctx.io.outBlock(fenceBlock('sp-plan', [...shownPlan.slice(0, WARN_SHOWN).map((x) => oneLine(x, 400)), ...(shownPlan.length > WARN_SHOWN ? [`... and ${shownPlan.length - WARN_SHOWN} more`] : [])])); // fenceBlock gives the fence its nonce
