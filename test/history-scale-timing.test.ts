@@ -4,6 +4,7 @@
 //   write the dataset through writeHistoryRows   10.3 to 11.4 s (the generator's own time is not counted: it is the writer's time)
 //   full index build (156,381 rows)              3.07 to 3.45 s, 283 MB index, peak RSS of the building process 207 to 218 MB (75 MB of it before the build)
 //   incremental build after one shard changed    0.11 s (999 rows streamed again, patched in place)
+//   build after one plan link changed            0.4 s (measured 2026-12-28 on Linux: the index is updated in place and no history row is rewritten; 2.2 s before that change, when the whole index was copied)
 //   build with nothing changed                   0.04 s
 //   open with fingerprint check                  0.03 s
 // Each bound is 10x the measurement or more (the rule of the hardening test), because a CI runner is slower and noisier than the machine measured on.
@@ -18,12 +19,14 @@ import { writeFormat, FORMAT_VERSION } from '../lib/store.ts';
 import { MAX_SHARD_BYTES } from '../lib/history/kinds.ts';
 import { listHistoryFiles, writeHistoryRows } from '../lib/history/shards.ts';
 import { chunks, ACCEPTANCE, SEEN } from './helpers/history-gen.ts';
+import { readStoreAt } from '../lib/planstore.ts';
+import { rawCache } from '../lib/store2/nodes.ts';
 
 const SLOW = process.env.CI_SLOW === '1';
 const skip = SLOW ? false : 'set CI_SLOW=1 to run the timing assertions';
 // write on macOS: the dataset is over 11,000 shard files and each is fsynced (durability is part of the write contract); macOS forces the drive cache on every fsync, so the
 // same write takes 360 to 390 s there against under 90 s on Linux (measured 2026-12-22: 77 s of a 90 s profile was fsync). The CI runners are Linux.
-const BOUND = { write: process.platform === 'darwin' ? 600_000 : 90_000, build: 30_000, incremental: 5_000, noop: 2_000, open: 1_000, peakRssMb: 800 }; // milliseconds, and megabytes for the build's peak RSS
+const BOUND = { write: process.platform === 'darwin' ? 600_000 : 90_000, build: 30_000, incremental: 5_000, planWrite: 5_000, noop: 2_000, open: 1_000, peakRssMb: 800 }; // milliseconds, and megabytes for the build's peak RSS
 let dir = '', first: Record<string, unknown> | undefined;
 const ms = (t: number): number => performance.now() - t;
 
@@ -70,4 +73,21 @@ test('lookups on the full index: by key, by project and status, commits of a rep
   assert.ok((h.all("SELECT id FROM h_commit_ref WHERE repo = 'azure-devops/acme/proj3/repo-3' AND date > '2021-01-01T00:00:00Z'") as unknown[]).length > 0);
   assert.ok((h.all("SELECT id FROM h_edge WHERE \"from\" = 'azure-devops/acme/proj1/repo-1'") as unknown[]).length > 0);
   assert.ok(ms(t) < 1000, `four lookups took ${Math.round(ms(t))} ms`);
+});
+
+test('a plan write on top of the full history index is applied in place and does not grow with the history', { skip }, () => {
+  const store = readStoreAt(dir), file = path.join(dir, INDEX_FILE);
+  store.addRows('ticket', [{ key: 'T-1', summary: 'one', sp: 1 }, { key: 'T-2', summary: 'two', sp: 1 }]);
+  rawCache.clear(); buildIndex({ dir });
+  store.addRows('edge', [{ consumer: 'T-2', producer: 'T-1', kind: 'manual', note: '' }]);
+  rawCache.clear();
+  const ino = fs.statSync(file).ino, t = performance.now(), r = buildIndex({ dir }), w = ms(t);
+  console.log(`history scale: plan write ${Math.round(w)} ms (bound ${BOUND.planWrite})`);
+  assert.equal(r.patched, 1);
+  assert.deepEqual(r.history, { shards: 0, rows: 0 }, 'no history shard is read');
+  assert.equal(fs.statSync(file).ino, ino, 'the index file is updated, not replaced');
+  assert.ok(w < BOUND.planWrite, `plan write ${Math.round(w)} ms`);
+  using h = openIndex(file, { dir });
+  assert.equal(h.stale, false);
+  assert.equal((h.get('SELECT COUNT(*) c FROM edge') as { c: number }).c, 1);
 });
