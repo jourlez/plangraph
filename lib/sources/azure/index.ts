@@ -217,13 +217,14 @@ export function azureSource(deps: AzureSourceDeps): Source {
               x: f.status === undefined ? undefined : { 'azure.status': f.status },
             }) as unknown as HistoryRowDraft);
           }
-          if (seen > 0 && found.size === 0) { open({ class: 'gap', subject: e.rowId, text: `deployment history of ${e.name} could not be used: none of its ${seen} records has a usable id and time` }); return; }
+          if (seen > 0 && found.size === 0) { run.complete = false; open({ class: 'gap', subject: e.rowId, text: `deployment history of ${e.name} could not be used: none of its ${seen} records has a usable id and time` }); return; }
           const live = [...found.values()].filter((r) => r.active === true).sort((a, b) => (String(a.at) > String(b.at) ? -1 : 1));
           for (const r of live.slice(1)) r.active = false; // one deployment of an app is live: the newest that says so
           listed.set(e.rowId, new Set(found.keys()));
           depRows.push(...found.values());
         } catch (err) {
           if (code(err) === 'not_found') return; // the app vanished after it was listed: it is left as listed
+          run.complete = false; // the authors of its records may not have been seen: the identity pass must not take them for gone
           const denied = code(err) === 'forbidden';
           open(denied
             ? { class: 'access', subject: e.rowId, text: `deployment history of ${e.name} is not readable: AuthorizationFailed, needs Reader`, needs: `Reader on subscription ${sub} for the signed-in Azure CLI identity (Microsoft.Web/sites/deployments/read)` }

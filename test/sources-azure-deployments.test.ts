@@ -142,6 +142,7 @@ test('a history that cannot be read is an open item of that app and never a fail
   ]);
   assert.equal(items.length, 3);
   assert.deepEqual(run.errors, [], 'an unreadable history is not an error of the load');
+  assert.equal(run.complete, false, 'the people its records name may not have been seen');
   assert.deepEqual((sink.rows('deployment') as Row[]).map((r) => r.resource), Array(5).fill(API), 'the readable app is stored; a list cut by a bad next link stores nothing of that app');
   assert.equal(sink.rows('resource').length > 5, true);
 });
@@ -222,4 +223,6 @@ test('an app whose records are all unusable gets a gap item, an app with an empt
   const fake = fakeArm({ override: { [ETL_LIST]: { value: [{ id: 'x/deployments/a b', properties: { start_time: T } }, { id: 'x/deployments/q', properties: {} }] }, [JOBS_LIST]: { value: [] } } });
   const { load } = setup({ fake }), run = await load();
   assert.deepEqual(run.openItems.filter((o) => /deployment history/.test(o.text)), [{ class: 'gap', subject: azureResourceId(PROD, 'prod-acme-etl'), text: 'deployment history of prod-acme-etl could not be used: none of its 2 records has a usable id and time' }]);
+  assert.equal(run.complete, false);
+  assert.notEqual((await setup().load()).complete, false, 'every history read: whole');
 });
