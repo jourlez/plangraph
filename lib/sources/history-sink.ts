@@ -8,7 +8,7 @@
 //  - an edge whose confidence did not change keeps its stored confidence_history.
 // The index is not refreshed here: the caller runs `maintain build` after a load, because the shards are part of its fingerprint.
 // Reads are bounded (lib/history/lookup.ts): a put reads the stored rows of its own ids, and only for the kinds that merge or keep an edge's history; existingIds reads the ids
-// under one prefix; markGone rewrites only the shards that hold the ids. Shards the index holds unchanged are answered from it, the others are streamed one at a time.
+// under one prefix; stored reads the rows of the ids asked; markGone rewrites only the shards that hold the ids. Shards the index holds unchanged are answered from it, the others are streamed one at a time.
 import { HISTORY_VERSION, writeHistoryRows } from '../history/index.ts';
 import type { HistoryCtx, Row } from '../history/index.ts';
 import { historyLookup } from '../history/lookup.ts';
@@ -63,6 +63,9 @@ export function historySink(ctx: HistoryCtx, opts: HistorySinkOptions = {}): His
       const r = await retryLocked(() => writeHistoryRows(ctx, kind, [], { seen: at, gone: ids, locate: (k, which) => lookup.locate(k, which) }));
       return r.gone;
     },
+    async stored(kind, ids) {
+      return new Map([...lookup.rows(kind, ids)].map(([id, r]) => [id, Object.fromEntries(Object.entries(r).filter(([k]) => !ENVELOPE.includes(k))) as unknown as HistoryRowDraft]));
+    },
     async existingIds(kind, prefix, lane): Promise<string[]> {
       const ids = lookup.liveIds(kind, prefix, { ownFolder: true });
       if (!lane || ids.length === 0) return ids;
@@ -70,6 +73,5 @@ export function historySink(ctx: HistoryCtx, opts: HistorySinkOptions = {}): His
       const rows = lookup.rows(kind, ids);
       return ids.filter((id) => { const r = rows.get(id); const src = r?.src as { system?: unknown; native_id?: unknown } | undefined; return src?.system === lane.system && (lane.native_id === undefined || src?.native_id === lane.native_id); });
     },
-    stored: async (kind, ids) => lookup.rows(kind, ids),
   };
 }

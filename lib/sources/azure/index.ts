@@ -6,7 +6,7 @@
 //     non-secret site configuration. App settings, connection strings, keys, Key Vault contents and Application Insights keys are NEVER requested:
 //     the names of app settings cannot be listed with a GET (only the POST that returns values), so each app type gets one `limit` open item.
 //   - for every app and deployment slot: its deployment history (when, by which tool, the author the service names, the build and commit a pipeline
-//     task wrote into the record). A history that cannot be read is an open item of that app, never a failed load; a record is never marked gone.
+//     task wrote into the record). A record that left the service's list stops being `active`. A history that cannot be read is an open item of that app, never a failed load; a record is never marked gone.
 //   - edges: a child belongs to its parent (`in`: slot to app, database to server), an app is in its plan (`in`), and a repository is deployed as
 //     an app (`deployed_as`) only when a deployment source URL (deterministic) or a repo tag (declared) says so.
 // Nothing here touches storage or starts a process; rows go through the sink. A partial load never marks anything gone.
@@ -200,22 +200,28 @@ export function azureSource(deps: AzureSourceDeps): Source {
       for (const d of details.values()) run.errors.push(...d.errors);
 
       // ---- deployment history of every app and slot: at most DEPLOYMENT_PAGES pages each; what cannot be read is an open item of that app
-      const depRows: HistoryRowDraft[] = [];
+      const depRows: HistoryRowDraft[] = [], listed = new Map<string, Set<string>>(); // listed: per app whose list was read and understood, the ids of its rows
       const apps = deps.deployments === false ? [] : entries.filter((e) => (e.ltype === SITE || e.ltype === SLOT) && e.lower.startsWith(`/subscriptions/${sub}/`) && details.get(e.lower)?.access.readable !== false);
       await pool(apps, deps.concurrency ?? 4, async (e) => {
-        const found: HistoryRowDraft[] = [];
+        const found = new Map<string, HistoryRowDraft>(); // by id: a page that moves while it is read can repeat a record, and a batch holds an id once
+        let seen = 0;
         try {
           for await (const p of azPages(get, `${ARM}${e.arm}/deployments?api-version=${API.web}`, 'arm', { maxPages: DEPLOYMENT_PAGES })) for (const it of p.items) {
-            const f = deploymentFact(it);
-            if (f === undefined) continue;
+            seen++;
+            const f = deploymentFact(it), id = f === undefined ? '' : `${e.rowId}@${f.native}`;
+            if (f === undefined || found.has(id)) continue;
             const author = f.author === undefined ? undefined : ctx.person({ system: 'git', ...f.author });
-            found.push(compact({
-              v: HISTORY_VERSION, kind: 'deployment', id: `${e.rowId}@${f.native}`, src: compact({ system: 'azure', tenant, native_id: `${e.arm}/deployments/${f.native}` }),
+            found.set(id, compact({
+              v: HISTORY_VERSION, kind: 'deployment', id, src: compact({ system: 'azure', tenant, native_id: `${e.arm}/deployments/${f.native}` }),
               resource: e.rowId, at: f.at, finished: f.finished, tool: f.tool, author, state: f.state, active: f.active, commit: f.commit, branch: f.branch, build: f.build, message: f.message,
               x: f.status === undefined ? undefined : { 'azure.status': f.status },
             }) as unknown as HistoryRowDraft);
           }
-          depRows.push(...found);
+          if (seen > 0 && found.size === 0) { open({ class: 'gap', subject: e.rowId, text: `deployment history of ${e.name} could not be used: none of its ${seen} records has a usable id and time` }); return; }
+          const live = [...found.values()].filter((r) => r.active === true).sort((a, b) => (String(a.at) > String(b.at) ? -1 : 1));
+          for (const r of live.slice(1)) r.active = false; // one deployment of an app is live: the newest that says so
+          listed.set(e.rowId, new Set(found.keys()));
+          depRows.push(...found.values());
         } catch (err) {
           if (code(err) === 'not_found') return; // the app vanished after it was listed: it is left as listed
           const denied = code(err) === 'forbidden';
@@ -312,6 +318,11 @@ export function azureSource(deps: AzureSourceDeps): Source {
       run.expected = items.length - run.excluded.length;
       await put('account', [accountRow(true)], true);
       await put('resource', rows, true);
+      // a stored record that is no longer listed cannot be the live one: its flag is cleared once, the rest of the row stays
+      for (const [app, ids] of [...listed].sort(([a], [b]) => (a < b ? -1 : 1))) {
+        const left = (await sink.existingIds('deployment', `${app}@`)).filter((i) => !ids.has(i));
+        for (const r of left.length === 0 ? [] : (await sink.stored('deployment', left)).values()) if (r.resource === app && r.active === true) depRows.push({ ...r, active: false });
+      }
       await put('deployment', depRows, false); // a record the service no longer lists (it keeps a short list per app) is still a fact: never marked gone
       await put('edge', [...edges.values()], false);
 

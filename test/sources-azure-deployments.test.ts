@@ -1,12 +1,17 @@
 // The deployment history of the Azure source (lib/sources/azure): the pure mapper of one record on the shapes the service returns, and loads over
 // the acme fixtures (test/fixtures/azure-deployments) with the fake read-only client: rows, the people named, what is asked, and the open items of a history that cannot be read.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AzError } from '../lib/fetch/az.ts';
+import { readHistory } from '../lib/history/index.ts';
 import { validateRow } from '../lib/history/validate.ts';
 import { azureResourceId, azureSource } from '../lib/sources/azure/index.ts';
 import type { AzureSourceDeps } from '../lib/sources/azure/index.ts';
 import { deploymentFact } from '../lib/sources/azure/facts.ts';
+import { historySink } from '../lib/sources/history-sink.ts';
 import type { HistoryRowDraft, IdentityObservation, SourceContext, SourceRun } from '../lib/sources/port.ts';
 import { ACME_ASOF } from './helpers/acme.ts';
 import { fakeArm } from './helpers/azure-arm-fake.ts';
@@ -53,7 +58,7 @@ test('deploymentFact: the JSON a pipeline task writes gives the commit, the bran
   assert.equal(of({ commitId: 'not-a-sha', buildId: '5', collectionUrl: 'https://dev.azure.com/acme/' })?.commit, undefined);
   assert.deepEqual(of({ ...msg, teamProjectName: undefined, buildNumber: undefined, releaseId: undefined })?.build, { system: 'azure-devops', org: 'acme', id: '2005' });
   assert.equal(of('  Created via a\n push   deployment ')?.message, 'Created via a push deployment');
-  assert.equal(of('{not json')?.message, '{not json');
+  for (const cut of ['{not json', '{"commitId":"abc","author":"Ana","tok', '[{"author":"Ana"}]', '[not json']) assert.equal(of(cut)?.message, undefined, 'a cut or unexpected structure is dropped, never stored as text');
   assert.equal(of('x'.repeat(400))?.message?.length, 300);
   assert.equal(of(JSON.stringify(msg))?.message, undefined, 'the JSON itself is not stored as text');
   assert.equal(of('')?.message, undefined);
@@ -139,4 +144,82 @@ test('a history that cannot be read is an open item of that app and never a fail
   assert.deepEqual(run.errors, [], 'an unreadable history is not an error of the load');
   assert.deepEqual((sink.rows('deployment') as Row[]).map((r) => r.resource), Array(5).fill(API), 'the readable app is stored; a list cut by a bad next link stores nothing of that app');
   assert.equal(sink.rows('resource').length > 5, true);
+});
+
+test('a message keeps no credential and no address: URL user info and query, e-mail addresses, named secrets and token-like text go before the cut; ordinary text stays', () => {
+  const of = (message: string): string | undefined => deploymentFact(item({ start_time: T, message }))?.message;
+  const mixed = 'a1B2c3D4e5F6g7H8i9J0k1L2'; // synthetic
+  for (const [raw, want] of [
+    ['Fetching from https://bob:hunter-two@git.example/a/b.git', 'Fetching from https://git.example/a/b.git'],
+    ['Fetching from https://bob:hun/ter?two@git.example/a/b.git now', 'Fetching from https://git.example/a/b.git now'],
+    ['pkg https://store.example:8443/c/a.zip?sv=1&sig=SECRETSIG#frag end', 'pkg https://store.example:8443/c/a.zip end'],
+    ['by ana.torres@acme.example', 'by [email omitted]'],
+    ['by Ana <ana%40acme.example>, for bob@acme.example.', 'by Ana <[email omitted]>, for [email omitted].'],
+    [`deployed with ${mixed}`, 'deployed with [redacted]'],
+    [`key ${'aB1/cD2+'.repeat(6)}== used`, 'key [redacted] used'],
+    [`hook https://hooks.example/services/${mixed}`, 'hook https://hooks.example/services/[redacted]'],
+    ['Server=x;Password=hunter-two;Timeout=5', 'Server=x;Password=[redacted];Timeout=5'],
+    ['run --password hunter-two --slot qa', 'run --password [redacted] --slot qa'],
+    ['API_KEY: "two words" set', 'API_KEY: [redacted] set'],
+    ['Authorization: Bearer abcdefghijkl', 'Authorization: [redacted]'],
+  ] as const) assert.equal(of(raw), want, raw);
+  for (const kept of ['OneDeploy', 'Created via a push deployment', 'ACME-123 add the new checkout page (#45)', 'Merge branch feature/ACME-123-add-the-new-checkout-page', 'Release-20260514 of 9a4f8be to https://git.example/pkg@1.2.3', 'AzureWebApp@1']) assert.equal(of(kept), kept);
+  const long = of(`${'word '.repeat(57)}https://bob:hunter-two@git.example/a ${mixed}`) as string;
+  assert.equal(long.length <= 300 && !long.includes('hunter') && !long.includes('bob'), true, 'masked before the cut, so the cut never leaves half of a secret');
+  assert.equal(of(`${'word '.repeat(5000)}`)?.length, 300);
+});
+
+const JOBS_LIST = `${SITES}/prod-acme-jobs/deployments`, ETL_LIST = `${SITES}/prod-acme-etl/deployments`;
+const rec = (n: string, props: Record<string, unknown> = {}): unknown => ({ id: `x/deployments/${n}`, properties: { start_time: T, ...props } });
+
+test('a record listed twice (a page that moved) is stored once and does not stop the load', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'azure-dep-'));
+  try {
+    const { load } = setupWith(historySink(dir), { [JOBS_LIST]: { value: [rec('j1', { deployer: 'ZipDeploy' }), rec('j2'), rec('j1', { deployer: 'ZipDeploy' })] } });
+    const run = await load();
+    assert.deepEqual(run.errors, []);
+    assert.deepEqual(readHistory(dir, 'deployment').filter((r) => String(r.resource).endsWith('/prod-acme-jobs')).map((r) => String(r.id).split('@').pop()), ['j1', 'j2']);
+    assert.ok(readHistory(dir, 'edge').length > 0, 'the rows written after the deployments are there');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+function setupWith(sink: ReturnType<typeof historySink>, override: Record<string, unknown>, now: string = ACME_ASOF) {
+  const src = azureSource({ subscriptions: async () => [PROD], client: () => fakeArm({ override: override as never }) });
+  return { load: (): Promise<SourceRun> => src.load({ id: PROD, label: PROD }, sink, { now: () => new Date(now), person: () => 'person:x' }) };
+}
+
+test('one record of an app is active: a load clears the flag of a record that left the list, and a repeated load changes nothing', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'azure-dep-'));
+  try {
+    const sink = historySink(dir), mine = () => readHistory(dir, 'deployment').filter((r) => String(r.resource).endsWith('/prod-acme-jobs'));
+    const active = (): unknown[] => mine().map((r) => [String(r.id).split('@').pop(), r.active]);
+    await setupWith(sink, { [JOBS_LIST]: { value: [rec('old', { active: true, deployer: 'ZipDeploy', message: 'first', status: 4 })] } }).load();
+    const before = mine()[0] as Record<string, unknown>;
+    await setupWith(sink, { [JOBS_LIST]: new AzError('http', 'the service answered 503', 503) }, '2026-06-19T00:00:00.000Z').load();
+    assert.deepEqual(active(), [['old', true]], 'a list that could not be read says nothing');
+    await setupWith(sink, { [JOBS_LIST]: { value: [{ id: 'x/deployments/bad name', properties: {} }] } }, '2026-06-19T01:00:00.000Z').load();
+    assert.deepEqual(active(), [['old', true]], 'neither does a list without one usable record');
+    const next = { [JOBS_LIST]: { value: [rec('new', { start_time: '2026-06-10T10:00:00Z', active: true })] } };
+    await setupWith(sink, next, '2026-06-20T00:00:00.000Z').load();
+    assert.deepEqual(active(), [['new', true], ['old', false]]);
+    const after = mine()[1] as Record<string, unknown>, facts = ({ h: _h, seen: _s, active: _a, ...rest }: Record<string, unknown>) => rest;
+    assert.deepEqual(facts(after), facts(before), 'nothing else of the record changes, and it is not gone');
+    const files = JSON.stringify(readHistory(dir, 'deployment')), again = await setupWith(sink, next, '2026-06-21T00:00:00.000Z').load();
+    assert.deepEqual([again.written.added, JSON.stringify(readHistory(dir, 'deployment')) === files], [0, true], 'the second load writes no deployment row');
+    await setupWith(sink, { [JOBS_LIST]: { value: [] } }, '2026-06-22T00:00:00.000Z').load();
+    assert.deepEqual(active(), [['new', false], ['old', false]], 'an empty list was read: none of the stored records is live');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a list that marks two records active keeps the flag of the newest', async () => {
+  const fake = fakeArm({ override: { [JOBS_LIST]: { value: [rec('a', { active: true }), rec('b', { active: true, start_time: '2026-06-02T10:00:00Z' }), rec('c', { active: true, start_time: '2026-05-02T10:00:00Z' })] } } });
+  const { sink, load } = setup({ fake });
+  await load();
+  assert.deepEqual((sink.rows('deployment') as Row[]).filter((r) => r.resource.endsWith('/prod-acme-jobs')).map((r) => r.active), [false, true, false]);
+});
+
+test('an app whose records are all unusable gets a gap item, an app with an empty list none', async () => {
+  const fake = fakeArm({ override: { [ETL_LIST]: { value: [{ id: 'x/deployments/a b', properties: { start_time: T } }, { id: 'x/deployments/q', properties: {} }] }, [JOBS_LIST]: { value: [] } } });
+  const { load } = setup({ fake }), run = await load();
+  assert.deepEqual(run.openItems.filter((o) => /deployment history/.test(o.text)), [{ class: 'gap', subject: azureResourceId(PROD, 'prod-acme-etl'), text: 'deployment history of prod-acme-etl could not be used: none of its 2 records has a usable id and time' }]);
 });

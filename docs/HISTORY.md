@@ -612,7 +612,7 @@ Index columns: `index`, `name`, `symbol_kind`, `file`, `repo`, `language`. Index
 
 ### 3.28 `deployment`
 
-One record of the deployment history of a cloud app or of one of its deployment slots (`docs/sources/AZURE-SOURCE.md`): when it was deployed, by which tool, and what the record itself says about who and what. Whether a pipeline run explains it is not stored: `trace` works it out from the `pipeline_run` rows when it is asked (`docs/QUERY.md`). A record the service no longer lists is kept and never marked gone.
+One record of the deployment history of a cloud app or of one of its deployment slots (`docs/sources/AZURE-SOURCE.md`): when it was deployed, by which tool, and what the record itself says about who and what. Whether a pipeline run explains it is not stored: `trace` works it out from the `pipeline_run` rows when it is asked (`docs/QUERY.md`). A record the service no longer lists is kept and never marked gone; the next load that reads the list sets its `active` to false.
 
 Id: `<resource id>@<native deployment id>`, for example `azure:0000aaaa/prod-app@5f2c9d0e`. Shard: the provider and account of the resource and two hex digits of the resource id (all records of one app are in one file).
 
@@ -624,11 +624,11 @@ Id: `<resource id>@<native deployment id>`, for example `azure:0000aaaa/prod-app
 | `tool` | string | no | the deployer as the service names it, for example `ZipDeploy`, `OneDeploy`, `VSTS` |
 | `author` | person id | no | only when the record names an author; the service writes `N/A` for most records, and then the field is absent |
 | `state` | string | no | the state the service reports, for example `Succeeded` |
-| `active` | boolean | no | true for the deployment that is live |
+| `active` | boolean | no | true for the deployment that is live, at most one per app or slot; false once the record has left the service's list |
 | `commit` | string | no | the commit a pipeline task wrote into the record, lower-case hex |
 | `branch` | string | no | without `refs/heads/` |
 | `build` | object {system: string, org?: string, project?: string, id: string, number?: string, release?: string} | no | the build a pipeline task wrote into the record: `system` is `azure-devops`, `id` the build id, `release` the id of a classic release |
-| `message` | text | no | the message of the record when it is plain text, cut to 300 characters |
+| `message` | text | no | the message of the record when it is plain text (text that starts with `{` or `[` is not), without what can be a credential or an address: the user info, query and fragment of a URL, e-mail addresses, named secrets and token-like text (long keys, GUIDs and full commit hashes too); then cut to 300 characters |
 
 Index columns: `resource`, `at`, `tool`, `author`, `commit`. Indexes: `shard`, `resource + at`, `commit`.
 

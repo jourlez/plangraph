@@ -2,6 +2,7 @@
 // sums and repository references. Nothing here does I/O. Every value that can reach a row passes a whitelist: only fields named here are read,
 // so a field the service adds later (a key, a connection string) is never copied by accident.
 import { isTime } from '../../history/validate.ts';
+import { messageText } from './message.ts';
 
 export type Json = Record<string, unknown>;
 export const isObj = (v: unknown): v is Json => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -192,7 +193,7 @@ function adoOrg(v: unknown): string | undefined {
 }
 /**
  * One entry of `GET .../sites/{name}[/slots/{slot}]/deployments` as a fact, or undefined when it has no usable id or time. Only the fields named here are read.
- * The message is JSON when a pipeline task wrote it (`commitId`, `buildId`, `buildNumber`, `releaseId`, `branch`, `collectionUrl`, `teamProjectName`); any other message is kept as text, cut to 300 characters.
+ * The message is JSON when a pipeline task wrote it (`commitId`, `buildId`, `buildNumber`, `releaseId`, `branch`, `collectionUrl`, `teamProjectName`); any other message is kept as text through `messageText` (credentials and addresses out, then cut); a structure that is not such an object is dropped.
  */
 export function deploymentFact(item: unknown): DeploymentFact | undefined {
   const p = isObj(item) && isObj(item.properties) ? item.properties : undefined;
@@ -219,6 +220,6 @@ export function deploymentFact(item: unknown): DeploymentFact | undefined {
       const project = plain(m.teamProjectName, 64), number = plain(m.buildNumber, 80), release = idText(m.releaseId);
       out.build = { system: 'azure-devops', org, ...(project !== undefined ? { project } : {}), id, ...(number !== undefined ? { number } : {}), ...(release !== undefined ? { release } : {}) };
     }
-  } else if (raw !== '') out.message = raw.replace(/\s+/g, ' ').slice(0, 300);
+  } else { const text = messageText(raw); if (text !== undefined) out.message = text; }
   return out;
 }

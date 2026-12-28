@@ -22,8 +22,9 @@ export interface HistorySink {
   markGone(kind: string, ids: readonly string[], at: string): Promise<number>;
   /** The ids of this kind already stored whose id starts with `prefix` (for example `jira:ST-`), so an adapter can find what the source no longer returns. */
   existingIds(kind: string, prefix: string, lane?: Lane): Promise<string[]>;
-  /** The stored rows of these ids, by id, the ones marked gone included: a partial read (a saved result) settles its rows against them before it puts them. */
-  stored(kind: string, ids: readonly string[]): Promise<ReadonlyMap<string, Readonly<Record<string, unknown>>>>;
+  /** The stored rows of these ids, by id, as drafts (without the fields the sink adds), the ones marked gone included; an id that is not stored is left out. A partial read (a saved result)
+   *  settles its rows against them before it puts them, and an adapter restates a row its source no longer lists. */
+  stored(kind: string, ids: readonly string[]): Promise<ReadonlyMap<string, Readonly<HistoryRowDraft>>>;
 }
 
 /** An open item an adapter found (an unreadable account, a truncated list, an unverified link). The caller merges it with lib/insight/openitems. */
