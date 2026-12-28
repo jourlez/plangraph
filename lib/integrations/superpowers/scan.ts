@@ -1,5 +1,4 @@
 // lib/integrations/superpowers/scan.ts: linear-time line scanning, and the line regexes of a plan.
-import { ID } from './common.ts';
 
 // ---------- linear-time line scanning ----------
 // Every line of a plan or ledger can be megabytes long and is written by someone else, so the parses that used backtracking regexes
@@ -78,6 +77,5 @@ export const RX = {
   meta: /^\s*(?:[-*]\s+)?\*\*(Assignee|Sprint|Ticket|Repo|Requirements|Lag|Due):\*\*\s*(.*)$/i,
   coverage: /^\s*(?:[-*]\s+)?\*\*Spec coverage(?:[ \t]*\([^)]{0,40}\))?:\*\*\s*(.*)$/i, // an optional `(...)` suffix: `**Spec coverage (this part):**`
   label: /^\*\*[A-Za-z][\w ]{0,30}:\*\*/,
-  taskRef: new RegExp(`\\bTask\\s+(${ID})\\b`, 'g'),
   taskShaped: /^#{2,4}\s+\S+\s+[A-Za-z]?\d/,
 };

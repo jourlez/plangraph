@@ -237,7 +237,7 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
   if (dups.length) throw fail(dups);
   for (const t of tasks) {
     t.files = [...new Set(t.files)];
-    t.deps = t.consumes.flatMap((c) => consumesRefs(c, seen));
+    t.deps = t.consumes.flatMap((c) => consumesRefs(c, seen)).map((d) => (d.kind === 'plan' && planTaskKey(d.ref).startsWith(`sp:${slug}/`) ? { ...d, kind: 'task', ref: d.ref.slice(d.ref.indexOf('/') + 1) } : d)); // `sp:THIS-PLAN/2` is Task 2
     t.refs = [...new Set(t.deps.filter((d) => d.kind === 'task').map((d) => d.ref))];
     t.consumes = t.consumes.map((c) => oneLine(c, LIMITS.finding)); t.produces = t.produces.map((c) => oneLine(c, LIMITS.finding));
     if (t.noteRefs) { const cov = new Set(t.coverage), n = t.noteRefs.filter((r) => !cov.has(r)).sort(lt); if (n.length) t.noteRefs = n; else delete t.noteRefs; } // a ref covered on another line is not a note
