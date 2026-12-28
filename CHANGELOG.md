@@ -11,6 +11,8 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 - The plan documents follow the schedule: `maintain schedule`, `record repair`, `record drop` and `record schedule tracker` rewrite the `**Assignee:**` and `**Sprint:**` lines of the plan tasks they moved, and take both out for a task that left the schedule; no other byte of the document changes, and a document or a task that cannot be rewritten without a loss is left alone and named. Before, the documents kept the old values and the next `ingest plan` was refused or moved the task back.
 - `check` reports `PLAN_SLOT_MISMATCH` (exit 1) for a plan task whose document states another owner or sprint than the schedule holds. A value no line of the document states is not judged.
 - `check` also reports `PLAN_SLOT_MISMATCH` for a task the schedule does not hold when its own lines state only an owner or only a sprint, unless the `**Sprint:**` of the plan header supplies the missing sprint. A task with no slot line of its own is never reported.
+- `check` runs the ticket rules of config `conformance` (`max_points`, `titles`) for every scheduled open ticket and exits 1 on a break (`TICKET_RULE` lines). Before, they ran only under `check --conformance` and only for plan tasks.
+- `conformance.titles.forbid_words`: plain words or names a title may not hold (whole words, any letter case).
 
 ### Changed
 

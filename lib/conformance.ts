@@ -108,10 +108,13 @@ export function conformance(input: ConfInput, cfgIn: unknown): RuleResult[] {
   if (on('titles')) {
     const o = obj(cfg.titles), verbs = new Set((Array.isArray(o.verbs) ? o.verbs : []).map((x) => String(x).toLowerCase())), maxLen = num(o.max_length, 100);
     const forbid = (Array.isArray(o.forbid) ? o.forbid : ['\\(part \\d+ of \\d+\\)']).map((x) => new RegExp(String(x), 'i'));
+    // forbid_words: plain words or names that may not appear in a title (a whole word, any letter case); no pattern to write
+    const words = (Array.isArray(o.forbid_words) ? o.forbid_words : []).map((x) => String(x).trim()).filter(Boolean).map((w) => [w, new RegExp(`(?<![\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu')] as const);
     const v: string[] = [];
     for (const t of input.tasks) {
       const w = t.title.trim().split(/\s+/)[0]?.toLowerCase() ?? '';
-      const why = verbs.size > 0 && !verbs.has(w) ? `starts with "${w}", not a listed verb` : forbid.some((r) => r.test(t.title)) ? 'holds a forbidden pattern' : t.title.length > maxLen ? `is ${t.title.length} characters, the limit is ${maxLen}` : /[.:;,]$/.test(t.title.trim()) ? 'ends with punctuation' : '';
+      const word = words.find(([, r]) => r.test(t.title))?.[0];
+      const why = verbs.size > 0 && !verbs.has(w) ? `starts with "${w}", not a listed verb` : word !== undefined ? `holds the word "${word}", which may not appear in a title` : forbid.some((r) => r.test(t.title)) ? 'holds a forbidden pattern' : t.title.length > maxLen ? `is ${t.title.length} characters, the limit is ${maxLen}` : /[.:;,]$/.test(t.title.trim()) ? 'ends with punctuation' : '';
       if (why !== '') v.push(`${t.key} "${t.title.slice(0, 80)}" ${why}`);
     }
     out.push(res('titles', input.tasks.length, v, 'every title starts with a listed verb, holds no forbidden pattern, fits the length limit and has no trailing punctuation', 'that a title is clear or true to the work'));
@@ -130,4 +133,13 @@ export function conformance(input: ConfInput, cfgIn: unknown): RuleResult[] {
     out.push(res('done_over_open', input.doneOverOpen.length, v, 'no Done task needs a producer that is still open, unless that pair is listed in conformance.done_over_open.accepted with a reason', 'that the Done claim itself is true (check --done reads the code)'));
   }
   return out;
+}
+
+/** The ticket rules of a conformance section (`max_points`, `titles`) over the given tickets, for `plangraph check`: the other rules need the tracker and the requirements and stay with
+ *  `check --conformance`. The empty list when the section names neither rule. @throws Error as conformance() does for an option of the wrong kind. */
+export function ticketRules(tickets: ReadonlyArray<{ key: string; title: string; sp: number | null }>, cfgIn: unknown): RuleResult[] {
+  const cfg = obj(cfgIn), mine = Object.fromEntries(Object.entries(cfg).filter(([k]) => k === 'max_points' || k === 'titles'));
+  if (Object.keys(mine).length === 0) return [];
+  const tasks: ConfTask[] = tickets.map((t) => ({ key: t.key, title: t.title, sp: t.sp, owner: null, sprint: null, open: true, epic: null, plan: null, files: 0, issues: [] }));
+  return conformance({ tasks, epicIssue: new Map(), edges: [], parentOf: new Map(), unownedIssues: [], caps: {}, minPerSprint: {}, requirements: null, doneOverOpen: [] }, mine).filter((r) => r.ran);
 }
