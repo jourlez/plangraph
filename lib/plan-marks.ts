@@ -1,5 +1,7 @@
 // lib/plan-marks.ts: which dropped tasks the plan text took out of the plan, and the task each one was merged into. Kept as rows of the `meta` kind (k = `plan_state:<ticket key>`,
 // v = JSON `{"kind": "removed" | "cancelled" | "parked", "into"?: KEY}`), so the tombstone of `record drop` keeps its six columns and an older reader sees nothing new. Pure.
+import { oneLine } from './sanitize.ts';
+
 const PREFIX = 'plan_state:';
 export interface PlanMark { kind: string; into?: string }
 type MetaRow = Record<string, unknown>;
@@ -16,6 +18,15 @@ export function marksOf(meta: ReadonlyArray<MetaRow>): Map<string, PlanMark> {
   }
   return out;
 }
+/** The live task the links of a dropped task go to: the task it was merged into, or, when that one was merged too, the one after it, to the end of the chain. Null when the chain ends on a task that is out of
+ *  the plan, or runs in a circle. */
+export function mergeTarget(marks: ReadonlyMap<string, { into?: string }>, isLive: (key: string) => boolean, key: string): string | null {
+  const seen = new Set([key]);
+  for (let k = marks.get(key)?.into; k !== undefined && !seen.has(k); k = marks.get(k)?.into) { if (isLive(k)) return k; seen.add(k); }
+  return null;
+}
+/** The note of a link that was moved from `key` to the task it was merged into: ` (was KEY)` always fits, the text before it is cut. */
+export const movedNote = (note: string, key: string, max = 120): string => { const tail = `(was ${key})`; return `${oneLine(note, Math.max(1, max - tail.length - 1))} ${tail}`.trim(); };
 /** The meta rows with the marks replaced by `marks`; every other row is kept as it is. */
 export function withMarks(meta: ReadonlyArray<MetaRow>, marks: ReadonlyMap<string, PlanMark>): MetaRow[] {
   const rest = meta.filter((r) => !(typeof r.k === 'string' && r.k.startsWith(PREFIX)));

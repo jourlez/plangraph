@@ -1,6 +1,7 @@
 // lib/integrations/superpowers/ingest.ts: ingestPlan: a parsed plan and ledger into plan records. Pure.
 import { replacedEdges } from '../../split-edges.ts';
 import { oneLine } from '../../sanitize.ts';
+import { mergeTarget, movedNote } from '../../plan-marks.ts';
 import type { Edge, ScheduleRow, Ticket } from '../../model.ts';
 import type { PlanRef, RefsRow } from '../../stale.ts';
 import { touchesFor } from '../../graph/touches.ts';
@@ -55,11 +56,9 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
   // the marks of the text (src/commands/plan-state.ts applies them after this ingest is written): the marked tasks, and the tombstones made from a mark that the text no longer carries
   const marks = (existing as { marks?: PlanMarks }).marks ?? new Map(), byPlan = new Set([...tombstoned].filter((k) => marks.has(k)));
   const states = plan.tasks.flatMap((t) => (t.state ? [{ key: keyOf(t.id), ...t.state }] : [])), restored = plan.tasks.filter((t) => !t.state && byPlan.has(keyOf(t.id))).map((t) => keyOf(t.id));
-  // a dropped task that was merged into another one: a reference to it is a reference to that one
-  const allDropped = new Set(ex.refs.filter((r) => (r as { state?: unknown }).state === 'dropped').map((r) => String(r.key)));
-  const mergedInto = new Map<string, string>(); for (const [k, m] of marks) if (m.into !== undefined && allDropped.has(k)) mergedInto.set(k, m.into);
+  const inText = plan.tasks; // with the dropped tasks: what they produce is still named by the text of others
   if (tombstoned.size) plan = { ...plan, tasks: plan.tasks.filter((t) => !tombstoned.has(keyOf(t.id))) };
-  const ids = new Set(plan.tasks.map((t) => t.id)), order = new Map(plan.tasks.map((t, i) => [t.id, i]));
+  const ids = new Set(plan.tasks.map((t) => t.id)), order = new Map(inText.map((t, i) => [t.id, i]));
   const errors: string[] = [];
   if (ledger) {
     if (ledger.plan && !ledgerNamesPlan(ledger.plan, plan.path)) errors.push(`foreign ledger: it names plan ${oneLine(ledger.plan, 80)}, not ${oneLine(plan.path, 80)}`);
@@ -99,7 +98,7 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
 
   // edges: explicit `Task M` references in Consumes, and exact backticked names produced by exactly one earlier task
   const producers = new Map<string, string[]>();
-  for (const t of plan.tasks) for (const s of producedSymbols(t.produces)) { if (!producers.has(s)) producers.set(s, []); (producers.get(s) as string[]).push(t.id); } // set on the same line
+  for (const t of inText) for (const s of producedSymbols(t.produces)) { if (!producers.has(s)) producers.set(s, []); (producers.get(s) as string[]).push(t.id); } // set on the same line
   const pairs = new Map<string, { c: string; p: string; names: Set<string>; refs: Set<string> }>();
   const addEdge = (c: string, p: string, why: { kind: 'names' | 'refs'; v: string }) => { const k = `${c}\u0000${p}`; if (!pairs.has(k)) pairs.set(k, { c, p, names: new Set(), refs: new Set() }); (pairs.get(k) as { names: Set<string>; refs: Set<string> })[why.kind].add(why.v); }; // set on the same line
   // A reference may name an earlier or a later task; one that would close a loop with the links made before it is not made. The links are made in this order: the stored ones this plan did not write,
@@ -107,7 +106,14 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
   const keys = new Set(tickets.map((t) => t.key));
   const known = new Set([...ex.tickets.map((t) => String(t.key)), ...keys]);
   const viaXref = new Map<string, string>(); for (const x of ex.xrefs) if (jiraXref(x)) viaXref.set(String(x.xid), String(x.id));
+  for (const t of inText) if (t.ticket && !ids.has(t.id) && !viaXref.has(t.ticket)) viaXref.set(t.ticket, keyOf(t.id));
   for (const t of plan.tasks) if (t.ticket) viaXref.set(t.ticket, keyOf(t.id));
+  // One rule for every form of a reference (`Task N`, `sp:SLUG/ID`, a tracker key, a backticked name; Consumes and Extends): it names a stored task, by its key or its tracker key. A task that is out of the plan
+  // stands for the live task it was merged into; with none, the link is kept on the removed task itself, so `check` fails (NEEDS_DROPPED) until the text names live work or drops the reference.
+  const back = new Set(restored), isLive = (k: string): boolean => known.has(k) || back.has(k); // a task this load brings back is live again
+  const keyFor = (ref: string): string | null => { const to = known.has(ref) || tombstoned.has(ref) ? ref : viaXref.get(ref); return to !== undefined && (known.has(to) || tombstoned.has(to)) ? to : null; };
+  const viaDropped = new Map<string, { id: string; from: string; what: string; note: string; lag: number | undefined }>(); // references to a dropped task, linked after the live ones; one per task and dropped task
+  const outOfPlan = (t: SpTask, from: string, what: string, note: string): void => { const k = `${t.id}\u0000${from}`; if (!viaDropped.has(k)) viaDropped.set(k, { id: t.id, from, what, note, lag: t.lag }); };
   const projects = new Set<string>(); for (const k of [...known, ...viaXref.keys()]) { const m = /^([A-Z][A-Z0-9_]{0,23})-\d{1,9}$/.exec(k); if (m) projects.add(m[1] as string); } // group 1 is not optional
   // a reference that resolves to a task of this plan (a tracker key its `**Ticket:**` names) is that task
   const ownId = (ref: string): string | null => { const to = known.has(ref) ? ref : viaXref.get(ref), id = to?.startsWith(`${epic}/`) ? to.slice(epic.length + 1) : ''; return ids.has(id) ? id : null; };
@@ -125,7 +131,6 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
     if (reaches(producer, consumer)) return false;
     link(consumer, producer); return true;
   };
-  const merged: Array<{ id: string; from: string; to: string; note: string; lag: number | undefined }> = []; // references to a task of this plan that was merged into another task
   for (const t of plan.tasks) for (const d of depsOf(t)) {
     const r = d.ref;
     if (d.kind === 'unsure') {
@@ -134,12 +139,10 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
       continue;
     }
     if (d.kind !== 'task' || r === t.id) continue;
-    if (!ids.has(r) && mergedInto.has(keyOf(r))) { merged.push({ id: t.id, from: keyOf(r), to: mergedInto.get(keyOf(r)) as string, note: d.why ? `Task ${r} (${d.why})` : `Task ${r}`, lag: t.lag }); continue; } // has() was tested
-    if (!ids.has(r) && !inDocument.has(r)) { warn(`task ${t.id}: Consumes names Task ${oneLine(r, LIMITS.idChars)}, which is not in this plan (no edge)`); continue; }
+    if (!ids.has(r) && tombstoned.has(keyOf(r))) { outOfPlan(t, keyOf(r), `Consumes names Task ${oneLine(r, LIMITS.idChars)}`, d.why ? `Task ${r} (${d.why})` : `Task ${r}`); continue; }
+    if (!ids.has(r)) { warn(`task ${t.id}: Consumes names Task ${oneLine(r, LIMITS.idChars)}, which is not in this plan (no edge)`); continue; }
     if (!tryLink(t.id, r)) { warn(`task ${t.id}: Consumes names Task ${r}, which already needs Task ${t.id} (no edge: it would close a loop)`); continue; }
-    // a task that is out of the plan and was merged into nothing: the link is kept, so `check` fails (NEEDS_DROPPED) until the text names live work or drops the reference
     addEdge(t.id, r, { kind: 'refs', v: d.why ? `Task ${r} (${d.why})` : `Task ${r}` });
-    if (!ids.has(r)) warn(`task ${t.id}: Consumes names Task ${oneLine(r, LIMITS.idChars)}, which is out of the plan (plangraph check reports the link)`);
   }
   // the solver schedules by points and blockers: a title that names a wait (`72-hour soak`, `60-day stabilisation`) with no `**Lag:**` would be squeezed into the sprints of its neighbours
   for (const t of plan.tasks) if (!t.lag && /\b\d{1,4}[- ]?(?:hour|day|week|month)s?\b/i.test(t.title)) warnings.push(`task ${t.id}: its title names a duration and it has no **Lag:** (whole sprints after what it consumes); the schedule does not wait for it`);
@@ -148,9 +151,10 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
   // tracked_by xref names the plan task that tracks it); otherwise it is UNRESOLVED, a warning with no edge.
   const crossEdges: Edge[] = [];
   for (const t of plan.tasks) for (const ref of t.extends ?? []) {
-    const to = known.has(ref) ? ref : viaXref.get(ref);
-    if (to === undefined || !known.has(to)) { warnings.push(`task ${t.id}: UNRESOLVED Extends ${oneLine(ref, 80)} (no such task or ticket; no edge)`); continue; }
+    const to = keyFor(ref);
+    if (to === null) { warnings.push(`task ${t.id}: UNRESOLVED Extends ${oneLine(ref, 80)} (no such task or ticket; no edge)`); continue; }
     if (to === keyOf(t.id)) continue;
+    if (tombstoned.has(to)) { outOfPlan(t, to, `Extends names ${oneLine(ref, 80)}`, 'Extends'); continue; }
     const own = ownId(ref);
     if (own !== null && !tryLink(t.id, own)) { warn(`task ${t.id}: Extends names Task ${own}, which already needs Task ${t.id} (no edge: it would close a loop)`); continue; }
     if (!crossEdges.some((e) => e.consumer === keyOf(t.id) && e.producer === to)) crossEdges.push({ consumer: keyOf(t.id), producer: to, kind: EDGE_KIND, note: 'Extends', ...(t.lag ? { lag: t.lag } : {}) });
@@ -159,28 +163,31 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
   // (so `UTF-8` in a sentence is never a reference); a reference that names nothing known is UNRESOLVED, a warning with no edge.
   for (const t of plan.tasks) for (const d of depsOf(t)) {
     if (d.kind === 'task' || d.kind === 'unsure' || (d.kind === 'key' && !projects.has(d.ref.slice(0, d.ref.indexOf('-'))))) continue;
-    const ref = d.kind === 'plan' ? planTaskKey(d.ref) : d.ref, to = known.has(ref) ? ref : viaXref.get(ref) ?? mergedInto.get(ref);
-    if ((to === undefined || !known.has(to)) && allDropped.has(ref)) { if (!crossEdges.some((e) => e.consumer === keyOf(t.id) && e.producer === ref)) crossEdges.push({ consumer: keyOf(t.id), producer: ref, kind: EDGE_KIND, note: oneLine(d.why || 'Consumes', LIMITS.note) }); warnings.push(`task ${t.id}: Consumes names ${oneLine(d.ref, 80)}, which is out of the plan (plangraph check reports the link)`); continue; }
-    if (to === undefined || !known.has(to)) { warnings.push(`task ${t.id}: UNRESOLVED Consumes ${oneLine(d.ref, 80)} (no such task or ticket; no edge)`); continue; }
+    const to = keyFor(d.kind === 'plan' ? planTaskKey(d.ref) : d.ref);
+    if (to === null) { warnings.push(`task ${t.id}: UNRESOLVED Consumes ${oneLine(d.ref, 80)} (no such task or ticket; no edge)`); continue; }
     if (to === keyOf(t.id)) continue;
+    if (tombstoned.has(to)) { outOfPlan(t, to, `Consumes names ${oneLine(d.ref, 80)}`, d.why || 'Consumes'); continue; }
     if (!crossEdges.some((e) => e.consumer === keyOf(t.id) && e.producer === to)) crossEdges.push({ consumer: keyOf(t.id), producer: to, kind: EDGE_KIND, note: oneLine(d.why || 'Consumes', LIMITS.note), ...(t.lag ? { lag: t.lag } : {}) });
   }
   for (const e of crossEdges) if (live(e)) link(e.consumer, e.producer);
-  for (const m of merged) {
-    const consumer = keyOf(m.id);
-    const gone = !known.has(m.to); // cancelled or parked since: the link has no live task to move to
-    if (m.to === consumer || crossEdges.some((e) => e.consumer === consumer && e.producer === m.to)) continue;
-    // a link that would close a loop, or whose target is gone, is not made: it stays on the removed task, as a link that could not move (src/commands/plan-state.ts), so `check` reports it
-    const loops = (p: string): boolean => live({ consumer, producer: p }) && reaches(p, consumer), producer = gone || loops(m.to) ? m.from : m.to;
-    if (gone) warnings.push(`task ${m.id}: Consumes names ${m.note}, merged into ${oneLine(m.to, 80)}, which is out of the plan too (plangraph check reports the link)`);
-    else if (producer !== m.to) warnings.push(`task ${m.id}: Consumes names ${m.note}, merged into ${oneLine(m.to, 80)}, which already needs Task ${m.id} (the link is not moved: it would close a loop)`);
-    if (loops(producer)) continue;
+  const linkDropped = (d: { id: string; from: string; what: string; note: string; lag: number | undefined }): void => {
+    const consumer = keyOf(d.id), into = marks.get(d.from)?.into, target = isLive(d.from) ? d.from : mergeTarget(marks, isLive, d.from), has = (p: string): boolean => crossEdges.some((e) => e.consumer === consumer && e.producer === p);
+    if (target === consumer || (target !== null && has(target))) return;
+    // a link that would close a loop is not moved: it stays on the removed task, as a link that could not move (src/commands/plan-state.ts), so `check` reports it
+    const loops = (p: string): boolean => live({ consumer, producer: p }) && reaches(p, consumer), producer = target === null || loops(target) ? d.from : target;
+    if (target === null) warn(`task ${d.id}: ${d.what}, ${into !== undefined ? `merged into ${oneLine(into, 80)}, which is out of the plan too` : 'which is out of the plan'} (plangraph check reports the link)`);
+    else if (producer !== target) warn(`task ${d.id}: ${d.what}, merged into ${oneLine(target, 80)}, which already needs Task ${d.id} (the link is not moved: it would close a loop)`);
+    if (has(producer)) return;
+    if (loops(producer)) { warn(`task ${d.id}: ${d.what}, which already needs Task ${d.id} (no edge: it would close a loop)`); return; }
     link(consumer, producer);
-    crossEdges.push({ consumer, producer, kind: EDGE_KIND, note: oneLine(m.note, LIMITS.note), ...(m.lag ? { lag: m.lag } : {}) });
-  }
+    crossEdges.push({ consumer, producer, kind: EDGE_KIND, note: producer === d.from ? oneLine(d.note, LIMITS.note) : movedNote(d.note, d.from, LIMITS.note), ...(d.lag ? { lag: d.lag } : {}) });
+  };
+  for (const d of viaDropped.values()) linkDropped(d);
   for (const t of plan.tasks) for (const s of consumedSymbols(t.consumes)) {
-    const from = (producers.get(s) || []).filter((p) => p !== t.id && (order.get(p) as number) < (order.get(t.id) as number)); // producers are task ids, and every task id is in order
-    if (from.length > 1) warnings.push(`task ${t.id}: ${oneLine(s, 40)} is produced by ${from.length} earlier tasks (no edge)`);
+    const all = (producers.get(s) || []).filter((p) => p !== t.id && (order.get(p) as number) < (order.get(t.id) as number)); // producers are task ids, and every task id is in order
+    const now = all.filter((p) => ids.has(p)), from = now.length ? now : all; // a live producer takes the place of a removed one
+    if (from.length > 1 && (now.length || new Set(from.map((p) => mergeTarget(marks, isLive, keyOf(p)) ?? keyOf(p))).size > 1)) warnings.push(`task ${t.id}: ${oneLine(s, 40)} is produced by ${from.length} earlier tasks (no edge)`);
+    else if (from.length && !now.length) { const p = from[0] as string; if (!viaDropped.has(`${t.id}\u0000${keyOf(p)}`)) linkDropped({ id: t.id, from: keyOf(p), what: `Consumes names ${oneLine(s, 40)} of Task ${p}`, note: s, lag: t.lag }); } // length checked above
     else if (from.length === 1) {
       if (tryLink(t.id, from[0] as string)) addEdge(t.id, from[0] as string, { kind: 'names', v: s }); // length checked above
       else warnings.push(`task ${t.id}: ${oneLine(s, 40)} is produced by Task ${from[0]}, which already needs Task ${t.id} (no edge: it would close a loop)`);

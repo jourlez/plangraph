@@ -171,3 +171,45 @@ test('a link to a removed task stays on it when the task it was merged into is l
     }
   }
 });
+
+const text = (n: number, o: { body?: string; consumes?: string; produces?: string } = {}): string => task(n, o.body ?? '').replace('Consumes: none', `Consumes: ${o.consumes ?? 'none'}`).replace('Produces: nothing', `Produces: ${o.produces ?? 'nothing'}`);
+const failing = async (w: World): Promise<boolean> => { const c = await w.run(['check']); return /error: NEEDS_DROPPED/.test([...c.out, ...c.err].join('\n')); };
+const CUT = '**Cancelled:** The client cut it.\n', SAME = '**Removed:** Same work as Task 1\n';
+
+test('a stated dependency on a task that is out of the plan outlives every re-read, however the text states it', async () => {
+  const two = { ticket: '**Ticket:** ABC-2\n', produces: '`fooBar(x)`' };
+  const forms: Array<[string, { body?: string; consumes?: string }]> = [['a task number', { consumes: 'Task 2 (its table)' }], ['a backticked name', { consumes: '`fooBar`' }], ['its key', { consumes: 'sp:w/2' }], ['its tracker key', { consumes: 'ABC-2' }], ['Extends with its key', { body: '**Extends:** sp:w/2\n' }], ['Extends with its tracker key', { body: '**Extends:** ABC-2\n' }]];
+  for (const [name, form] of forms) for (const mark of [CUT, SAME]) for (const other of [false, true]) {
+    if (other && name !== 'its key' && name !== 'its tracker key' && !name.startsWith('Extends')) continue; // a task number and a name are read inside one plan only
+    const w = await makeWorld({ tickets: [] }), label = `${name}, ${other ? 'from another plan, ' : ''}${mark}`;
+    const body = (m: string): string => plan(task(1), text(2, { body: two.ticket + m, produces: two.produces }), other ? '' : text(3, form));
+    const f = put(w, 'w', body('')), g = other ? put(w, 'x', plan(text(3, form))) : null, me = other ? 'sp:x/3' : 'sp:w/3';
+    const load = async (): Promise<void> => { await ingest(w, f); if (g) await ingest(w, g); };
+    await load();
+    assert.deepEqual(edges(w), [`${me} > sp:w/2`], label);
+    put(w, 'w', body(mark));
+    for (let i = 1; i <= 3; i++) {
+      await load();
+      assert.deepEqual(edges(w), [`${me} > ${mark === CUT ? 'sp:w/2' : 'sp:w/1'}`], `${label}, load ${i}`);
+      assert.equal(await failing(w), mark === CUT, `${label}, load ${i}`);
+    }
+  }
+});
+
+test('a name a live task produces is read from that task, not from the removed one that also produced it', async () => {
+  const w = await makeWorld({ tickets: [] });
+  const f = put(w, 'w', plan(text(1, { produces: '`fooBar`' }), text(2, { produces: '`fooBar`', body: CUT }), text(3, { consumes: '`fooBar`' })));
+  await ingest(w, f); await ingest(w, f);
+  assert.deepEqual(edges(w), ['sp:w/3 > sp:w/1']);
+});
+
+test('a merge that would close a loop through another plan leaves the link on the removed task, and that plan still loads', async () => {
+  for (const form of [{ consumes: 'sp:w/2' }, { body: '**Extends:** sp:w/2\n' }]) {
+    const w = await makeWorld({ tickets: [] });
+    const f = put(w, 'w', plan(task(1), task(2))), g = put(w, 'x', plan(text(1, form)));
+    await ingest(w, f); await ingest(w, g);
+    assert.equal((await w.run(['record', 'link', 'needs', 'sp:w/1', 'sp:x/1'])).code, 0);
+    put(w, 'w', plan(task(1), task(2, SAME)));
+    for (let i = 0; i < 2; i++) { await ingest(w, f); await ingest(w, g); assert.deepEqual(edges(w), ['sp:w/1 > sp:x/1', 'sp:x/1 > sp:w/2']); assert.equal(await failing(w), true); }
+  }
+});
