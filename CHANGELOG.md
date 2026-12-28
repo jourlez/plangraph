@@ -4,6 +4,10 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+### Added
+
+- `record link needs --from FILE [--dry-run]`: add or remove many plan links with one command and one index update. FILE is a JSON array of `{"consumer","producer","why","lag","remove"}`. When one entry is wrong (an unknown ticket, a repeated pair, a link that would close a loop, a removal of a link that is not there) nothing is written and every wrong entry is listed. The ordering rules the new links break in the current schedule are listed, also by `--dry-run`.
+
 ### Changed
 
 - A plan write (`record link needs`, a task move, any command that writes plan text) updates the index in place. Before, every such write copied the whole index, history included, into a new file: about 9 s on an index of 1.2 GB, under 1 s now. The result equals a full rebuild, table by table.
