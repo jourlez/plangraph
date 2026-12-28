@@ -56,6 +56,7 @@ import { parseModuleFacts, MODULE_FILE } from '../lib/history/module-facts.ts';
 import { HISTORY_DDL, HISTORY_INDEXES, HISTORY_TABLES, historyKindOfRel, historyTableName, loadHistoryShard, HistoryLoadError } from '../lib/history/tables.ts';
 import { readIdentityMap, IDENTITY_FILE } from '../lib/identity.ts';
 import { deriveStatuses, newestObservations, reopenedMap, trackerStatusesOf, verifiedMap } from '../lib/status-derive.ts';
+import { readProofs } from '../lib/proof.ts';
 import { closedStatuses } from '../lib/frozen.ts';
 import { readConfig } from '../lib/model.ts';
 import { PlangraphError } from './errors.ts';
@@ -532,7 +533,7 @@ function buildIndexUnlocked(ctx: { dir: string }, opts: { file?: string; now?: n
       if (sum.fingerprint === fingerprint) { try { const t = new Date(now); fs.utimesSync(file, t, t); } catch { /* read-only index: the answer is the same, the stamp stays */ } /* the build just verified the index against the text: say so, or a source outside the fingerprint (open items) stays "newer than the index" for ever (forecast's STALE warning) */ if (fs.existsSync(path.join(ctx.dir, SOLVER_INPUT_DIR, 'tickets.jsonl'))) writeSolverConfig(ctx.dir); else writeSolverInput(ctx.dir); return { file, ...sum, rebuilt: [], patched: 0, history: { shards: 0, rows: 0 } }; }
     }
   }
-  // the history shards (docs/HISTORY.md) are loaded one file at a time: a shard that is new or whose hash differs is reloaded, one that is gone is dropped, every other row is copied
+  // the history shards (docs/HISTORY.md) are loaded one file at a time: a shard that is new or whose hash differs is reloaded, one that is gone is dropped, every other row stays
   const histLoad = [...scan].filter(([rel, r]) => historyKindOfRel(rel) !== null && (!prior || prior.rows.get(rel)?.hash !== r.hash)).map(([rel]) => rel).sort();
   const histDrop = prior ? [...prior.rows.keys()].filter((rel) => historyKindOfRel(rel) !== null && !scan.has(rel)) : [];
   const histBytes = histLoad.reduce((n, rel) => n + (scan.get(rel)?.size ?? 0), 0);
@@ -568,7 +569,7 @@ function buildIndexUnlocked(ctx: { dir: string }, opts: { file?: string; now?: n
       // journal_mode OFF, set before the first write: SQLite creates no journal (and no WAL) for the temp file at all, so none can be renamed
       // or replayed onto the final name; the build is all-or-nothing anyway (a failed build deletes the temp file).
       h.exec('PRAGMA journal_mode=OFF'); if (histBytes >= BIG_HISTORY) h.exec('PRAGMA page_size=65536'); // a fresh file: 64 KiB pages write the large history rows about 3.5x faster than the default 4 KiB (measured, docs/HISTORY.md); a small history keeps the default so a small graph stays a small file
-      h.exec(`PRAGMA application_id = ${INDEX_APPLICATION_ID}`); h.exec(`PRAGMA user_version = ${INDEX_SCHEMA_VERSION}`); // the stamp of this build (a copied or patched index never carries the old header: every build writes it here)
+      h.exec(`PRAGMA application_id = ${INDEX_APPLICATION_ID}`); h.exec(`PRAGMA user_version = ${INDEX_SCHEMA_VERSION}`); // the stamp of this build (a new file is stamped here; an in-place update keeps the header openIndex verified)
       h.exec('BEGIN'); h.exec(DDL); h.exec('COMMIT'); // one transaction: the 25 history tables and their indexes are about 100 statements, each its own synced commit otherwise (1.4 s on Windows)
       h.exec('BEGIN');
       hist.rows = loadShards(h, ctx.dir, histLoad); hist.shards = histLoad.length;
@@ -629,14 +630,18 @@ function applyDerivedStatus(h: IndexHandle, dir: string, store: PlanStore): void
   const xrefs = h.all('SELECT "type", "id", sys, xid FROM xref ORDER BY "id", sys, xid') as Array<Record<string, unknown>>, updated = new Map<string, string>();
   const tracker = trackerStatusesOf(newestObservations(dir), xrefs, updated), text = new Map<string, unknown>();
   for (const r of rows) if (typeof r.extra === 'string' && r.extra.includes('"reopened"')) { try { text.set(r.key, (JSON.parse(r.extra) as Record<string, unknown>).reopened); } catch { /* an unreadable extra: no reopening text */ } }
+  // a row an in-place update kept may still hold the NULL of a reopening (current, or undone by a proof): derive from the marker the plan text says
+  const past = new Set(readProofs(store).filter((p) => p.kind.startsWith('reopen')).map((p) => p.task)), cleared = rows.filter((r) => r.impl_status === null && (text.has(r.key) || past.has(r.key)));
+  const said = new Map(cleared.length ? store.readKind('ticket', { defaults: false }).map((t) => [String(t.key), t.impl_status] as const) : []), held = new Map(rows.map((r) => [r.key, r.impl_status ?? null] as const));
+  for (const r of cleared) r.impl_status = said.get(r.key) ?? null;
   let config = {}; try { config = readConfig(path.join(dir, 'config.json')); } catch { /* a bad config is reported by check; the default closed set applies */ }
   const derived = deriveStatuses({ tickets: rows, tracker, updated, reopened: reopenedMap(store, text), verified: verifiedMap(store), closed: closedStatuses(config) });
   const set = h.prepare('UPDATE ticket SET jira_status = ?, impl_status = ? WHERE "key" = ?');
   for (const r of rows) {
     const d = derived.get(r.key);
     if (!d) continue;
-    const impl = d.clearImpl ? null : (r.impl_status ?? null), was = typeof r.jira_status === 'string' ? r.jira_status : null; // an absent value is NULL: the column is always filled, '' when nothing says anything
-    if (was !== d.status || impl !== (r.impl_status ?? null)) set.run(d.status, impl as SQLInputValue, r.key);
+    const impl = d.clearImpl ? null : (r.impl_status ?? null), had = held.get(r.key), was = typeof r.jira_status === 'string' ? r.jira_status : null; // an absent value is NULL: the column is always filled, '' when nothing says anything
+    if (was !== d.status || impl !== had) set.run(d.status, impl as SQLInputValue, r.key);
   }
 }
 

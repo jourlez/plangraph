@@ -13,6 +13,7 @@ import { buildIndex, openIndex, INDEX_FILE, TABLES, ADVISORY_TABLES } from '../s
 import { HISTORY_TABLES } from '../lib/history/tables.ts';
 import { listHistoryFiles, writeHistoryRows } from '../lib/history/shards.ts';
 import { SEEN, commit, workItem } from './helpers/history-gen.ts';
+import { writeProofs } from '../lib/proof.ts';
 
 after(cleanupWorlds);
 const ALL = [...TABLES.keys(), ...ADVISORY_TABLES, 'index_meta', ...HISTORY_TABLES.keys()];
@@ -120,5 +121,41 @@ test('an update that cannot be applied in place for a reason other than bad data
   rawCache.clear();
   const r = buildIndex({ dir: w.dir });
   assert.deepEqual(r.rebuilt, [...TABLES.keys()], 'a full build');
+  sameAsFull(w);
+});
+
+/** [impl_status, jira_status] of one ticket in the index. */
+const statusOf = (file: string, key: string): unknown[] => {
+  const db = new DatabaseSync(file, { readOnly: true });
+  try { return Object.values(db.prepare('SELECT impl_status, jira_status FROM ticket WHERE "key" = ?').get(key) as object); } finally { db.close(); }
+};
+/** Marks T-1 done in the plan text. */
+const markDone = (dir: string, more: Record<string, string> = {}): void => {
+  const store = readStoreAt(dir);
+  store.writeKind('ticket', store.readKind('ticket', { defaults: false }).map((r) => (r.key === 'T-1' ? { ...r, impl_status: 'done', ...more } : r)));
+};
+
+test('a reopening the tracker overtakes: the in-place update restores the done marker it had cleared', () => {
+  const w = world();
+  markDone(w.dir, { reopened: 'reason (2026-01-05)' });
+  readStoreAt(w.dir).addRows('xref', [{ type: 'ticket', id: 'T-1', sys: 'jira', xid: 'A-1' }]);
+  inPlace(w);
+  assert.deepEqual(statusOf(w.file, 'T-1'), [null, 'To Do'], 'the reopening stands');
+  fs.mkdirSync(path.join(w.dir, 'cache'), { recursive: true });
+  fs.writeFileSync(path.join(w.dir, 'cache', 'jira.jsonl'), '{"sys":"jira","xid":"A-1","type":"ticket","fields":{"status":"In Progress","updated":"2026-02-01"},"links":[],"fp":"0123456789abcdef","seen":"2026-02-01"}\n');
+  assert.deepEqual(inPlace(w).rebuilt, ['obs']);
+  assert.deepEqual(statusOf(w.file, 'T-1'), ['done', 'Done']);
+  sameAsFull(w);
+});
+
+test('a reopening undone by a proof alone: the in-place update restores the done marker it had cleared', () => {
+  const w = world();
+  markDone(w.dir);
+  writeProofs(readStoreAt(w.dir), [{ task: 'T-1', kind: 'reopened', at: '2026-01-05T00:00:00.000Z', reason: 'not found' }]);
+  inPlace(w);
+  assert.deepEqual(statusOf(w.file, 'T-1'), [null, 'To Do'], 'the reopening stands');
+  writeProofs(readStoreAt(w.dir), [{ task: 'T-1', kind: 'reopen_undone', at: '2026-01-06T00:00:00.000Z', reason: 'reopening removed' }]);
+  inPlace(w);
+  assert.deepEqual(statusOf(w.file, 'T-1'), ['done', 'Done']);
   sameAsFull(w);
 });
