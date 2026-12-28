@@ -137,3 +137,36 @@ test('restating a link of a loop the plan already holds is not refused', async (
   assert.equal(r.code, 0, r.out.join('\n'));
   assert.deepEqual(edges(w.dir), ['sp:w/1>sp:w/2:manual:a:', 'sp:w/2>sp:w/1:manual:b:2']);
 });
+
+test('the reason of a link that is already there is kept, also when its gap changes', async () => {
+  const w = await W();
+  await w.run(['record', 'link', 'needs', 'sp:w/2', 'sp:w/1', '--why', 'first reason']);
+  await w.run(['record', 'link', 'needs', '--from', links(w.root, [{ consumer: 'sp:w/2', producer: 'sp:w/1', why: 'second reason' }])]);
+  assert.deepEqual(edges(w.dir), ['sp:w/2>sp:w/1:manual:first reason:']);
+  await w.run(['record', 'link', 'needs', '--from', links(w.root, [{ consumer: 'sp:w/2', producer: 'sp:w/1', why: 'third reason', lag: 2 }])]);
+  assert.deepEqual(edges(w.dir), ['sp:w/2>sp:w/1:manual:first reason:2']);
+});
+
+test('a file of more than 5000 entries is refused', async () => {
+  const w = await W();
+  const r = await w.run(['record', 'link', 'needs', '--from', links(w.root, Array.from({ length: 5001 }, () => ({ consumer: 'sp:w/2', producer: 'sp:w/1' })))]);
+  assert.equal(r.code, 2);
+  assert.match(r.err.join('\n'), /5001 entries, the limit is 5000/);
+  assert.deepEqual(edges(w.dir), []);
+});
+
+test('a loop made only of new entries is refused at the entry that closes it', async () => {
+  const w = await W();
+  const r = await w.run(['record', 'link', 'needs', '--from', links(w.root, [{ consumer: 'sp:w/2', producer: 'sp:w/1' }, { consumer: 'sp:w/3', producer: 'sp:w/2' }, { consumer: 'sp:w/1', producer: 'sp:w/3' }])]);
+  assert.equal(r.code, 2);
+  assert.match(r.out.join('\n'), /^entry 3: sp:w\/1 needs sp:w\/3 would close a loop/);
+  assert.deepEqual(edges(w.dir), []);
+});
+
+test('one file may remove a link and add its reverse', async () => {
+  const w = await W();
+  await w.run(['record', 'link', 'needs', 'sp:w/2', 'sp:w/1']);
+  const r = await w.run(['record', 'link', 'needs', '--from', links(w.root, [{ consumer: 'sp:w/1', producer: 'sp:w/2' }, { consumer: 'sp:w/2', producer: 'sp:w/1', remove: true }])]);
+  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.deepEqual(edges(w.dir), ['sp:w/1>sp:w/2:manual:added by hand:']);
+});
