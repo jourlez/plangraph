@@ -268,3 +268,60 @@ test('a task restored with a slot in its text is placed also when it had none be
   assert.equal(sprintOf(w, 'sp:w/2'), 1);
   assert.equal(fs.readFileSync(f, 'utf8'), text(slot('Ben', 1)));
 });
+
+test('a task linked to a second plan follows only the document its key names, for a move, a drop and check', async () => {
+  const other = plan(task(1, slot('Ana', 3)), task(3, slot('Ana', 2)));
+  const entries = (w: World): unknown => readStoreAt(w.dir).readKind('ref', { defaults: false }).filter((r) => r.key === 'sp:w/1').flatMap((r) => (r.plans as Array<{ plan: string; task: string }>).map((p) => [p.plan, p.task]));
+  // the row keeps its plans sorted by path: the other plan before the task's own (another task number, the same number), then after it
+  for (const [name, tasks, first] of [['o.md', '3', true], ['o.md', '1', true], ['z.md', '3', false]] as Array<[string, string, boolean]>) {
+    const OTHER = `docs/superpowers/plans/${name}`, { w, f } = await ingested(), o = path.join(w.root, OTHER), text = (body: string): string => plan(task(1, body), task(2, slot('Ana', 2)), task(3, slot('Ana', 3)));
+    fs.writeFileSync(o, other);
+    for (const cmd of [['ingest', 'plan', OTHER], ['record', 'link', 'plan', 'sp:w/1', OTHER, '--tasks', tasks]]) { const r = await w.run(cmd); assert.equal(r.code, 0, [...r.out, ...r.err].join('\n')); }
+    assert.deepEqual(entries(w), first ? [[OTHER, tasks], [NAME, '1']] : [[NAME, '1'], [OTHER, tasks]]);
+    assert.doesNotMatch(await w.text(['check']), /PLAN_SLOT_MISMATCH/);
+    const move = await w.run(['record', 'repair', 'sp:w/1', '--sprint', '2', '--reason', 'waits']);
+    assert.equal(move.code, 0, [...move.out, ...move.err].join('\n'));
+    assert.equal(fs.readFileSync(o, 'utf8'), other, 'a move leaves the other document as it is');
+    assert.equal(fs.readFileSync(f, 'utf8'), text(slot('Ana', 2)));
+    assert.doesNotMatch(await w.text(['check']), /PLAN_SLOT_MISMATCH/);
+    const drop = await w.run(['record', 'drop', 'sp:w/1', '--reason', 'client cut']);
+    assert.equal(drop.code, 0, [...drop.out, ...drop.err].join('\n'));
+    assert.equal(fs.readFileSync(o, 'utf8'), other, 'a drop leaves the other document as it is');
+    assert.equal(fs.readFileSync(f, 'utf8'), text(''));
+  }
+});
+
+test('a task whose reference row names no document of its own is left alone', async () => {
+  const { w, f, text, move } = await ingested(), refs = readStoreAt(w.dir).readKind('ref', { defaults: false }), COPY = 'docs/w.md';
+  const set = async (plans: unknown[]): Promise<void> => { openStore({ dir: w.dir, root: w.root }).writeKind('ref', refs.map((r) => (r.key === 'sp:w/2' ? { ...r, plans } : r)) as never); assert.equal((await w.run(['maintain', 'build'])).code, 0); };
+  fs.writeFileSync(path.join(w.root, COPY), text);
+  // another task of the plan, a file name that is no key, no task, and two documents that both fit
+  for (const plans of [[{ plan: NAME, task: '3' }], [{ plan: 'docs/a b.md', task: '2' }], [{ plan: NAME }], [{ plan: COPY, task: '2' }, { plan: NAME, task: '2' }]]) {
+    await set(plans);
+    assert.doesNotMatch(await w.text(['check']), /PLAN_SLOT_MISMATCH/);
+    assert.doesNotMatch(await move(), /plan documents/);
+    for (const x of [f, path.join(w.root, COPY)]) assert.equal(fs.readFileSync(x, 'utf8'), text);
+    assert.equal((await w.run(['record', 'repair', 'sp:w/2', '--sprint', '2', '--reason', 'back'])).code, 0);
+  }
+  await set([{ plan: 'docs/old/w.md', task: '2' }, { plan: NAME, task: '2' }]);
+  assert.match(await move(), /updated in 1 file/, 'a document that was moved: the one that is there');
+  assert.equal(fs.readFileSync(f, 'utf8'), text.replace('**Sprint:** 2', '**Sprint:** 3'));
+});
+
+test('check names the command that helps: reading a document again does not move a task that names no owner', async () => {
+  const text = (body: string): string => plan(task(1, body), task(2, slot('Ana', 2))), { w, f } = await ingested(text(slot('Ana', 1)));
+  put(w, text('**Sprint:** 2\n'));
+  assert.equal((await w.run(['ingest', 'plan', NAME, '--reassign'])).code, 0);
+  assert.equal(sprintOf(w, 'sp:w/1'), 1, 'ingest --reassign leaves it where it was');
+  const line = (await w.text(['check'])).split('\n').find((l) => l.includes('PLAN_SLOT_MISMATCH')) ?? '';
+  assert.match(line, /sp:w\/1: the plan document says sprint 2, the schedule says Ana, sprint 1; .*\(plangraph record repair sp:w\/1 --sprint 2 --reason TEXT\)$/);
+  assert.doesNotMatch(line, /--reassign/);
+  const move = await w.run(['record', 'repair', 'sp:w/1', '--sprint', '2', '--reason', 'as the plan says']);
+  assert.equal(move.code, 0, [...move.out, ...move.err].join('\n'));
+  assert.doesNotMatch(await w.text(['check']), /PLAN_SLOT_MISMATCH/);
+  assert.equal(fs.readFileSync(f, 'utf8'), text(slot('Ana', 2)));
+  put(w, text(slot('Ana', 1))); // with an owner line the document can be read again
+  assert.match(await w.text(['check']), /PLAN_SLOT_MISMATCH sp:w\/1: .*ingest plan \S+ --reassign/);
+  assert.equal((await w.run(['ingest', 'plan', NAME, '--reassign'])).code, 0);
+  assert.doesNotMatch(await w.text(['check']), /PLAN_SLOT_MISMATCH/);
+});

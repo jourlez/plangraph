@@ -7,6 +7,7 @@ import { openStore } from '../../lib/planstore.ts';
 import { checkRepoPath } from '../../lib/gitsafe.ts';
 import { assertInside, writeAtomicSafe } from '../../lib/fsafe.ts';
 import { ident, oneLine } from '../../lib/sanitize.ts';
+import { planSlugOf } from '../../lib/integrations/superpowers.ts';
 import { setSlots, slotsOf } from '../../lib/plan-slots.ts';
 import type { Slot } from '../../lib/plan-slots.ts';
 import type { Ctx } from '../context.ts';
@@ -14,10 +15,16 @@ import type { Ctx } from '../context.ts';
 type Row = Record<string, unknown>;
 const MAX_PLAN = 8 << 20;
 const current = (rows: ReadonlyArray<Row>): Map<string, Slot> => new Map(rows.filter((r) => (r.version ?? 'current') === 'current' && typeof r.owner === 'string' && Number.isInteger(r.sprint)).map((r) => [String(r.key), { owner: r.owner as string, sprint: r.sprint as number }]));
-/** The plan document (repository-relative) of each plan task, from the ref rows. Read before the schedule is written: records that cannot be read stop the command while nothing has changed. */
+const slugOf = (plan: string): string => { try { return planSlugOf(plan); } catch { return ''; } }; // a file name that cannot be a key: no key has an empty slug
+/** The plan document (repository-relative) of each plan task, from the ref rows. A row may name other plans too (`record link plan`): only the entry whose file name and task make the key is the task's own,
+ *  and a row without one has no document here. Of several such entries (a plan that was moved) the one that can be read counts; when that does not settle it, none does. Read before the schedule is written: records that cannot be read stop the command while nothing has changed. */
 export function planOf(ctx: Ctx): Map<string, string> {
   const out = new Map<string, string>();
-  for (const r of openStore(ctx).readKind('ref', { defaults: false }) as Row[]) { const p = Array.isArray(r.plans) ? (r.plans as Array<{ plan?: unknown } | null>)[0] : undefined; if (typeof p?.plan === 'string' && /^sp:[^/]+\/.+$/.test(String(r.key))) out.set(String(r.key), p.plan); }
+  for (const r of openStore(ctx).readKind('ref', { defaults: false }) as Row[]) {
+    const key = String(r.key), own = [...new Set((Array.isArray(r.plans) ? (r.plans as Array<{ plan?: unknown; task?: unknown } | null>) : []).flatMap((p) => (typeof p?.plan === 'string' && key === `sp:${slugOf(p.plan)}/${String(p.task)}` ? [p.plan] : [])))];
+    const [plan, more] = own.length > 1 ? own.filter((p) => readPlan(ctx, p) !== null) : own;
+    if (plan !== undefined && more === undefined) out.set(key, plan);
+  }
   return out;
 }
 /** A plan document inside the repository, or null (gone, a link, outside through a linked folder, not a file, too large): the caller says so and goes on. `exact`: the text holds every byte of the
@@ -75,7 +82,7 @@ export function planSlotMismatches(ctx: Ctx): string[] {
       const { owner, sprint } = stated.get(taskId(k)) ?? { owner: null, sprint: null }, s = now.get(k);
       const says = oneLine([...(owner === null ? [] : [owner]), ...(sprint === null ? [] : [`sprint ${sprint}`])].join(', '), 100);
       if (s === undefined) { if (owner !== null && sprint !== null) out.push(`PLAN_SLOT_MISMATCH ${ident(k, 120)}: the plan document says ${says}, the schedule does not hold the task; read the document again (plangraph ingest plan ${oneLine(rel, 160)})`); }
-      else if ((owner !== null && owner.toLowerCase() !== s.owner.toLowerCase()) || (sprint !== null && sprint !== s.sprint)) out.push(`PLAN_SLOT_MISMATCH ${ident(k, 120)}: the plan document says ${says}, the schedule says ${oneLine(s.owner, 80)}, sprint ${s.sprint}; read the document again to follow it (plangraph ingest plan ${oneLine(rel, 160)} --reassign) or record a move to rewrite it (plangraph record repair)`);
+      else if ((owner !== null && owner.toLowerCase() !== s.owner.toLowerCase()) || (sprint !== null && sprint !== s.sprint)) out.push(`PLAN_SLOT_MISMATCH ${ident(k, 120)}: the plan document says ${says}, the schedule says ${oneLine(s.owner, 80)}, sprint ${s.sprint}; ${owner === null ? `the document names no owner, so reading it again does not move the task: record the move (plangraph record repair ${ident(k, 120)} --sprint ${sprint} --reason TEXT)` : `read the document again to follow it (plangraph ingest plan ${oneLine(rel, 160)} --reassign) or record a move to rewrite it (plangraph record repair)`}`);
     }
   }
   return out;
