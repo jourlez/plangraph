@@ -8,6 +8,7 @@ import path from 'node:path';
 import { openStore } from '../../lib/planstore.ts';
 import type { Kind } from '../../lib/planstore.ts';
 import { ident, oneLine } from '../../lib/sanitize.ts';
+import { storedKeys } from './drop.ts';
 import { assertInside } from '../../lib/fsafe.ts';
 import { readCapped } from '../../lib/jsonl.ts';
 import { regexSafe } from '../../lib/regexsafe.ts';
@@ -102,7 +103,7 @@ function spWrite(ctx: Ctx, next: Array<[Kind, Rec[], Rec[]]>): number {
  * written. A stored path that is gone (the plan was moved or renamed) or names the same file keeps today's behaviour: the keys follow the plan. */
 function applyWas(ctx: Ctx, SP: typeof import('../../lib/integrations/superpowers.ts'), parsed: { slug: string }, newRel: string, wasArg: string): void {
   const was = normalized(checkRepoPath(normalized(wasArg))), oldEpic = `sp:${SP.planSlugOf(was)}`, newEpic = `sp:${parsed.slug}`;
-  const tickets = spRead(ctx, 'ticket').map((t) => String(t.key)), map = new Map<string, string>();
+  const tickets = storedKeys(openStore(ctx)), map = new Map<string, string>();
   if (!tickets.includes(oldEpic)) throw usage(`--was ${oneLine(was, 120)}: no stored plan ${oneLine(oldEpic, 120)}`);
   if (oldEpic !== newEpic) {
     if (tickets.some((k) => k === newEpic || k.startsWith(`${newEpic}/`))) throw usage(`${oneLine(newEpic, 120)} already holds tasks: --was moves the old plan's tickets onto a new key`);
@@ -114,7 +115,7 @@ function applyWas(ctx: Ctx, SP: typeof import('../../lib/integrations/superpower
 function applyRenumber(ctx: Ctx, SP: typeof import('../../lib/integrations/superpowers.ts'), slug: string, file: string): void {
   const real = spFile(ctx, file, 'renumber map').real;
   let raw: unknown; try { raw = JSON.parse(SP.readSpFile(real, { max: 1 << 20 })); } catch { throw usage('--renumber needs a JSON object that maps old task ids to new ones, such as {"3":"4"}'); }
-  const ID = /^[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*$/, epic = `sp:${slug}`, have = new Set(spRead(ctx, 'ticket').map((t) => String(t.key))), map = new Map<string, string>();
+  const ID = /^[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*$/, epic = `sp:${slug}`, have = new Set(storedKeys(openStore(ctx))), map = new Map<string, string>();
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw usage('--renumber needs a JSON object that maps old task ids to new ones, such as {"3":"4"}');
   for (const [o, n] of Object.entries(raw as Record<string, unknown>)) {
     if (typeof n !== 'string' || !ID.test(o) || !ID.test(n)) throw usage('--renumber ids are task ids such as 3 or 5.1');

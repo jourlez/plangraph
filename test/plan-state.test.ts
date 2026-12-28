@@ -286,3 +286,33 @@ test('a marked task whose row is too large for a tombstone stays, and the line s
   assert.match(await ingest(w, f), /^mark ignored: sp:w\/2 stays in the plan \(its row is too large to keep as a tombstone \(over 6000 characters\)\)$/m);
   assert.deepEqual(keys(w), ['sp:w/1', 'sp:w/2']);
 });
+
+test('a renamed or renumbered plan keeps its marks: the task stays out while marked, and comes back under its new key', async () => {
+  for (const how of ['--was', '--renumber', 'record rename']) {
+    const w = await makeWorld({ tickets: [] });
+    const body = (id: string, m: string): string => plan(task(1), text(2, { body: m }), task(3)).replace('### Task 2:', `### Task ${id}:`);
+    const f = put(w, 'w', body('2', '')), other = put(w, 'x', plan(text(1, { consumes: 'sp:w/2' }), task(2)));
+    await ingest(w, f); await ingest(w, other);
+    assert.equal((await w.run(['record', 'link', 'needs', 'sp:w/3', 'sp:w/2'])).code, 0);
+    put(w, 'w', body('2', SAME));
+    await ingest(w, f);
+    const renum = how === '--renumber', name = renum ? 'w' : 'v', id = renum ? '7' : '2', key = `sp:${name}/${id}`, one = `sp:${name}/1`, three = `sp:${name}/3`;
+    let args: string[] = [];
+    if (renum) { fs.writeFileSync(path.join(w.root, 'map.json'), '{"2":"7"}'); args = ['--renumber', 'map.json']; }
+    else fs.rmSync(path.join(w.root, f));
+    if (how === '--was') args = ['--was', f];
+    if (how === 'record rename') assert.equal((await w.run(['record', 'rename', 'sp:w', 'sp:v'])).code, 0);
+    const g = put(w, name, body(id, SAME)), r = await w.run(['ingest', 'plan', g, ...args]);
+    assert.equal(r.code, 0, [...r.out, ...r.err].join('\n'));
+    assert.deepEqual(keys(w), [one, three, 'sp:x/1', 'sp:x/2'].sort(), how);
+    assert.deepEqual(marksOf(readStoreAt(w.dir).readKind('meta', { defaults: false })), new Map([[key, { kind: 'removed', into: one }]]), how);
+    assert.deepEqual(edges(w), [`${three} > ${one}`, `sp:x/1 > ${one}`].sort(), how);
+    put(w, name, body(id, ''));
+    const out = await ingest(w, g);
+    assert.match(out, new RegExp(`^restored: ${key}$`, 'm'), how);
+    assert.match(out, new RegExp(`^link not moved back: ${three} needs ${one} \\(it was a link of ${key};`, 'm'), how);
+    assert.deepEqual(keys(w), [one, key, three, 'sp:x/1', 'sp:x/2'].sort(), how);
+    assert.ok(placed(w).includes(key), `${how}: its slot is back`);
+    assert.equal((readStoreAt(w.dir).readKind('ticket', { defaults: false }) as Array<Record<string, unknown>>).find((t) => t.key === key)?.epic, `sp:${name}`, how);
+  }
+});

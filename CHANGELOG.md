@@ -23,6 +23,7 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 - `try` and `record repair` (with `--find` and `--relieve`) refused or never offered a sprint the schedule already used when `end_sprint` in `config.json` was lower (`OUT_OF_RANGE`). The range now ends at the later of `end_sprint` and the last placed sprint, as `forecast` already did.
 - `record link needs A B --remove` refused a stored link when one of its ends had been dropped (`no such ticket`).
+- `record rename`, `ingest plan --was` and `ingest plan --renumber` left a dropped task on its old key, with the links other plans hold on it (`--renumber` of a dropped task was refused). It is renamed with the others.
 
 ## [4.6.2] - 2026-12-24
 

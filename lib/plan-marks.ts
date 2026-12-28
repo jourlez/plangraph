@@ -27,6 +27,13 @@ export function mergeTarget(marks: ReadonlyMap<string, { into?: string }>, isLiv
 }
 /** The note of a link that was moved from `key` to the task it was merged into: ` (was KEY)` always fits, the text before it is cut. */
 export const movedNote = (note: string, key: string, max = 120): string => { const tail = `(was ${key})`; return `${oneLine(note, Math.max(1, max - tail.length - 1))} ${tail}`.trim(); };
+/** The marks after a key rename: the marked tasks and the tasks they were merged into; the same map when no mark names a renamed key. */
+export function renameMarks(marks: ReadonlyMap<string, PlanMark>, map: ReadonlyMap<string, string>): ReadonlyMap<string, PlanMark> {
+  if (![...marks].some(([k, m]) => map.has(k) || (m.into !== undefined && map.has(m.into)))) return marks;
+  return new Map([...marks].map(([k, m]) => [map.get(k) ?? k, m.into === undefined ? m : { ...m, into: map.get(m.into) ?? m.into }]));
+}
+/** A link's note after a key rename: the `(was KEY)` that movedNote wrote names the new key. */
+export const renameNote = (note: string, map: ReadonlyMap<string, string>): string => note.replace(/\(was ([^\s()]+)\)/g, (all, k: string) => (map.has(k) ? `(was ${map.get(k)})` : all));
 /** The meta rows with the marks replaced by `marks`; every other row is kept as it is. */
 export function withMarks(meta: ReadonlyArray<MetaRow>, marks: ReadonlyMap<string, PlanMark>): MetaRow[] {
   const rest = meta.filter((r) => !(typeof r.k === 'string' && r.k.startsWith(PREFIX)));

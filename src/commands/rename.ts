@@ -2,6 +2,7 @@
 import { rekey, RekeyError } from '../../lib/store2/rekey.ts';
 import { openStore } from '../../lib/planstore.ts';
 import { oneLine } from '../../lib/sanitize.ts';
+import { storedKeys } from './drop.ts';
 import { isTicketKey } from './keys.ts';
 import { needBrain, usage } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
@@ -14,7 +15,7 @@ function rename(ctx: Ctx, args: Args<{ 'dry-run'?: boolean }>): number {
   if (!isTicketKey(oldKey) || !isTicketKey(newKey)) throw usage('record rename needs two ticket keys: plangraph record rename OLD NEW [--dry-run]');
   if (oldKey === newKey) throw usage('OLD and NEW are the same key');
   if (isPlanKey(oldKey) !== isPlanKey(newKey)) throw usage('a plan key (sp:SLUG) renames to a plan key, a task key to a task key');
-  const tickets = openStore(ctx).readKind('ticket', { defaults: false }).map((t) => String(t.key)), map = new Map<string, string>();
+  const tickets = storedKeys(openStore(ctx)), map = new Map<string, string>();
   for (const k of tickets) { if (k === oldKey) map.set(k, newKey); else if (isPlanKey(oldKey) && k.startsWith(`${oldKey}/`)) map.set(k, `${newKey}${k.slice(oldKey.length)}`); }
   if (!map.has(oldKey)) throw usage(`unknown ticket ${oneLine(oldKey, 120)}`);
   for (const n of map.values()) if (tickets.includes(n) && !map.has(n)) throw usage(`${oneLine(n, 120)} already exists`);

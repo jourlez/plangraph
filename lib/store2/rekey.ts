@@ -1,6 +1,9 @@
 // Renames ticket and epic keys everywhere they are stored, in one pass (docs/FORMAT.md; Task 13 of the launch audit). See the table in the plan for the places.
 import path from 'node:path';
-import { readDataCapped } from '../jsonl.ts';
+import { presentDataFile, readDataCapped } from '../jsonl.ts';
+import { marksOf, renameMarks, renameNote, withMarks } from '../plan-marks.ts';
+import { canonFile, parseJsonlText, SCHEMAS } from '../store.ts';
+import type { Schema } from '../store.ts';
 import { nodeUri, parseNodeUri } from '../graph/uri.ts';
 import { currentVersion, eventFiles, readSchedule, runFiles, setCurrent, writeSchedule } from './batches.ts';
 import { nodePath } from './layout.ts';
@@ -30,9 +33,17 @@ export function rekey(root: string, map: ReadonlyMap<string, string>, opts: Reke
     if (to.startsWith('pg:')) { const u = parseNodeUri(to); if (u && KEYED.has(u.type) && map.has(u.id)) return nodeUri(u.type, map.get(u.id) as string); }
     return to;
   };
+  const mapLink = (l: unknown): unknown => {
+    if (!isObj(l) || typeof l.to !== 'string') return l;
+    const to = mapTo(l.to), note = isObj(l.attrs) && typeof l.attrs.note === 'string' ? l.attrs.note : null, next = note === null ? null : renameNote(note, map);
+    return to === l.to && next === note ? l : { ...l, to, ...(next !== note ? { attrs: { ...(l.attrs as Record<string, unknown>), note: next } } : {}) };
+  };
+  // the ticket row a tombstone keeps (`record drop`): it is restored only when its key is the key of its node
+  const mapDropped = (text: string): string => { try { const r = JSON.parse(text) as unknown; return isObj(r) ? JSON.stringify({ ...r, ...(typeof r.key === 'string' ? { key: mapKey(r.key) } : {}), ...(typeof r.epic === 'string' ? { epic: mapKey(r.epic) } : {}) }) : text; } catch { return text; } };
   function rewrite(kind: string, n: Node): Node {
     const o: Node = { ...n };
-    if (Array.isArray(o.links)) o.links = (o.links as unknown[]).map((l) => (isObj(l) && typeof l.to === 'string' && mapTo(l.to) !== l.to ? { ...l, to: mapTo(l.to) } : l));
+    if (Array.isArray(o.links)) o.links = (o.links as unknown[]).map(mapLink);
+    if (kind === 'ticket' && typeof o.dropped_row === 'string') o.dropped_row = mapDropped(o.dropped_row);
     if (Array.isArray(o.xrefs)) o.xrefs = (o.xrefs as unknown[]).map((x) => (isObj(x) && x.sys !== 'alias' && typeof x.xid === 'string' && map.has(x.xid) ? { ...x, xid: map.get(x.xid) } : x));
     if (kind === 'ticket' && typeof o.epic === 'string' && map.has(o.epic)) o.epic = map.get(o.epic);
     if (isObj(o.fp_prods)) o.fp_prods = Object.fromEntries(Object.entries(o.fp_prods).map(([k, v]) => [mapKey(k), v]));
@@ -69,6 +80,11 @@ export function rekey(root: string, map: ReadonlyMap<string, string>, opts: Reke
     }
     for (const p of removes) tx.remove(p);      // removals first: in a chain the new path of one node is the old path of another
     for (const w of writes) tx.write(w.rel, w.text);
+    const metaFile = path.join(root, 'meta.jsonl'); // the marks of the tasks a plan text took out (lib/plan-marks.ts)
+    if (presentDataFile(metaFile)) {
+      const rows = parseJsonlText(readDataCapped(metaFile, 64 << 20), 'meta.jsonl'), was = marksOf(rows), now = renameMarks(was, map);
+      if (now !== was) tx.write('meta.jsonl', canonFile(withMarks(rows, now) as typeof rows, SCHEMAS['meta.jsonl'] as Schema));
+    }
     for (const f of eventFiles(root)) {          // events: rewrite `task`, keep every other line as it is
       const lines = readDataCapped(path.join(root, f.rel), 64 << 20).split('\n'); let hit = 0;
       const next = lines.map((line) => { try { const row = JSON.parse(line) as unknown; if (isObj(row) && typeof row.task === 'string' && map.has(row.task)) { hit++; return canon({ ...row, task: map.get(row.task) }); } } catch { /* a bad line stays */ } return line; });

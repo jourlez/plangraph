@@ -22,6 +22,8 @@ const COLS = DROP_COLS;
 export const isDropped = (r: Row): boolean => r.state === 'dropped';
 export const isCurrent = (r: Row): boolean => (r.version ?? 'current') === 'current';
 const current = isCurrent;
+/** Every key a rename moves: the tickets of the plan and the tasks that are out of it. */
+export const storedKeys = (store: ReturnType<typeof openStore>): string[] => [...new Set([...store.readKind('ticket', { defaults: false }) as Row[], ...(store.readKind('ref', { defaults: false }) as Row[]).filter(isDropped)].map((r) => String(r.key)))];
 export const droppedRow = (r: Row): Row | null => { try { const t = JSON.parse(String(r.dropped_row)) as unknown; return t !== null && typeof t === 'object' && (t as Row).key === r.key ? t as Row : null; } catch { return null; } };
 
 /** `dropped 2026-12-09: <fenced reason> (...)` for a key that is a tombstone, else null; used by `ticket KEY` for a key that is not in the plan. */
