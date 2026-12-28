@@ -2,20 +2,20 @@
 
 The same server also carries five approval tools that do write, each behind Claude Code's own prompt on every call: see [Approval tools](#approval-tools-they-write-behind-a-prompt-on-every-call). Everything else on this page is about the read-only tools.
 
-`mcp/plangraph-mcp.ts` is a small MCP server (stdio) with seven read-only tools, `ticket`, `status`, `graph`, `check`, `forecast`, `try` (dry run only)
-and `flow` (the read form `flow next`), and two read-only resource templates. They are exactly the registry's read commands that an agent benefits from
+`mcp/plangraph-mcp.ts` is a small MCP server (stdio) with nine read-only tools, `ticket`, `status`, `graph`, `check`, `forecast`, `try` (dry run only),
+`flow` (the read form `flow next`), `deployments` and `changes` (two forms of `trace`: section [History answers](#history-answers-deployments-and-changes)), and two read-only resource templates. They are exactly the registry's read commands that an agent benefits from
 (the command registry marks them for MCP); every write command (`ingest`, `record`, `docs build`, `setup`, `maintain`, `record repair`, `flow claim|progress|done|link`) is
 absent from them. The only writers are the five approval tools below, each behind a prompt. The plugin bundles it in `mcp/servers.json` (declared in `plugin.json` as `mcpServers`; there is no `.mcp.json` at the repository root, which Claude Code would load as a broken project server), and it is opt-in:
 the plugin option `mcp` defaults to `off` (the benchmark ruling in docs/BENCHMARK.md: no benefit measured, +25 percent cost in the coding arm).
 Turn it on with `/plugin configure plangraph@plangraph-marketplace` (`mcp` = `on`).
 Start it through `mcp/entry.js`, which is plain JavaScript: on a Node below the floor (26.0) it answers the handshake with no tools and an `instructions` line that says to install Node 26, instead of exiting, because Claude Code reports a server that exits at once as a failed connection in every session. On a supported Node it loads `mcp/plangraph-mcp.ts`.
 
-Known gaps: the server implements the handshake-era `initialize` flow and not `server/discover` (section Protocol); the seven-tool server was exercised by its test suite and a test client, and in a live Claude Code session (`claude mcp list` showed it connected).
+Known gaps: the server implements the handshake-era `initialize` flow and not `server/discover` (section Protocol); the server with its first seven tools was exercised by its test suite and a test client, and in a live Claude Code session (`claude mcp list` showed it connected); `deployments` and `changes` were exercised by the test suite only (`test/history-answers.test.ts`).
 
-It duplicates part of the CLI. `plangraph ticket KEY`, `plangraph status`, `plangraph graph KEY`, `plangraph check`, `plangraph forecast`, `plangraph try KEY ...` and `plangraph flow next` answer
+It duplicates part of the CLI. `plangraph ticket KEY`, `plangraph status`, `plangraph graph KEY`, `plangraph check`, `plangraph forecast`, `plangraph try KEY ...`, `plangraph flow next`, `plangraph trace APP --deployments` and `plangraph trace REPO --changes --since DATE` answer
 through Bash with the same bytes. Turn it on only if your own evals show the MCP condition is no worse than the CLI (success within noise,
 median total tokens not worse by more than 25%). Two reasons you might: a client with no
-shell, or a locked-down session where you would rather grant seven read-only tools than `Bash(plangraph *)`.
+shell, or a locked-down session where you would rather grant nine read-only tools than `Bash(plangraph *)`.
 
 ## Turning it on or off, or on without the plugin
 
@@ -67,6 +67,8 @@ eval plan), so other servers do not skew the token counts.
 | `forecast` | `verbose` | `plangraph forecast [-v]`: delivery forecast from history; refuses on thin history |
 | `try` | `key`, `to`, `sprint`, `earlier`, `owner_change`, `slip`, `strict`, `verbose` | `plangraph try KEY [--to P] [--sprint N] [flags] [-v]`, never `record repair`, `--apply-plan` or `--write` |
 | `flow` | `for`, `limit` | `plangraph flow next [--for PERSON] [--limit N]`: tasks in state `ready` (events, dependencies and closed status through `lib/flow`), the person's own first, then by sprint and key; default 5, at most 50 |
+| `deployments` | `app`, `verbose` | `plangraph trace APP --deployments [-v]`: what was deployed to an app and when ([History answers](#history-answers-deployments-and-changes)) |
+| `changes` | `repo`, `since`, `until`, `verbose` | `plangraph trace REPO --changes --since DATE [--until DATE] [-v]`: the commits and pull requests of a repository in a period |
 
 `status` and `flow` call the libraries on the model read from the plan files (`lib/model.ts`, `lib/extras.ts`); they do
 not run a command and write nothing (no index is written; the index is opened read-only for the fingerprint of `status`). Every tool has the bare
@@ -78,6 +80,25 @@ not run a command and write nothing (no index is written; the index is opened re
 free text inside the `data` of a verbose call is fenced inline (`<untrusted n="..">..</untrusted>`) exactly as in the text. `resource_link`
 entries (`plangraph://node/...`) carry the bulk detail: the nodes of a `graph` answer and the ready tasks of `flow`. `detail` is `concise` (default) or `detailed`.
 The server `instructions` (1,500 characters at most) lead with search keywords.
+
+## History answers: `deployments` and `changes`
+
+Two tools answer from the history tier (the rows `plangraph ingest source` loaded), not from the plan. Each runs one form of `trace` and returns its text; `docs/QUERY.md` (sections "Deployments of an app" and "Changes of a repository over a period") describes the answers line by line.
+
+| tool | argument | meaning |
+|---|---|---|
+| `deployments` | `app` (required) | a resource id, such as `azure:<subscription id>/<app name>`, or the name of one app; at most 300 characters |
+| | `verbose` | `true`: the newest 100 records instead of 10, and the `--json` data as `structuredContent.data` |
+| `changes` | `repo` (required) | a repo id, such as `azure-devops/<org>/<project>/<repo>`, or the name of one repository; at most 300 characters |
+| | `since` (required) | first day of the period, `YYYY-MM-DD`, counted in UTC |
+| | `until` | last day of the period, `YYYY-MM-DD`; default today |
+| | `verbose` | `true`: the newest 100 commits and 100 pull requests instead of 15 each, and the data |
+
+- **How old the data is.** The last line of every answer is `refreshed:`, with the last run of each source the rows come from: `azure` and `ado` for `deployments` (the records, and the pipeline runs they are matched against); `git` and the source of the repository's host (`ado` or `github`) for `changes`. A source reads `<name> 2026-12-27T05:12Z (full run)`, with `delta` for a run that read only what changed and `, N errors` when that run reported errors, or `<name> never refreshed` when it never ran. The line is also printed when nothing was found, so "no record" can be told from "never loaded". A run limited with `--unit` counts as the last run of its source: the line states when the source last ran, not that every unit was read then.
+- **Bounded.** 10 deployments, or 15 commits and 15 pull requests, newest first (100 with `verbose`); the counts in the first line are exact, and one line `... N more ...` says what was left out. Every line is cut to a fixed width, the short answer is at most 40 lines, and the server cuts any tool text at 256 KB.
+- **People are person ids** (`person:<slug>`), as in `trace`; no name or address is printed. Text from the sources (commit subjects, pull request titles, tool and branch names) is untrusted: it is printed on its own line with every angle bracket replaced, so it cannot open or close a fence.
+- **Nothing found is an answer**, not an error: `isError` is false and `structuredContent` is `{ key, exit: 1 }` (`key` is the `app` or `repo` as given). A name that several apps or repositories have is answered with their ids. A bad argument (no `since`, a date that is not a calendar day, an unknown argument) is `isError: true` with one fixed line, and no command runs.
+- **Read-only.** Both read the index and write nothing (`test/history-answers.test.ts` compares every file of the graph directory before and after). A stale index is refused like every reader: the answer is then the one line that says to run `plangraph maintain build`.
 
 `graph`: `key` is a ticket key or a canonical `pg:<type>/<id>` URI (a bare id of another node type must be given as the URI; this also
 keeps every non-graph node id out of reach). `rel` is known relation names, comma separated; `depth` is 1 to 20.
@@ -122,7 +143,7 @@ the same text as `plangraph graph pg:<type>/<id>` (node form: depth 1; graph for
 `encodeURIComponent` writes it, one spelling per node; `{type}` is a node type; the id follows the graph id rule. A URI outside this
 grammar (other scheme or path, wrong encoding, unknown or repeated query key, `rel` or `depth` out of range, a query on the node form)
 gets -32602 "resource URI is not in the grammar"; a node that is not in the graph gets -32002 "resource not found". Both messages are
-fixed and never repeat the input. The `tools/list` reply is bounded at 2,700 characters (currently 2,659) (`test/bench-mcp.ts` and `test/mcp-tools.test.ts` fail above it).
+fixed and never repeat the input. The `tools/list` reply is bounded at 3,500 characters (currently 3,497; 2,700 and 2,659 before `deployments` and `changes`) (`test/bench-mcp.ts` and `test/mcp-tools.test.ts` fail above it).
 
 Not exposed: `--jira FILE` (a path), `--dir`, `--json`, and every command that writes. The bulk forms `plangraph status --ready --person NAME
 --sprint N` and `plangraph try --relieve NAME --sprint N` are read-only and bounded, but they are CLI-only on purpose: adding their
@@ -184,7 +205,7 @@ Read on 2026-11-26 at modelcontextprotocol.io (basic, basic/versioning, server/d
 |---|---|---|
 | `server/discover` | MUST for a server of the modern era ("Servers MUST implement server/discover"); a handshake-era server may skip it: versioning's matrix lists Legacy server with Dual-era client as "Works" (stdio: the probe returns a non-modern error and the client falls back to `initialize`), and a server "MAY" implement both eras | not implemented; -32601 is the answer the fallback needs (replayed from a live Claude Code 2.1.329 capture in `test/mcp.test.ts`). A modern-only client fails against this server (the matrix says so). Required before claiming 2026-07-28 |
 | `ttlMs` and `cacheScope` | MUST appear on `complete` results of `server/discover`, `tools/list`, `resources/list`, `resources/templates/list`, `resources/read` for modern results; `ttlMs` absent is read as 0 and "should only occur in older server versions"; `cacheScope` is `public` or `private` | not sent: handshake-era results do not carry them, and the handshake-era revisions do not define them. Needed together with `server/discover` and `resultType: "complete"` (also MUST in modern results) |
-| `outputSchema` | optional; if given, the server MUST return conforming `structuredContent` and clients SHOULD validate | the bare object type on all seven tools, so a client cannot validate more than that |
+| `outputSchema` | optional; if given, the server MUST return conforming `structuredContent` and clients SHOULD validate | the bare object type on all nine tools, so a client cannot validate more than that |
 | `structuredContent` | optional; a tool that returns it SHOULD also return the JSON (text) in a text block | `{ key, exit }` on every reply, never a copy of the text; the text is the compact CLI or digest text (unverified: whether a client needs more) |
 | `resource_link` | optional ("MAY") | graph, flow |
 | `readOnlyHint` | optional annotation, untrusted unless the server is trusted | `true` on every tool |
@@ -197,7 +218,7 @@ MCP `env`, and `claude plugin validate` checks it from 2.1.281); the server also
 ## Verified against a live client
 
 The observations below were made on 2026-11-22 with an off-by-default package of four tools and no bundling. They were not repeated for the bundled
-`.mcp.json`, the seven tools or the `mcp` option (unverified); `claude plugin details` lists one MCP server for the plugin.
+`.mcp.json`, the tools or the `mcp` option (unverified); `claude plugin details` lists one MCP server for the plugin.
 
 Claude Code 2.1.329 (the native CLI), in an isolated config (`CLAUDE_CONFIG_DIR` and `HOME` set to a temporary directory), 2026-11-22:
 
@@ -224,14 +245,14 @@ and any other MCP client.
 
 ## Token cost (measured, with limits)
 
-`node test/bench-mcp.ts` (2026-11-28; approval tool rows 2026-12-16). The plan is the token benchmark's synthetic one (test/bench-tokens.ts: 1400 tickets). Of its questions, the ones that `ticket` answers are measured against the CLI; `try` has no benchmark question, so one dry run is listed for size only.
+`node test/bench-mcp.ts` (2026-11-28; approval tool rows 2026-12-16; the rows of `deployments` and `changes` 2026-12-28). The plan is the token benchmark's synthetic one (test/bench-tokens.ts: 1400 tickets). Of its questions, the ones that `ticket` answers are measured against the CLI; `try` has no benchmark question, so one dry run is listed for size only.
 
 <!-- MCP-BENCH:START -->
 Tokenizer: est tok = ceil(chars/4) x 1 (test/token-calibration.json, unverified). Bytes are exact.
 
 | up-front item | bytes | est tok |
 |---|--:|--:|
-| tool definitions (JSON of the 7 tools) | 2615 | 654 |
+| tool definitions (JSON of the 9 tools) | 3453 | 864 |
 | - try | 498 | 125 |
 | - ticket | 368 | 92 |
 | - graph | 467 | 117 |
@@ -239,8 +260,10 @@ Tokenizer: est tok = ceil(chars/4) x 1 (test/token-calibration.json, unverified)
 | - flow | 299 | 75 |
 | - check | 256 | 64 |
 | - forecast | 266 | 67 |
-| tools/list reply line | 2659 | 665 |
-| initialize reply line | 609 | 153 |
+| - deployments | 369 | 93 |
+| - changes | 467 | 117 |
+| tools/list reply line | 3497 | 875 |
+| initialize reply line | 640 | 160 |
 | approval tool definitions (JSON of the 5 tools, listed when PLANGRAPH_CONSENT_TOOLS=on) | 2556 | 639 |
 | - trust_site | 496 | 124 |
 | - connect_site | 663 | 166 |
@@ -258,11 +281,11 @@ Tokenizer: est tok = ceil(chars/4) x 1 (test/token-calibration.json, unverified)
 | | total | 5908 | | | 6783 | 875 | | |
 <!-- MCP-BENCH:END -->
 
-The `tools/list` reply stays under the 2,700-character bound (`test/mcp-tools.test.ts`, `test/bench-mcp.ts`).
+The `tools/list` reply stays under the 3,500-character bound (`test/mcp-tools.test.ts`, `test/bench-mcp.ts`). The bound was 2,700 for seven tools; `deployments` and `changes` cost 369 and 467 bytes.
 
 Reading it:
 
-- Up front: about 820 est tok of tool definitions (seven tools with output schemas) per session on a client that loads them eagerly, against 0 for the CLI (whose cost is
+- Up front: about 875 est tok of tool definitions (nine tools with output schemas; the `tools/list` reply line of the table) per session on a client that loads them eagerly, against 0 for the CLI (whose cost is
   the card and the skill descriptions, paid either way). Claude Code 2.1.329
   was seen to defer them (above): it pays a short entry until the model selects the tools with `ToolSearch`, then the definitions of
   the selected tools. The size of that entry is not measured here; the table is the eager-client cost.

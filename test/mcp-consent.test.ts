@@ -66,11 +66,11 @@ test('tools/list: the five approval tools carry _meta requiresUserInteraction tr
   const req_ = Object.fromEntries(off.result.tools.map((t: { name: string; inputSchema: { required: string[] } }) => [t.name, t.inputSchema.required]));
   assert.deepEqual(req_, { trust_site: ['site'], connect_site: ['site', 'folder'], approve_alias: ['alias', 'folder'], init_workspace: ['folder'], apply_hardening: ['settings_file'] });
   const [init, on] = await session([req(1, 'tools/list')], { ...env, PLANGRAPH_MCP: 'on' }, root);
-  assert.deepEqual(on.result.tools.slice(0, TOOLS.length), JSON.parse(JSON.stringify(TOOLS)), 'the seven read-only tools come first, unchanged');
+  assert.deepEqual(on.result.tools.slice(0, TOOLS.length), JSON.parse(JSON.stringify(TOOLS)), 'the read-only tools come first, unchanged');
   assert.equal(on.result.tools.length, TOOLS.length + CONSENT_TOOLS.length);
   assert.equal(init.result.instructions, `${INSTRUCTIONS} ${CONSENT_NOTE}`);
   assert.ok(init.result.instructions.length <= 1500);
-  // the size bound of the approval tools: what a session without tool search loads up front (the read-only bound, 2,700, is test/mcp-tools.test.ts)
+  // the size bound of the approval tools: what a session without tool search loads up front (the read-only bound, 3,500, is test/mcp-tools.test.ts)
   assert.ok(JSON.stringify(CONSENT_TOOLS).length <= 2700, `the approval tools are ${JSON.stringify(CONSENT_TOOLS).length} characters`);
 });
 

@@ -33,11 +33,11 @@ test('mcp/servers.json passes the project directory and keeps the option variabl
   assert.deepEqual(s.mcpServers.plangraph.env, { PLANGRAPH_MCP_OPTION: '${user_config.mcp}', PLANGRAPH_PROJECT_DIR: '${CLAUDE_PROJECT_DIR}', PLANGRAPH_CONSENT_TOOLS: 'on' });
 });
 
-test('started outside the project, with PLANGRAPH_PROJECT_DIR set: seven tools and a plan', async () => {
+test('started outside the project, with PLANGRAPH_PROJECT_DIR set: nine tools and a plan', async () => {
   const proj = project(), elsewhere = tmp();
   const r = await session(elsewhere, { PLANGRAPH_PROJECT_DIR: proj });
   assert.equal(r.code, 0);
-  assert.equal(r.list.result.tools?.length, 7);
+  assert.equal(r.list.result.tools?.length, 9);
   assert.ok(!String(r.init.result.instructions).includes('no graph directory'));
 });
 
@@ -51,7 +51,7 @@ test('started outside the project, variable unset: no tools and the fixed "no gr
 test('the variable names a directory without a plan: the working directory is used', async () => {
   const proj = project(), empty = tmp();
   const r = await session(proj, { PLANGRAPH_PROJECT_DIR: empty });
-  assert.equal(r.list.result.tools?.length, 7);
+  assert.equal(r.list.result.tools?.length, 9);
 });
 
 test('projectCwd: unset, empty, relative, missing or plan-less values return the working directory; a project with a plan is returned', async () => {
