@@ -68,8 +68,18 @@ async function traceAcross(ctx: Ctx, id: string, depth: number | undefined, args
   return 0;
 }
 
-async function trace(ctx: Ctx, args: Args<{ depth?: number; type?: string[]; direction?: string; plan?: boolean; owners?: boolean; rel?: string[]; suggest?: boolean; files?: boolean }>): Promise<number> {
+async function trace(ctx: Ctx, args: Args<{ depth?: number; type?: string[]; direction?: string; plan?: boolean; owners?: boolean; rel?: string[]; suggest?: boolean; files?: boolean; deployments?: boolean; changes?: boolean; since?: string; until?: string }>): Promise<number> {
   const id = args.positionals[0] as string, dir = args.values.direction ?? 'both', depth = num(args.values.depth, 'depth', 1, 8);
+  const v = args.values;
+  if (v.deployments || v.changes) { // the two answers that stand alone (src/commands/history-answers.ts): no edges, so no option of the walk applies
+    if (v.deployments && v.changes) throw usage('--deployments and --changes are two answers: ask for one');
+    if (v.depth !== undefined || v.type?.length || v.direction !== undefined || v.plan || v.owners || v.rel?.length || v.suggest || v.files) throw usage('--deployments and --changes take only -v, and --changes its --since and --until');
+    const answers = await import('./history-answers.ts'), long = (v as { verbose?: boolean }).verbose === true;
+    if (v.deployments) { if (v.since !== undefined || v.until !== undefined) throw usage('--since and --until go with --changes'); return answers.deploymentsAnswer(ctx, id, long); }
+    if (v.since === undefined) throw usage('--changes needs --since DATE, such as --since 2026-06-01');
+    return answers.changesAnswer(ctx, id, v.since, v.until, long);
+  }
+  if (v.since !== undefined || v.until !== undefined) throw usage('--since and --until go with --changes');
   if (!['in', 'out', 'both'].includes(dir)) throw usage('--direction is in, out or both');
   if (args.values.plan) {
     if (args.values.direction !== undefined) throw usage('--plan follows both directions: --direction goes with the history trace alone');
@@ -189,8 +199,8 @@ export async function historyTicket(ctx: Ctx, key: string, long = false): Promis
 export const commands: CommandMap = {
   find: { run: find as never, positionals: [1, 1], writes: 'none', guard: 'soft', options: { kind: { type: 'string', multiple: true }, limit: { type: 'integer' } },
     summary: 'TEXT [--kind K]... [--limit N]: find one text across every history kind (ticket keys, repos, commits, pull requests, documents, resources...), ranked id, key, label, text; gone rows are marked' },
-  trace: { run: trace as never, positionals: [1, 1], writes: 'none', guard: 'soft', options: { depth: { type: 'integer' }, type: { type: 'string', multiple: true }, direction: { type: 'string' }, plan: { type: 'boolean' }, owners: { type: 'boolean' }, rel: { type: 'string', multiple: true }, suggest: { type: 'boolean' }, files: { type: 'boolean' } },
-    summary: 'ID [--depth N] [--type T]... [--direction in|out|both] | --plan [--owners] [--suggest] [--files] [--rel R]... [--type T]...: the history edges around one id, each with its confidence class (declared, deterministic, inferred) and gone marks; --plan crosses into the plan graph (needs, satisfies, tracker link, owner) and the weakest class on each path; --suggest adds the best title match of a plan task with no tracker link as an inferred edge with its score; --files adds the files a plan task lists and a commit changed, a file listed by several tasks being an inferred link' },
+  trace: { run: trace as never, positionals: [1, 1], writes: 'none', guard: 'soft', options: { depth: { type: 'integer' }, type: { type: 'string', multiple: true }, direction: { type: 'string' }, plan: { type: 'boolean' }, owners: { type: 'boolean' }, rel: { type: 'string', multiple: true }, suggest: { type: 'boolean' }, files: { type: 'boolean' }, deployments: { type: 'boolean' }, changes: { type: 'boolean' }, since: { type: 'string' }, until: { type: 'string' } },
+    summary: 'ID [--depth N] [--type T]... [--direction in|out|both] | --plan [--owners] [--suggest] [--files] [--rel R]... [--type T]... | --deployments | --changes --since DATE [--until DATE]: the history edges around one id, each with its confidence class (declared, deterministic, inferred) and gone marks; --plan crosses into the plan graph (needs, satisfies, tracker link, owner) and the weakest class on each path; --suggest adds the best title match of a plan task with no tracker link as an inferred edge with its score; --files adds the files a plan task lists and a commit changed, a file listed by several tasks being an inferred link; --deployments (ID an app: its resource id or name) prints only what was deployed to it and when, newest first; --changes (ID a repository: its id or name) prints the commits and pull requests of the days --since to --until (YYYY-MM-DD, UTC, --until defaults to today); both print 10 or 15 rows of a kind (100 with -v) and end with a refreshed: line that states the last run of each source of those rows' },
   impact: { run: impact as never, positionals: [0, 1], writes: 'none', guard: 'soft', options: { depth: { type: 'integer' }, side: { type: 'string' }, file: { type: 'string' }, plan: { type: 'boolean' } },
     summary: 'ID [--depth N] [--side up|down|both] [--plan] | --file PATH: with --plan the answer is about the plan task (or the tracker key of one): what it holds up and what it waits for over the needs links of the plan, with points, owners and sprints; with --file (instead of ID) the tickets whose commits changed that path, with commits, newest date, authors and the confidence of the link, and the plan tasks that list it; otherwise what a change to one id reaches downstream and what feeds it upstream, with the weakest confidence on each path' },
 };
