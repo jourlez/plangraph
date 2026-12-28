@@ -149,8 +149,10 @@ export function adoSource(o: AdoOptions): AdoSource {
     for (const r of repos) {
       const name = str(r.name), guid = str(r.id), disabled = r.isDisabled === true;
       const rid = name === undefined ? undefined : repoIdOf(org, project, name);
-      // a repository nobody has pushed to has no default branch and no statistics: asking is an error, not a finding
-      const stats = !disabled && str(r.defaultBranch) !== undefined && o.branchStats !== false && guid !== undefined && rid !== undefined ? await t.guard(rid, 'the branches', 'Read access to the code of the project', () => api.branchStats(project, guid), true) : undefined;
+      // a repository nobody has pushed to has no default branch and no statistics: asking is an error, so it is said once as a warning (an open item) and nothing is asked
+      const empty = !disabled && str(r.defaultBranch) === undefined;
+      if (empty && rid !== undefined) t.openItems.push({ class: 'gap', subject: rid, text: 'The Azure DevOps repository is empty: nobody has pushed to it, so it has no branch, commit or file to read.', needs: 'A first push to the repository, or its removal when nobody uses it' });
+      const stats = !disabled && !empty && o.branchStats !== false && guid !== undefined && rid !== undefined ? await t.guard(rid, 'the branches', 'Read access to the code of the project', () => api.branchStats(project, guid), true) : undefined;
       repoRows.push(mapRepo({ org, project, repo: r, pipelines: rid === undefined ? [] : pipelinesOfRepo.get(rid) ?? [], policies: guid === undefined ? [] : policiesFor(configs, guid), ...(stats !== undefined ? { stats } : {}), now, person: ctx.person }));
     }
 

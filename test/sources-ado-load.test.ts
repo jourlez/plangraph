@@ -300,6 +300,26 @@ test('a repository with no default branch is empty: no branch statistics are ask
   assert.equal(w.calls.some((u) => /stats\/branches/.test(u)), false);
 });
 
+test('an empty repository is a warning, not an error: one gap open item names it, its row is written, the load stays complete and nothing is marked partial', async () => {
+  const w = adoWorld();
+  const EMPTY = { id: '00000000-0000-4000-8000-000000000000', name: 'acme-empty', project: { name: 'platform' }, size: 0, isDisabled: false };
+  const OFF = { id: '00000000-0000-4000-8000-000000000001', name: 'acme-off', project: { name: 'platform' }, isDisabled: true };
+  const LIVE = { id: '985b045f-3471-4112-afd3-f20aa213a25a', name: 'acme-api', project: { name: 'platform' }, defaultBranch: 'refs/heads/main' };
+  w.override((u) => (/_apis\/git\/repositories$/.test(u.pathname) ? { count: 3, value: [EMPTY, OFF, LIVE] } : undefined));
+  const sink = memorySink();
+  const run = await make(w, { definitions: false }).load({ id: 'project:platform', label: 'x' }, sink, ctxFor());
+  assert.deepEqual(run.errors, []);
+  assert.deepEqual(run.excluded, []);
+  assert.deepEqual(run.openItems, [{ class: 'gap', subject: REPO('acme-empty'), text: 'The Azure DevOps repository is empty: nobody has pushed to it, so it has no branch, commit or file to read.', needs: 'A first push to the repository, or its removal when nobody uses it' }]);
+  assert.equal(run.complete, true, 'a warning does not make the load partial');
+  assert.equal(run.fetched, run.expected);
+  allValid(sink);
+  const row = sink.rows('repo').find((r) => r.id === REPO('acme-empty'))!;
+  assert.deepEqual([row.disabled, row.default_branch, row.branches], [false, undefined, undefined]);
+  assert.equal(w.calls.some((u) => /00000000-0000-4000-8000-00000000000[01]\/stats\/branches/.test(u)), false, 'no branch statistics are asked for the empty or the disabled repository');
+  assert.equal(w.calls.some((u) => /985b045f-3471-4112-afd3-f20aa213a25a\/stats\/branches/.test(u)), true, 'a repository with a default branch is still asked');
+});
+
 test('pull requests are read several at a time, and the rows come out the same as one at a time', async () => {
   const load = async (prConcurrency: number) => {
     const w = adoWorld(); let now = 0, peak = 0;

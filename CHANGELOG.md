@@ -26,6 +26,7 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 - A plan named by its full file name (`sp:LONG-FILE-NAME/ID`) resolves to its shortened key, in Consumes and in `**Extends:**`.
 - `check`: `NEEDS_DROPPED` is an error (exit 1) while the task that needs a dropped one is scheduled and open. It was a note. A link the plan text states on a dropped task, in any form (a task number, a key, a tracker key, a backticked name, `**Extends:**`), is kept, so the check keeps failing until the text changes.
 - The fingerprint of a plan task leaves its `**Assignee:**` and `**Sprint:**` lines out, so a move never makes a task stale. A stamp taken before stays valid while the task's section is unchanged.
+- `ingest source ado`: an empty repository (nobody has pushed to it) is reported as a warning: one `gap` open item that names it, in the coverage report. It was skipped without a word. It is still not an error, and the command still exits 0.
 
 ### Fixed
 

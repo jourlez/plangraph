@@ -347,6 +347,40 @@ test('a failing source never stops the others: exit 1, its errors in the run row
   assert.match(coverage(r), /\| ado \| [^|]+\| [^|]+\| full \| failed \|/);
 });
 
+test('an empty Azure DevOps repository is a warning: exit 0, no error, one open item in the answer and in the coverage report; it closes after the first push', async () => {
+  const r = rig();
+  await ready(r);
+  const listed = (JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'fixtures/acme/ado/repositories.json'), 'utf8')) as { value: Json[] }).value;
+  const GUID = '00000000-0000-4000-8000-000000000000';
+  let pushed = false;
+  r.worlds.ado.override((u) => {
+    if (/_apis\/git\/repositories$/.test(u.pathname)) return { count: listed.length + 1, value: [...listed, { id: GUID, name: 'acme-empty', project: { name: 'platform' }, size: 0, isDisabled: false, ...(pushed ? { defaultBranch: 'refs/heads/main' } : {}) }] };
+    if (u.pathname.includes(`/${GUID}/pullrequests`)) return { count: 0, value: [] }; // what the service answers for a repository without a branch
+    if (u.pathname.includes(`/${GUID}/stats/branches`)) return pushed ? { count: 0, value: [] } : { __status: 400 }; // VS403403 on an empty repository
+    return undefined;
+  });
+  const res = await r.run(['ingest', 'source', 'ado', '--json']);
+  assert.equal(res.code, 0, show(res));
+  const d = res.data as Json, ado = (d.sources as Json[])[0] as Json;
+  assert.equal(d.failed, 0);
+  assert.deepEqual(ado.errors, []);
+  assert.equal(ado.open_items, 1);
+  assert.equal(ado.reconcile.ok, true);
+  const open = (): Json[] => r.live('open_item').filter((x) => x.status === 'open' && x.subject === 'azure-devops/acme/platform/acme-empty');
+  assert.deepEqual(open().map((x) => [x.class, x.text]), [['gap', 'The Azure DevOps repository is empty: nobody has pushed to it, so it has no branch, commit or file to read.']]);
+  assert.match(coverage(r), /azure-devops\/acme\/platform\/acme-empty/);
+  assert.match(coverage(r), /The Azure DevOps repository is empty/);
+  assert.doesNotMatch(coverage(r), /\| ado \| [^|]+\| [^|]+\| [a-z]+ \| failed \|/);
+  assert.equal(r.live('repo').some((x) => x.id === 'azure-devops/acme/platform/acme-empty'), true, 'the repository is in the graph');
+  const text = await r.run(['ingest', 'source', 'ado', '--full']);
+  assert.equal(text.code, 0, show(text));
+  assert.match(show(text), /^ado: .*, 1 open item$/m);
+  assert.doesNotMatch(show(text), /error/);
+  pushed = true;
+  assert.equal((await r.run(['ingest', 'source', 'ado', '--full'])).code, 0);
+  assert.deepEqual(open(), [], 'the warning closes once the repository has a branch');
+});
+
 test('a source whose credential cannot be used is reported, not guessed: exit 3 alone, a failed source among all, exit 4 for an untrusted site', async () => {
   const r = rig();
   await ready(r);

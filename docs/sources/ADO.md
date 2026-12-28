@@ -18,6 +18,8 @@ for (const unit of await ado.plan(ctx)) { const run = await ado.load(unit, sink,
 
 A disabled repository has no `prs:` unit (its pull request endpoints answer 404); its `repo` row carries `disabled: true`.
 
+An empty repository (nobody has pushed to it: the list gives it no `defaultBranch`) is a warning, not an error. Its `repo` row is written without branch statistics, which are not asked for (the service answers 400 `VS403403` there), and the project load adds one open item `{class: 'gap', subject: <repo id>}`. The load stays complete, `run.errors` stays empty and the command exits 0. The open item closes on the first full load after a push.
+
 ## Ids
 
 | Kind | Id |
