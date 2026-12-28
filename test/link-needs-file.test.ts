@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { makeWorld } from './helpers/world.ts';
-import { readStoreAt } from '../lib/planstore.ts';
+import { openStore, readStoreAt } from '../lib/planstore.ts';
+import { EntityStore } from '../lib/store2/entitystore.ts';
 
 const W = () => makeWorld({ tickets: [{ key: 'sp:w/1', sp: 3, owner: 'Ana', sprint: 1 }, { key: 'sp:w/2', sp: 2, owner: 'Ana', sprint: 2 }, { key: 'sp:w/3', sp: 1, owner: 'Ana', sprint: 3 }, { key: 'sp:w/4', sp: 1, owner: 'Ana', sprint: 1 }] });
 const links = (root: string, rows: unknown): string => { const f = path.join(root, 'links.json'); fs.writeFileSync(f, JSON.stringify(rows)); return f; };
@@ -90,4 +91,18 @@ test('a producer that is Done only in the tracker breaks no ordering rule, as pl
   assert.doesNotMatch(await w.text(['check']), /HANDOFF/);
   const t = readStoreAt(w.dir).readKind('ticket', { defaults: false }).find((x) => x.key === 'sp:w/3') as Record<string, unknown>;
   assert.equal(t.jira_status, undefined, 'the derived status is never written');
+});
+
+test('a link added by another process between the read and the write of a links file is kept', async (t) => {
+  const w = await W();
+  const real = EntityStore.prototype.readKind;
+  let added = false;
+  t.mock.method(EntityStore.prototype, 'readKind', function (this: EntityStore, ...a: Parameters<EntityStore['readKind']>) {
+    if (a[0] === 'schedule' && !added) { added = true; openStore({ dir: w.dir, root: w.root }).addRows('edge', [{ consumer: 'sp:w/4', producer: 'sp:w/1', kind: 'manual', note: 'other process' }]); } // read after the edges, before the write
+    return real.apply(this, a);
+  });
+  const r = await w.run(['record', 'link', 'needs', '--from', links(w.root, [{ consumer: 'sp:w/2', producer: 'sp:w/1' }])]);
+  assert.equal(r.code, 0, r.err.join('\n'));
+  assert.ok(added);
+  assert.deepEqual(edges(w.dir), ['sp:w/2>sp:w/1:manual:added by hand:', 'sp:w/4>sp:w/1:manual:other process:']);
 });
