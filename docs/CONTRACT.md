@@ -284,6 +284,7 @@ Every name below is registered (`plangraph explain --json`) and covered by a tes
 | `OPEN_IN_CLOSED_SPRINT` | an open ticket placed in a closed sprint (`check`, exit 1) | |
 | `OWNER_UNKNOWN` | a schedule owner with no person node while person nodes exist | |
 | `NEEDS_DROPPED` | a task that needs a task that is out of the plan (dropped by `record drop`, or marked `**Removed:**`, `**Cancelled:**` or `**Backlog:**` in its plan document): an error, exit 1, while the task that needs it is scheduled and open; a note otherwise | |
+| `PLAN_SLOT_MISMATCH` | a plan task whose document states an owner or a sprint that the current schedule does not hold (an error, exit 1); a task whose document states neither is not judged | |
 | `EXTENDS_SUGGESTED` | two plans list one file and no needs edge orders them (a note, never written; add an `**Extends:**` line) | |
 
 ### Modules, progress, scope and live documents

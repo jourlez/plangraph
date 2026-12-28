@@ -447,6 +447,10 @@ async function checkBody(ctx: Ctx, lots: boolean): Promise<number> {
   const unplaced = (await import('../../lib/verify.ts')).verifyPlan(model).filter((x) => x.code === 'UNPLACED').length;
   const { integrityOf, renderViolation } = await import('../../lib/graph/integrity.ts'), ir = integrityOf(ctx.dir, cfg, (await readItems(ctx)).items), gv = ir.violations;
   for (const x of gv) ctx.io.out(renderViolation(x));
+  // a plan document that states another owner or sprint than the schedule holds (src/commands/plan-slots.ts)
+  const slotMismatch = (await import('./plan-slots.ts')).planSlotMismatches(ctx);
+  for (const l of slotMismatch.slice(0, lots ? 200 : 20)) ctx.io.out(`error: ${l}`);
+  if (slotMismatch.length > (lots ? 200 : 20)) ctx.io.out(`error: PLAN_SLOT_MISMATCH ... ${slotMismatch.length - (lots ? 200 : 20)} more (plangraph check -v lists up to 200)`);
   for (const l of doneOver.slice(0, lots ? 200 : 20)) ctx.io.out(l);
   if (doneOver.length > (lots ? 200 : 20)) ctx.io.out(`... ${doneOver.length - (lots ? 200 : 20)} more DONE_OVER_OPEN`);
   { // a plan with schedule owners and no person node at all: information only, -v only (no node to compare the owners with)
@@ -456,7 +460,7 @@ async function checkBody(ctx: Ctx, lots: boolean): Promise<number> {
   const hdProblem = (await import('../../lib/handoff.ts')).handoffDelayProblem(cfg); if (hdProblem) ctx.io.out(`warning: CONFIG ${hdProblem}`); // a value that reads as the default is said once, not silently
   const cn = await censusLines(ctx, lots); // empty when no census was built
   const unsizedSched = [...sched.keys()].filter((k) => model.tickets.has(k) && !isEpicKey(k) && !((sp.get(k) ?? 0) > 0)).length, total = model.tickets.size; // placed tickets whose size is null
-  const loopFree = seen === sched.size, lastSprint = sched.size ? last : 0, code = viol || over || unplaced || !loopFree || gv.some((x) => !x.warning) || sv.some((x) => !x.warning) || cn.fail ? 1 : 0;
+  const loopFree = seen === sched.size, lastSprint = sched.size ? last : 0, code = viol || over || unplaced || !loopFree || gv.some((x) => !x.warning) || sv.some((x) => !x.warning) || cn.fail || slotMismatch.length ? 1 : 0;
   ctx.io.out(`scheduled ${sched.size} of ${total} tickets${sched.size ? '' : ': run record schedule tracker or ingest plan --owner O --sprint N'} | links ${edges.length} | strict-rule violations ${viol} | person-sprints over cap ${over} | loop-free ${loopFree} | last sprint ${lastSprint}${unplaced ? ` | unplaced ${unplaced} (plangraph check --independent lists them)` : ''}`);
   { // the two counts name no ticket or person: -v lists them (bounded), and without -v one line says so
     const shown = lots ? 200 : 0, more = (all: string[]): string[] => (all.length > shown ? [`... ${all.length - shown} more (the first ${shown} are listed)`] : []);

@@ -1,0 +1,73 @@
+// The plan documents follow the schedule: after a command changed the current schedule, the Assignee and Sprint lines of every plan task whose slot changed are rewritten in its plan document
+// (lib/plan-slots.ts), and a task that left the schedule loses both lines. Only a task that came from a plan document (key `sp:SLUG/ID`, a ref row naming its document) has such lines.
+// `check` reports a task whose document and schedule disagree (PLAN_SLOT_MISMATCH): a document edited by hand and not read again, or a schedule written by an older plangraph.
+import fs from 'node:fs';
+import path from 'node:path';
+import { openStore } from '../../lib/planstore.ts';
+import { checkRepoPath } from '../../lib/gitsafe.ts';
+import { writeAtomicSafe } from '../../lib/fsafe.ts';
+import { ident, oneLine } from '../../lib/sanitize.ts';
+import { setSlots, slotsOf } from '../../lib/plan-slots.ts';
+import type { Slot } from '../../lib/plan-slots.ts';
+import type { Ctx } from '../context.ts';
+
+type Row = Record<string, unknown>;
+const MAX_PLAN = 8 << 20;
+const current = (rows: ReadonlyArray<Row>): Map<string, Slot> => new Map(rows.filter((r) => (r.version ?? 'current') === 'current' && typeof r.owner === 'string' && Number.isInteger(r.sprint)).map((r) => [String(r.key), { owner: r.owner as string, sprint: r.sprint as number }]));
+/** The plan document (repository-relative) of each plan task, from the ref rows. */
+function planOf(ctx: Ctx): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const r of openStore(ctx).readKind('ref', { defaults: false }) as Row[]) { const p = Array.isArray(r.plans) ? (r.plans as Array<{ plan?: unknown }>)[0] : undefined; if (p !== undefined && typeof p.plan === 'string' && /^sp:[^/]+\/.+$/.test(String(r.key))) out.set(String(r.key), p.plan); }
+  return out;
+}
+/** A plan document inside the repository as text, or null (gone, a link, not a file, too large): the caller says so and goes on. */
+function readPlan(ctx: Ctx, rel: string): { file: string; text: string } | null {
+  try {
+    const file = path.join(ctx.root, checkRepoPath(rel)), st = fs.lstatSync(file);
+    if (!st.isFile() || st.size > MAX_PLAN) return null;
+    return { file, text: fs.readFileSync(file, 'utf8') };
+  } catch { return null; }
+}
+const taskId = (key: string): string => key.slice(key.indexOf('/') + 1);
+
+/** Rewrites the plan documents for the tasks whose slot differs between two schedules (`before`, `after`: schedule rows of any version; only `current` counts). Returns the counts; a document
+ *  that cannot be read or written is named in `skipped` and never stops the command (the schedule is already written). */
+export function syncPlanSlots(ctx: Ctx, before: ReadonlyArray<Row>, after: ReadonlyArray<Row>): { tasks: number; files: number; skipped: string[] } {
+  const was = current(before), now = current(after), keys = [...new Set([...was.keys(), ...now.keys()])].filter((k) => { const a = was.get(k), b = now.get(k); return a?.owner !== b?.owner || a?.sprint !== b?.sprint; });
+  if (!keys.length) return { tasks: 0, files: 0, skipped: [] };
+  const plans = planOf(ctx), byPlan = new Map<string, Map<string, Slot | null>>();
+  for (const k of keys) { const p = plans.get(k); if (p !== undefined) (byPlan.get(p) ?? byPlan.set(p, new Map()).get(p) as Map<string, Slot | null>).set(taskId(k), now.get(k) ?? null); }
+  let tasks = 0, files = 0; const skipped: string[] = [];
+  for (const [rel, slots] of byPlan) {
+    const doc = readPlan(ctx, rel);
+    if (doc === null) { skipped.push(rel); continue; }
+    try {
+      const held = new Set(slotsOf(doc.text, rel).keys()), mine = new Map([...slots].filter(([id]) => held.has(id))); // a task the document no longer holds has no lines to follow
+      const r = setSlots(doc.text, rel, mine);
+      if (r.changed > 0) { writeAtomicSafe(doc.file, r.text, { root: ctx.root }); tasks += r.changed; files++; }
+    } catch { skipped.push(rel); }
+  }
+  return { tasks, files, skipped };
+}
+/** The line a schedule-changing command prints about the documents, or null when none changed. */
+export const planSlotsLine = (r: ReturnType<typeof syncPlanSlots>): string | null => (r.tasks || r.skipped.length
+  ? `${r.tasks ? `plan documents: owner and sprint lines of ${r.tasks} task${r.tasks === 1 ? '' : 's'} updated in ${r.files} file${r.files === 1 ? '' : 's'}` : 'plan documents: nothing updated'}${r.skipped.length ? `; ${r.skipped.length} could not be read or written: ${r.skipped.slice(0, 3).map((p) => oneLine(p, 120)).join(', ')}${r.skipped.length > 3 ? ', ...' : ''}` : ''}` : null);
+
+/** Every plan task whose document states an owner or a sprint that the current schedule does not hold: one line each. A task whose document states neither is not judged. */
+export function planSlotMismatches(ctx: Ctx): string[] {
+  const store = openStore(ctx), now = current(store.readKind('schedule', { defaults: false }) as Row[]), live = new Set((store.readKind('ticket', { defaults: false }) as Row[]).map((t) => String(t.key)));
+  const byPlan = new Map<string, string[]>(); for (const [k, p] of planOf(ctx)) if (live.has(k)) (byPlan.get(p) ?? byPlan.set(p, []).get(p) as string[]).push(k);
+  const out: string[] = [];
+  for (const [rel, keys] of byPlan) {
+    const doc = readPlan(ctx, rel); if (doc === null) continue; // a missing document is reported by check --stale
+    let stated: ReturnType<typeof slotsOf>; try { stated = slotsOf(doc.text, rel); } catch { continue; } // a document that no longer parses is reported when it is read
+    for (const k of keys.sort()) {
+      const d = stated.get(taskId(k)), s = now.get(k);
+      if (d === undefined || (d.owner === null && d.sprint === null)) continue;
+      const says = `${d.owner ?? 'no owner'}, ${d.sprint === null ? 'no sprint' : `sprint ${d.sprint}`}`;
+      if (s === undefined) out.push(`PLAN_SLOT_MISMATCH ${ident(k, 120)}: the plan document says ${oneLine(says, 100)}, the schedule does not hold the task; read the document again (plangraph ingest plan ${oneLine(rel, 160)})`);
+      else if (d.owner === null || d.sprint === null || d.owner.toLowerCase() !== s.owner.toLowerCase() || d.sprint !== s.sprint) out.push(`PLAN_SLOT_MISMATCH ${ident(k, 120)}: the plan document says ${oneLine(says, 100)}, the schedule says ${oneLine(s.owner, 80)}, sprint ${s.sprint}; read the document again to follow it (plangraph ingest plan ${oneLine(rel, 160)} --reassign) or record a move to rewrite it (plangraph record repair)`);
+    }
+  }
+  return out;
+}

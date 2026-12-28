@@ -1,6 +1,7 @@
 // Incremental re-audit: which audited tickets no longer match their inputs. Pure core (IO is injected through `deps`), see docs/STALE.md.
 // Contract: computeStale(...) lists EXACTLY the tickets a full from-scratch re-derivation would list (proved by test/stale.test.ts).
 import crypto from 'node:crypto';
+import { withoutSlotLines } from './plan-slots.ts';
 import { checkRef, checkRepoPath, compileHeading, makeGit } from './gitsafe.ts';
 import { oneLine } from './sanitize.ts';
 import type { Model, PlanRecord } from './model.ts';
@@ -130,7 +131,13 @@ export function fingerprintTicket(row: RefsRow, deps: StaleDeps, opts: StaleOpts
   const plans = (row.plans || []).map((p) => {
     const raw = deps.normalizedPlanText ? deps.normalizedPlanText(opts.ref, p.plan) : (() => { const t = deps.readPlanText(opts.ref, p.plan); return t == null ? t : normalizePlanText(t); })();
     let fp: string;
-    if (raw == null) fp = 'nofile'; else { const sec = planSection(raw, p.task, heading); fp = sec == null ? 'nosection' : sha(heading + '\0' + normalizePlanText(sec)); }
+    // The Assignee and Sprint lines of a task are a copy of the schedule, not part of what the task is: the fingerprint leaves them out, so a move never makes a task stale. A stamp taken
+    // before this rule (over the whole section) stays valid for as long as the section is the same.
+    if (raw == null) fp = 'nofile';
+    else {
+      const sec = planSection(raw, p.task, heading), whole = sec == null ? null : sha(heading + '\0' + normalizePlanText(sec));
+      fp = sec == null || whole == null ? 'nosection' : whole === p.fp ? whole : sha(heading + '\0' + normalizePlanText(withoutSlotLines(sec)));
+    }
     return { ...p, fp };
   });
   const paths = Object.keys(row.files || {}).sort(lt);

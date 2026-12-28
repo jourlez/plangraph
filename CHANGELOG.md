@@ -8,6 +8,8 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 - `record link needs --from FILE [--dry-run]`: add or remove many plan links with one command and one index update. FILE is a JSON array of `{"consumer","producer","why","lag","remove"}`. When one entry is wrong (an unknown ticket, a repeated pair, a link that would close a loop, a removal of a link that is not there) nothing is written and every wrong entry is listed. The ordering rules the new links break in the current schedule are listed, also by `--dry-run`.
 - `ingest plan` reads `**Removed:**`, `**Cancelled:**` and `**Backlog:**` on a task: the task leaves the plan and its schedule slot as `record drop` would take it out, and its key is printed. The mark is one unindented line before the task's Files, Interfaces and first step, with a reason; the same words elsewhere are a warning. A task removed as the same work as another (`Same work as Task 1`, `Same work as KEY`, `Merged into sp:SLUG/ID`) hands its links to that task, through a chain of merges too. Taking the line out restores the task and lists the links that stay on the other one.
+- The plan documents follow the schedule: `maintain schedule`, `record repair`, `record drop` and `record schedule tracker` rewrite the `**Assignee:**` and `**Sprint:**` lines of the plan tasks they moved, and take both out for a task that left the schedule. Before, the documents kept the old values and the next `ingest plan` was refused or moved the task back.
+- `check` reports `PLAN_SLOT_MISMATCH` (exit 1) for a plan task whose document states another owner or sprint than the schedule holds, also an owner with no sprint or a sprint with no owner.
 
 ### Changed
 
@@ -18,6 +20,7 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 - `ingest plan DIR` reads a second time the plans that named a task of a plan read after them, so a reference to another plan of the folder is linked whichever file is read first. A link read from a backticked name can still be left out, with a warning, when a stored link of a plan updated later in the same run would close a loop with it; a second run links it.
 - A plan named by its full file name (`sp:LONG-FILE-NAME/ID`) resolves to its shortened key, in Consumes and in `**Extends:**`.
 - `check`: `NEEDS_DROPPED` is an error (exit 1) while the task that needs a dropped one is scheduled and open. It was a note. A link the plan text states on a dropped task, in any form (a task number, a key, a tracker key, a backticked name, `**Extends:**`), is kept, so the check keeps failing until the text changes.
+- The fingerprint of a plan task leaves its `**Assignee:**` and `**Sprint:**` lines out, so a move never makes a task stale. A stamp taken before stays valid while the task's section is unchanged.
 
 ### Fixed
 
