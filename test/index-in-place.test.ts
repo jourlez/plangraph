@@ -10,7 +10,7 @@ import { planWorld, cleanupWorlds, opensDuring } from './helpers/open-count.ts';
 import { readStoreAt } from '../lib/planstore.ts';
 import { rawCache } from '../lib/store2/nodes.ts';
 import { IngestError } from '../lib/jsonl.ts';
-import { buildIndex, openIndex, INDEX_FILE, TABLES, ADVISORY_TABLES } from '../src/db.ts';
+import { buildIndex, openIndex, stampContent, IndexHandle, INDEX_FILE, TABLES, ADVISORY_TABLES } from '../src/db.ts';
 import { HISTORY_TABLES } from '../lib/history/tables.ts';
 import { listHistoryFiles, writeHistoryRows } from '../lib/history/shards.ts';
 import { SEEN, commit, workItem } from './helpers/history-gen.ts';
@@ -209,4 +209,27 @@ test('a build that commits between the journal check and the lock check: the rea
   fs.writeFileSync(journal, 'x');
   (fs as { lstatSync: unknown }).lstatSync = (p: unknown, ...rest: unknown[]) => { if (p === lock) fs.rmSync(journal, { force: true }); return (real as (...a: unknown[]) => fs.Stats)(p, ...rest); };
   try { using h = openIndex(w.file, { dir: w.dir }); assert.equal(h.stale, false); } finally { (fs as { lstatSync: unknown }).lstatSync = real; }
+});
+
+test('a commit between the read of the stored digest and the hash of the tables: the reader answers from one state, and holds no lock once open', () => {
+  const w = world(), real = DatabaseSync.prototype.prepare;
+  /** What a build does to a reader: one transaction that changes a row and the digest with it. Returns the error of the commit, or null. */
+  const commitChange = (): string | null => {
+    using h = new IndexHandle(new DatabaseSync(w.file));
+    try { h.exec("BEGIN IMMEDIATE; UPDATE ticket SET summary = 'changed' WHERE \"key\" = 'T-1'"); stampContent(h); h.exec('COMMIT'); return null; } catch (e) { return (e as Error).message; }
+  };
+  let tried = 0, during: string | null = null;
+  DatabaseSync.prototype.prepare = function (this: DatabaseSync, sql: string, ...rest: []) {
+    if (sql.startsWith('SELECT json_array(') && tried++ === 0) during = commitChange();
+    return real.call(this, sql, ...rest);
+  };
+  try {
+    using h = openIndex(w.file, { dir: w.dir });
+    DatabaseSync.prototype.prepare = real;
+    assert.ok(tried > 0, 'the commit was tried between the two reads');
+    assert.match(String(during), /locked/, 'the writer waits for the checks to end');
+    assert.equal(h.stale, false);
+    assert.equal(commitChange(), null, 'an open handle does not block a writer');
+    assert.equal((h.get('SELECT summary FROM ticket WHERE "key" = ?', 'T-1') as { summary: string }).summary, 'changed');
+  } finally { DatabaseSync.prototype.prepare = real; }
 });

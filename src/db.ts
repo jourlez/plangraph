@@ -816,6 +816,9 @@ export function openIndex(file: string, { readOnly = true, dir, digest = true, w
     h?.close();
     throw new PlangraphError('DATA', 'the index is not a readable SQLite database', { hint: 'run `plangraph maintain build` to rebuild it', cause: e });
   }
+  // The checks of a reader run in one read transaction, ended before the handle is returned: a build commits to this same file, and a commit between the read of the stored digest and the hash of the
+  // tables would look like tampering. A transaction left open would keep every writer from committing.
+  if (readOnly) h.exec('BEGIN');
   let kind: 'current' | null = null;
   try { kind = schemaKind(h); } catch { kind = null; }
   const id = (h.get('PRAGMA application_id') as { application_id: number }).application_id, uv = (h.get('PRAGMA user_version') as { user_version: number }).user_version;
@@ -843,6 +846,7 @@ export function openIndex(file: string, { readOnly = true, dir, digest = true, w
       h.fingerprint = sourceFingerprint(dir, priorOf(h, file)); h.builtFingerprint = stored ?? null;
       h.stale = stored !== h.fingerprint || want === undefined;
     }
+    if (readOnly) h.exec('COMMIT');
     if (h.stale) h.exec('PRAGMA query_only = ON');
   } catch (e) { h.close(); throw e; }
   return h;
