@@ -76,12 +76,16 @@ const JIRA_KEY = /^[A-Z][A-Z0-9_]{0,23}-\d{1,9}$/;
 const REPO_ID = /^(?:repo:)?[a-z0-9][a-z0-9._-]{0,59}$/;
 const PERSON_ID = /^[\p{L}\p{N}][\p{L}\p{N}._ -]{0,79}$/u; // letters of any script (Josué, Zoë), digits, space, . _ -
 const STATE_KIND: Readonly<Record<string, PlanState['kind']>> = { removed: 'removed', cancelled: 'cancelled', canceled: 'cancelled', backlog: 'parked', parked: 'parked' };
-const MERGED = /^(?:same work as|merged into|duplicate of|replaced by|moved to)\s+`?([^\s`,;()]+)/i;
-/** The state a `**Removed:** reason` line gives a task (scan.ts RX.state). A reason that starts with `Same work as KEY` (or one of the other four forms) names the task that takes its place. */
-function stateOf(label: string, raw: string): PlanState {
-  const reason = oneLine(raw.trim(), 200), tok = MERGED.exec(reason)?.[1]?.replace(/[.:]+$/, '');
-  const into = tok === undefined ? undefined : SP_REF.test(tok) ? planTaskKey(tok) : JIRA_KEY.test(tok) ? tok : undefined;
-  return { kind: STATE_KIND[label.toLowerCase()] as PlanState['kind'], reason, ...(into !== undefined ? { into } : {}) }; // the label is one of the five RX.state reads
+const MERGED = new RegExp(`^(same work as|merged into|duplicate of|replaced by|moved to)\\s+(?:\`?Task\\s+(${ID})|\`?([^\\s\`,;()]+))`, 'i');
+/** The task a mark's reason hands the links to: a reason that starts with `Same work as KEY` (or one of the other four forms) names it as a task of this plan (`Task 1`, or its bare id when it has a letter),
+ *  a task of another plan or a tracker key. Read once every task id is known. A form that names nothing usable is a warning: the links of the task stay on it. */
+function mergeTarget(t: SpTask, state: PlanState, slug: string, ids: ReadonlyMap<string, unknown>, warnings: string[]): void {
+  const m = MERGED.exec(state.reason);
+  if (!m) return;
+  const own = m[2], tok = (m[3] ?? '').replace(/[.:]+$/, '');
+  const into = own !== undefined ? (ids.has(own) ? `sp:${slug}/${own}` : undefined) : ids.has(tok) && /[A-Za-z]/.test(tok) ? `sp:${slug}/${tok}` : SP_REF.test(tok) ? planTaskKey(tok) : JIRA_KEY.test(tok) ? tok : undefined;
+  if (into !== undefined && into !== `sp:${slug}/${t.id}`) state.into = into;
+  else if (own !== undefined || into !== undefined || !/^(?:replaced|moved)/i.test(m[1] as string)) warnings.push(`task ${t.id}: "${oneLine(m[0], 80)}" names no other task its links can move to (write Task N of this plan, sp:SLUG/ID or a tracker key); they stay on it`); // group 1 is not optional; `Moved to next quarter` is prose
 }
 function setMeta(into: Partial<SpTask> & Partial<PlanLinks>, label: string, raw: string, where: string, warnings: string[]): void {
   const k = label.toLowerCase(), v = raw.trim().replace(/^`(.*)`$/, '$1').trim();
@@ -142,6 +146,7 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
   const probes = (opts.plainProbe ?? []).filter((w) => /^[A-Za-z]{1,20}$/.test(w)).map((w) => [w, new RegExp(`^\\s*(?:[-*]\\s+)?${w}(?=[ \\t:])`, 'i'), new RegExp(`^\\s*(?:[-*]\\s+)?\\*\\*${w}(?:[ \\t]*\\([^)]{0,40}\\))?:\\*\\*`, 'i')] as const), plainLabels: Record<string, number> = {}, boldSeen: Record<string, number> = {}, probeRefs = opts.probeRefs ?? new Set<string>();
   const covLines = new Map<SpTask, Array<{ text: string; refs: string[]; capped: boolean; words?: Record<string, string[]> }>>(); // the non-enabling coverage lines of each task, for rule R-b1 and coverageWords
   let inFileGroup = false; // inside a `- Create:` group of a Files section
+  let inMeta = false; // between a task's heading and its Files, Interfaces, first step, sub-heading or rule: the only place a mark is read
   const closeTask = () => { if (task) tasks.push(task); task = null; mode = null; item = null; };
   for (let i = 0; i < lines.length; i++) {
     if (skip[i]) continue;
@@ -153,21 +158,22 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
     if (t && !hasDigit(t.id) && /^[ \t]*:/.test(t.rest)) warnings.push(`heading "Task ${oneLine(t.id, LIMITS.idChars)}" is not a task id (an id needs a digit); the task is not ingested`);
     if (t && hasDigit(t.id)) {
       const { level, id } = t;
-      if (task && level > task.level && id.startsWith(task.id) && id !== task.id) continue; // `#### Task 7a` stays inside `### Task 7`
+      if (task && level > task.level && id.startsWith(task.id) && id !== task.id) { inMeta = false; continue; } // `#### Task 7a` stays inside `### Task 7`
       if (id.length > LIMITS.idChars) throw fail(`${oneLine(base, 80)}: task ${tasks.length + (task ? 2 : 1)} (line ${i + 1}): id longer than ${LIMITS.idChars} characters`);
-      closeTask(); section = null;
+      closeTask(); section = null; inMeta = true;
       const tm = taskTitle(t.rest);
       task = { id, alias: tm.alias ? oneLine(tm.alias, 20) : null, title: oneLine(tm.title, LIMITS.summary), level, line: i + 1, files: [], consumes: [], produces: [], steps: 0, ticked: 0, refs: [], points: null, coverage: [], enabling: false };
       continue;
     }
     const h = RX.heading.exec(l);
     if (h) {
+      inMeta = false;
       if (RX.taskShaped.test(l)) shaped.push(i + 1);
       if (task && (h[1] as string).length <= task.level) closeTask(); // group 1 of RX.heading is not optional
       const s = RX.section.exec(l); section = s ? (/^global/i.test(s[1] as string) ? globalConstraints : reviewFocus) : null; item = null; // group 1 of RX.section is not optional
       continue;
     }
-    if (RX.hrule.test(l)) { section = null; item = null; if (!task) continue; }
+    if (RX.hrule.test(l)) { section = null; item = null; inMeta = false; if (!task) continue; }
     if (section) {
       const b = RX.bullet.exec(l);
       // an indented bullet right after an item or its continuation (no blank line between: a blank line closes the item) joins that item; one with no open item stays its own
@@ -187,12 +193,20 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
     }
     // inside a task
     const where = `task ${task.id}`;
+    if (RX.workStart.test(l) || RX.filesHdr.test(l) || RX.ifaceHdr.test(l)) inMeta = false;
     const st = RX.step.exec(l);
     if (st) { task.steps++; if (st[1] !== ' ') task.ticked++; mode = null; continue; }
     const ex2 = RX.extends.exec(l);
     if (ex2) { mode = null; setExtends(task, ex2[1] as string, where, warnings); continue; }
-    const sm = RX.state.exec(l);
-    if (sm) { mode = null; task.state = stateOf(sm[1] as string, sm[2] as string); continue; } // both groups are not optional
+    const sm = inMeta ? RX.state.exec(l) : null;
+    if (sm) { // both groups are not optional, and the label is one of the five STATE_KIND holds
+      const label = sm[1] as string, reason = oneLine((sm[2] as string).trim(), 200); mode = null;
+      if (RX.noState.test(reason)) warnings.push(`${where}: the **${label}:** line (line ${i + 1}) is not a mark: it gives no reason (the task stays in the plan)`);
+      else task.state = { kind: STATE_KIND[label.toLowerCase()] as PlanState['kind'], reason };
+      continue;
+    }
+    const shape = RX.stateShaped.exec(l);
+    if (shape) warnings.push(`${where}: the **${shape[1] as string}:** line (line ${i + 1}) is not a mark: a mark is a line of its own, not indented and not in a list, before the task's Files, Interfaces and first step`); // group 1 is not optional; the line is read as any other
     const tm2 = RX.meta.exec(l);
     if (tm2) { mode = null; setMeta(task, tm2[1] as string, tm2[2] as string, where, warnings); continue; }
     const pts = RX.points.exec(l); if (pts) { task.points = Number(pts[1]); continue; }
@@ -246,6 +260,7 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
   for (const t of tasks) { if (seen.has(t.id)) dups.push(`${oneLine(base, 80)}: duplicate task id ${t.id} (lines ${seen.get(t.id)} and ${t.line})`); else seen.set(t.id, t.line); }
   if (dups.length) throw fail(dups);
   for (const t of tasks) {
+    if (t.state) mergeTarget(t, t.state, slug, seen, warnings);
     t.files = [...new Set(t.files)];
     t.deps = t.consumes.flatMap((c) => consumesRefs(c, seen)).map((d) => (d.kind === 'plan' && planTaskKey(d.ref).startsWith(`sp:${slug}/`) ? { ...d, kind: 'task', ref: d.ref.slice(d.ref.indexOf('/') + 1) } : d)); // `sp:THIS-PLAN/2` is Task 2
     t.refs = [...new Set(t.deps.filter((d) => d.kind === 'task').map((d) => d.ref))];

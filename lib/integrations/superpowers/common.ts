@@ -4,10 +4,10 @@ import type { ConsumesRef } from './consumes.ts';
 import type { RefsRow } from '../../stale.ts';
 import { IngestError } from '../../jsonl.ts';
 
-/** One task of a parsed plan. */
 /** A task the plan text takes out of the plan: `**Removed:**`, `**Cancelled:**` (or `Canceled`), `**Backlog:**` (or `Parked`). `into` is the task or ticket a removed task was merged into
- *  (`Same work as KEY`, `Merged into sp:SLUG/ID`, `Duplicate of`, `Replaced by`, `Moved to`): a plan task key as stored, or a tracker key. */
+ *  (`Same work as Task 1`, `Merged into sp:SLUG/ID`, `Duplicate of`, `Replaced by`, `Moved to`): a plan task key as stored, or a tracker key. */
 export interface PlanState { kind: 'removed' | 'cancelled' | 'parked'; reason: string; into?: string }
+/** One task of a parsed plan. */
 export interface SpTask {
   id: string; alias: string | null; title: string; level: number; line: number; files: string[]; consumes: string[]; produces: string[]; steps: number; ticked: number;
   refs: string[]; points: number | null;

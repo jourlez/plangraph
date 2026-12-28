@@ -237,7 +237,7 @@ async function spIngestOne(ctx: Ctx, args: IngestArgs, again?: Set<string>): Pro
     const unresolved = p.planWarnings.some((w) => w.includes('UNRESOLVED'));
     if (again && unresolved) again.add(planArg); // as the batch names it, not the resolved path (a symlinked folder)
     const kept = again && unresolved ? p.planWarnings.filter((w) => !w.includes('UNRESOLVED')) : p.planWarnings;
-    const shownPlan = V ? kept : kept.filter((w) => /swallows a task heading| value not recorded|names a duration|\(no edge|UNRESOLVED/.test(w));
+    const shownPlan = V ? kept : kept.filter((w) => /swallows a task heading| value not recorded|names a duration|\(no edge|UNRESOLVED| is not a mark: | names no other task /.test(w));
     if (shownPlan.length) ctx.io.outBlock(fenceBlock('sp-plan', [...shownPlan.slice(0, WARN_SHOWN).map((x) => oneLine(x, 400)), ...(shownPlan.length > WARN_SHOWN ? [`... and ${shownPlan.length - WARN_SHOWN} more`] : [])])); // fenceBlock gives the fence its nonce
     if (V && p.ledgerWarnings.length) ctx.io.outBlock(fenceBlock('sp-ledger', p.ledgerWarnings.slice(0, WARN_SHOWN).map((x) => oneLine(x, 400))));
   } catch (e) { spErrors(e); }

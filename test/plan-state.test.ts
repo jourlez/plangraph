@@ -24,6 +24,32 @@ test('parsePlan reads the mark of a task: its kind, its reason and the task it w
     { kind: 'parked', reason: 'No work is spent there. Not scheduled.' }, { kind: 'cancelled', reason: 'The client cut it (Task 2).' }, { kind: 'removed', reason: 'Done in the tracker.' }, null]);
 });
 
+test('a mark is one unindented line in the metadata of a task: the same words anywhere else, or with no reason, are a warning and take nothing out', async () => {
+  const at = (body: string, tail = ''): ReturnType<typeof parsePlan> => parsePlan(plan(task(1), task(2, body) + tail), 'docs/superpowers/plans/w.md');
+  const wrong: Array<[string, string]> = [
+    ['- **Removed:** the old flag\n', ''], ['  **Removed:** the old flag\n', ''], ['> **Cancelled:** quoted\n', ''], ['1. **Parked:** listed\n', ''], // a list, an indent, a quote
+    ['', '- **Removed:** `legacyExport()` and its tests\n'], ['', '**Removed:** `legacyExport()`\n'], ['', '- [ ] **Step 2: write the changelog**\n\n  - **Removed:** the old flag\n'], // after the interfaces and the steps
+    ['**Files:**\n- Modify: `src/a.ts`\n\n**Removed:** the old flag\n', ''], ['- [ ] first\n\n**Removed:** the old flag\n', ''], ['#### Notes\n\n**Removed:** the old flag\n', ''], ['#### Task 2a: part\n\n**Removed:** the part\n', ''], ['---\n\n**Removed:** the old flag\n', ''],
+    ['**Removed:** none\n', ''], ['**Removed:** None.\n', ''], ['**Cancelled:** no\n', ''], ['**Removed:** n/a (nothing goes)\n', ''], ['**Backlog:**\n', ''], ['**Parked:** -\n', ''],
+  ];
+  for (const [body, tail] of wrong) {
+    const p = at(body, tail), name = JSON.stringify(body + tail);
+    assert.deepEqual(p.tasks.map((t) => t.state), [undefined, undefined], name);
+    assert.equal(p.warnings.filter((x) => /^task 2: the \*\*\w+:\*\* line \(line \d+\) is not a mark: /.test(x)).length, 1, `${name}: ${p.warnings.join(' | ')}`);
+  }
+  for (const good of ['**Removed:** No longer needed\n', '**Removed:** None of the users asked for it\n', '\n**Backlog:** No work is spent there.\n']) assert.ok(at(good).tasks[1]?.state, good);
+  const w = await makeWorld({ tickets: [] });
+  assert.match(await ingest(w, put(w, 'w', plan(task(1), task(2) + '- **Removed:** `legacyExport()` and its tests\n'))), /task 2: the \*\*Removed:\*\* line \(line \d+\) is not a mark/, 'said without -v');
+  assert.deepEqual(keys(w), ['sp:w/1', 'sp:w/2']);
+});
+
+test('a merged task is named as a task of the plan too; a merge that names none is a warning', () => {
+  const into = (reason: string, id = '2'): { into: string | undefined; warned: boolean } => { const p = parsePlan(plan(task(1), task(2, `**Removed:** ${reason}\n`)).replace('Task 1:', 'Task A-1:').replace('Task 2:', `Task ${id}:`), 'docs/superpowers/plans/w.md'); return { into: p.tasks[1]?.state?.into, warned: p.warnings.some((x) => x.includes('names no other task its links can move to')) }; };
+  for (const r of ['Same work as Task A-1', 'Merged into `Task A-1`.', 'Duplicate of A-1 (audit)', 'Same work as sp:w/A-1', 'Moved to task A-1, whole']) assert.deepEqual(into(r), { into: 'sp:w/A-1', warned: false }, r);
+  for (const r of ['Same work as Task 9', 'Same work as Task 2', 'Merged into the export task', 'Replaced by Task 9', 'Same work as sp:w/2']) assert.deepEqual(into(r), { into: undefined, warned: true }, r);
+  assert.deepEqual(into('Moved to next quarter'), { into: undefined, warned: false });
+});
+
 test('a removed task leaves the plan and its slot; check fails while a scheduled task still needs it, and names both', async () => {
   const w = await makeWorld({ tickets: [] });
   const f = put(w, 'w', plan(task(1), task(2), task(3)));
