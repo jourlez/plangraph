@@ -10,7 +10,7 @@ import { progressLine } from '../lib/card-progress.ts';
 import type { CardProgress } from '../lib/card-progress.ts';
 import { makeWorld } from './helpers/world.ts';
 import { run } from './helpers/cli-fixture.ts';
-import type { World } from './helpers/world.ts';
+import type { World, WorldTicket } from './helpers/world.ts';
 
 const PAGE = 'docs/plangraph/company-roadmap.md';
 const row = (xid: string, name: string, id: string, pts: number) => ({ sys: 'jira:t', xid, type: 'ticket', seen: '2026-12-01', fields: { status: 'Done', summary: xid, sprint_name: name, sprint: id, sprint_state: 'closed', story_points: pts }, links: [], fp: '0123456789abcdef' });
@@ -96,7 +96,7 @@ test('record history --tracker-sprint ID is the owner\'s choice: the chosen spri
   assert.match(ht, /^wrote 2 row\(s\) to history\.jsonl$/m);
   assert.doesNotMatch(ht, /numbered apart/);
   const ft = (await w.run(['forecast'])).out.join('\n');
-  assert.match(ft, /^history\.jsonl holds 2 rows \(S1070 to S1071\) numbered apart from this plan's sprints \(its schedule ends at S13\): they are counted, because the file is yours; the sprint numbers of this forecast continue from them\. Delete those lines when they are not sprints of this plan$/m);
+  assert.match(ft, /^history\.jsonl holds 2 rows \(S1070 to S1071\) numbered apart from this plan's sprints \(its schedule ends at S13\): they are counted, because the file is yours; the sprint numbers of a forecast continue from them\. Delete those lines when they are not sprints of this plan$/m);
 });
 
 test('the sprints of the plan\'s own numbering are counted and the others are not: the finish is a sprint of the plan', async () => {
@@ -122,4 +122,89 @@ test('the sprints of the plan\'s own numbering are counted and the others are no
   const text = await page(w);
   assert.match(text, /^Forecast finish \[[A-Z-]+, 6 finished sprints, model-conditional, not a prediction\]: the whole plan P50 S\d{1,2}, P80 S\d{1,2}\./m);
   assert.doesNotMatch(text, /S1\d{3}/);
+});
+
+// ---- per module: the same rule for the pace of each product module (`forecast --by module`, the card's finish, the portfolio, the `progress` document)
+
+const WEB = 'apps/web/a.ts', CORE = 'packages/core/b.ts';
+/** A finished task of the plan, of 40 points, closed in `<board> Sprint n` of the tracker. */
+const closedIn = (board: string, n: number, file: string): WorldTicket => ({ key: `sp:done/${n}`, sp: 40, sprint: 7, jira_status: 'Done', files: [file], tracker: { xid: `${board}-${n}`, status: 'Done', sprint_state: 'closed', sprint_name: `${board} Sprint ${n}`, sprint_id: String(2000 + n), story_points: 40 } });
+const span = (from: number, n: number): number[] => Array.from({ length: n }, (_, i) => from + i);
+/** Open work of both modules in S7 to S13 beside the finished tasks given, with modules.jsonl and the module links derived. */
+async function moduleWorld(done: WorldTicket[], history: object[] = []): Promise<World> {
+  const w = await makeWorld({
+    commits: [{ subject: 'feat: base', files: [WEB, 'apps/web/package.json', CORE, 'packages/core/package.json'] }],
+    tickets: [...done, ...span(7, 7).map((n) => ({ key: `sp:open/${n}`, sp: 40, sprint: n, files: [n % 2 ? WEB : CORE] }))],
+  });
+  if (history.length) fs.writeFileSync(path.join(w.dir, 'history.jsonl'), history.map((r) => JSON.stringify(r)).join('\n') + '\n');
+  assert.equal((await w.run(['maintain', 'build'])).code, 0);
+  assert.equal((await w.run(['ingest', 'modules'])).code, 0);
+  assert.ok(fs.existsSync(path.join(w.dir, 'modules.jsonl')));
+  return w;
+}
+
+test('modules: with no finished sprint of its own the plan has no module forecast, however many sprints the other board closed', async () => {
+  const w = await moduleWorld(span(1070, 8).map((n) => closedIn('ST', n, WEB)));
+  const f = await w.run(['forecast', '--by', 'module']), ft = f.out.join('\n');
+  assert.equal(f.code, 4, ft);
+  assert.match(ft, /^mod:apps-web \[PROJECT-PACE n=0\] .*REFUSED/m);
+  assert.match(ft, /^mod:packages-core \[PROJECT-PACE n=0\] .*REFUSED/m);
+  assert.match(ft, /^project: REFUSED/m);
+  assert.doesNotMatch(ft, /P50|S1\d{3}/);
+  assert.deepEqual((await card(w)).stored.finish, { p50: null, p85: null });
+});
+
+test('modules: a module that holds only the other board\'s tickets runs at the project pace, and the finish is a sprint of the plan', async () => {
+  const w = await moduleWorld([...span(1, 6).map((n) => closedIn('SE', n, CORE)), ...span(1070, 8).map((n) => closedIn('ST', n, WEB))]);
+  const f = await w.run(['forecast', '--by', 'module']), ft = f.out.join('\n');
+  assert.equal(f.code, 0, ft);
+  assert.match(ft, /^mod:apps-web \[PROJECT-PACE n=0\]/m);
+  assert.match(ft, /^mod:packages-core \[THIN n=6\]/m);
+  assert.doesNotMatch(ft, /S1\d{3}/);
+  const c = await card(w);
+  assert.equal(c.stored.finished, 6);
+  assert.ok(c.stored.finish.p50 !== null && c.stored.finish.p50 > 6 && c.stored.finish.p50 < 30, JSON.stringify(c.stored));
+});
+
+test('modules: a module with tickets of both boards counts its sprints of the plan only', async () => {
+  const w = await moduleWorld([...span(1, 6).map((n) => closedIn('SE', n, WEB)), ...span(1070, 8).map((n) => closedIn('ST', n, WEB))]);
+  const ft = (await w.run(['forecast', '--by', 'module'])).out.join('\n');
+  assert.match(ft, /^mod:apps-web \[THIN n=6\]/m);
+  assert.doesNotMatch(ft, /S1\d{3}/);
+});
+
+test('rows of the other numbering kept in history.jsonl are counted in the project pace, never stretch a module\'s own periods, and check --pace says they are there', async () => {
+  const kept = [1070, 1071, 1072].map((sprint) => ({ sprint, planned: 40, done: 40, source: 'tracker' }));
+  const w = await moduleWorld(span(1, 6).map((n) => closedIn('SE', n, WEB)), kept);
+  const ft = (await w.run(['forecast', '--by', 'module'])).out.join('\n');
+  assert.match(ft, /^mod:apps-web \[THIN n=6\]/m);
+  const HELD = /^history\.jsonl holds 3 rows \(S1070 to S1072\) numbered apart from this plan's sprints \(its schedule ends at S13\): they are counted, because the file is yours;/m;
+  const p = (await w.run(['check', '--pace'])).out.join('\n');
+  assert.match(p, /^no open points are planned after the last finished sprint.*\(9 finished sprints\)$/m);
+  assert.match(p, HELD);
+  assert.match((await w.run(['forecast'])).out.join('\n'), HELD);
+  // the cleanup docs/FORECAST.md names: delete those lines, then derive the plan's own sprints
+  fs.writeFileSync(path.join(w.dir, 'history.jsonl'), '');
+  assert.equal((await w.run(['record', 'history', '--write'])).code, 0);
+  assert.deepEqual(fs.readFileSync(path.join(w.dir, 'history.jsonl'), 'utf8').trim().split('\n').map((l) => (JSON.parse(l) as { sprint: number }).sprint), [1, 2, 3, 4, 5, 6]);
+  assert.doesNotMatch((await w.run(['check', '--pace'])).out.join('\n'), /numbered apart/);
+});
+
+test('a documented limit: one open ticket the tracker places in a far sprint makes that sprint the schedule\'s last one, and the other board counts again', async () => {
+  const w = await world(other), file = path.join(w.dir, 'cache', 'jira.jsonl');
+  const moved = fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { xid: string; fields: object }).map((r) => (r.xid === 'T-1' ? { ...r, fields: { ...r.fields, sprint_name: 'ST Sprint 1080', sprint: '2080', sprint_state: 'future' } } : r));
+  fs.writeFileSync(file, `${moved.map((r) => JSON.stringify(r)).join('\n')}\n`);
+  assert.equal((await w.run(['maintain', 'build'])).code, 0);
+  const pace = async (): Promise<string> => (await w.run(['check', '--pace'])).out.join('\n');
+  assert.match(await pace(), /^no finished sprint is recorded/);
+  // the plan's own placement is kept unless the owner asks for the tracker's
+  assert.equal((await w.run(['record', 'schedule', 'tracker', '--write'])).code, 0);
+  assert.equal((await w.run(['maintain', 'build'])).code, 0);
+  assert.match(await pace(), /^no finished sprint is recorded/);
+  const r = await w.run(['record', 'schedule', 'tracker', '--overwrite-sprint', '--write']);
+  assert.match(r.out.join('\n'), /^wrote 1 schedule row\(s\)/m);
+  assert.equal((await w.run(['maintain', 'build'])).code, 0);
+  const after = await pace();
+  assert.match(after, /over 6 finished sprints: ratio/);
+  assert.doesNotMatch(after, /numbered apart/);
 });

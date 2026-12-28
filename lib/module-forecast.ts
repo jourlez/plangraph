@@ -14,7 +14,7 @@ export interface ModuleForecastInput {
 export interface ProjectEta { p50: number | null; p85: number | null; p95: number | null; bottleneck: string }
 
 /** Points closed per sprint per module, from the first to the last sprint the module closed anything in (a sprint with no row inside that span counts as 0, so a quiet
- *  sprint slows the pace); `last` (the project's last finished sprint) extends the span with quiet sprints at its end. */
+ *  sprint slows the pace); `last` (the last finished sprint of the plan's own numbering) extends the span with quiet sprints at its end. */
 export function moduleThroughput(closed: ReadonlyArray<{ sprint: number; module: string; pts: number }>, last?: number): Map<string, number[]> {
   const by = new Map<string, Map<number, number>>();
   for (const r of closed) {
