@@ -33,7 +33,7 @@ const REPO_TAGS = ['repo', 'repository', 'git-repo', 'source-repo'];
 const DEPLOYMENT_PAGES = 20;
 /** The activity log keeps 90 days and refuses a start older than that (400), so a first read starts one hour inside them. A later read starts one day before the last one: an event can reach the log late. */
 const LOG_DAYS = 90, LOG_EDGE_MS = 3_600_000, LOG_OVERLAP_MS = 86_400_000;
-/** Pages of activity log events read per app (the busiest app sampled needed 54 pages for 90 days; a page holds at most 200 events). */
+/** Pages of activity log events read per app (the busiest app sampled needed 217 pages for 90 days; a page holds at most 200 events). */
 const LOG_PAGES = 400;
 const LOG_SELECT = 'eventTimestamp,operationName,caller,resourceId,status,correlationId,properties';
 /** The tool name of a deployment row that is a slot swap. */
@@ -56,13 +56,16 @@ export interface AzureSourceDeps {
   deployments?: boolean;
   /** Read the slot swaps of every app that has a slot from the activity log. Default true. */
   swaps?: boolean;
-  /** When the swaps of an app were last read whole (an ISO time), by the key `azureSwapsMark` gives; absent: the 90 days the log keeps are read. */
+  /** The watermark a load answered under this key (`AzureRun.watermarks`), an ISO time; absent under the key of `azureSwapsMark`: the 90 days the log keeps are read. */
   swapsSince?: (key: string) => string | undefined;
 }
-/** What a load answers: `watermarks` holds, per app whose activity log was read to its end, the time of this read under the key of `azureSwapsMark`. */
+/** What a load answers: `watermarks` holds, per app whose activity log was read to its end, what the next read has to cover, under the key of `azureSwapsMark`: the time of this
+ *  read, or the time of the oldest swap that could not be placed (then the time of the read is under the same key with `-read`). */
 export interface AzureRun extends SourceRun { watermarks: Record<string, string> }
 /** The watermark key of the swaps of one app (`rowId` is the id of its `resource` row). */
 export const azureSwapsMark = (rowId: string): string => `${rowId}:swaps`;
+/** The subject of an open item about the slot swaps of an app or of a whole account: its own, because the register holds one item per class and subject. lib/history/query-deploy.ts reads it. */
+const swapsSubject = (id: string): string => `${id}:swaps`;
 
 const AZURE_SOURCE_ID = 'azure';
 /** The id of the `resource` row of a resource named `name` in subscription `account` (when two resources of a subscription share a name, the later ones carry `@<type>`, see docs/sources/AZURE-SOURCE.md). */
@@ -102,7 +105,8 @@ async function readActivity(get: AzClient['get'], sub: string, arm: string, sinc
   for (let n = 0; ; n++) {
     if (n >= LOG_PAGES) throw new AzError('bad_page', `more than ${LOG_PAGES} pages; stopping`);
     const j = (await get(token === undefined ? base : `${base}&$skipToken=${encodeURIComponent(token)}`)).json;
-    if (isObj(j) && Array.isArray(j.value)) events.push(...j.value);
+    if (!isObj(j) || !Array.isArray(j.value)) throw new AzError('bad_page', 'the answer of the activity log holds no list of events');
+    events.push(...j.value);
     const next = skipTokenOf(j);
     if (next === undefined) return events;
     if (next === token) throw new AzError('bad_page', 'the skip token did not change');
@@ -283,21 +287,24 @@ export function azureSource(deps: AzureSourceDeps): Source {
       for (const e of swapApps) {
         const key = azureSwapsMark(e.rowId), mark = toTime(deps.swapsSince?.(key)), back = mark === undefined ? undefined : new Date(Date.parse(mark) - LOG_OVERLAP_MS).toISOString();
         const since = back !== undefined && back > floor ? back : floor;
+        const readKey = `${key}-read`, lastRead = laterOf(mark, toTime(deps.swapsSince?.(readKey)));
         let events: unknown[];
         try { events = await readActivity(get, sub, e.arm, since); } catch (err) {
           run.complete = false; // the callers of its swaps may not have been seen: the identity pass must not take them for gone
           if (code(err) === 'forbidden') { // the permission is one of the subscription: no other app is asked
-            open({ class: 'access', subject: account, text: `slot swaps of subscription ${displayName ?? sub} are not readable: AuthorizationFailed on the activity log, needs Reader`, needs: `Reader on subscription ${sub} for the signed-in Azure CLI identity (Microsoft.Insights/eventtypes/values/read)` });
+            open({ class: 'access', subject: swapsSubject(account), text: `slot swaps of subscription ${displayName ?? sub} are not readable: AuthorizationFailed on the activity log, needs Reader`, needs: `Reader on subscription ${sub} for the signed-in Azure CLI identity (Microsoft.Insights/eventtypes/values/read)` });
             break;
           }
-          open({ class: 'gap', subject: e.rowId, text: `slot swaps of ${e.name} could not be read (${code(err)})`, needs: 'run the load again' });
+          open({ class: 'gap', subject: swapsSubject(e.rowId), text: `slot swaps of ${e.name} could not be read (${code(err)})`, needs: 'run the load again' });
           continue;
         }
-        let unplaced = 0;
+        if (since !== floor) run.complete = false; // the callers of the swaps before it were not seen: without the identity cache the identity pass must not take them for gone
+        if (mark !== undefined && lastRead !== undefined && lastRead < floor) open({ class: 'limit', subject: swapsSubject(e.rowId), text: `slot swaps of ${e.name} between ${lastRead.slice(0, 10)} and ${floor.slice(0, 10)} were not read: the last read is older than the ${LOG_DAYS} days the activity log keeps`, needs: 'nothing: the log no longer holds them; a load at least every 90 days misses none' });
+        let unplaced = 0, held = at; // held: the oldest swap that could not be placed, so the next read covers it again (until it is older than the log)
         for (const f of swapFacts(events)) {
           if (f.site !== e.lower) continue;
           const to = f.target === undefined ? undefined : f.target === 'production' ? e : byArm.get(`${e.lower}/slots/${f.target.toLowerCase()}`);
-          if (to === undefined) { if (Date.parse(f.at) - Date.parse(since) > LOG_EDGE_MS) unplaced++; continue; } // a swap cut by the start of the window was whole in the read before this one
+          if (to === undefined) { if (Date.parse(f.at) - Date.parse(since) > LOG_EDGE_MS) { unplaced++; if (f.at < held) held = f.at; } continue; } // a swap cut by the start of the window was whole in the read before this one
           const author = f.caller !== undefined && 'email' in f.caller ? ctx.person({ system: 'directory', email: f.caller.email }) : undefined;
           depRows.push(compact({
             v: HISTORY_VERSION, kind: 'deployment', id: `${to.rowId}@swap-${f.native}`, src: compact({ system: 'azure', tenant, native_id: f.native }),
@@ -305,8 +312,9 @@ export function azureSource(deps: AzureSourceDeps): Source {
             x: compact({ 'azure.swap_source': f.source, 'azure.caller_id': f.caller !== undefined && 'id' in f.caller ? f.caller.id : undefined }),
           }) as unknown as HistoryRowDraft);
         }
-        if (unplaced > 0) open({ class: 'unverified', subject: e.rowId, text: `${unplaced} slot swap${unplaced === 1 ? '' : 's'} of ${e.name} name no target slot that the resource list holds; ${unplaced === 1 ? 'it is' : 'they are'} not recorded` });
-        run.watermarks[key] = at;
+        if (unplaced > 0) open({ class: 'unverified', subject: swapsSubject(e.rowId), text: `${unplaced} slot swap${unplaced === 1 ? '' : 's'} of ${e.name} name${unplaced === 1 ? 's' : ''} no target slot that the resource list holds; ${unplaced === 1 ? 'it is' : 'they are'} not recorded` });
+        run.watermarks[key] = held;
+        if (held !== at) run.watermarks[readKey] = at;
       }
 
       // ---- environments (a slot takes its app's verdict)

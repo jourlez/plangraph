@@ -81,8 +81,8 @@ test('a swap into a slot is a deployment of that slot, next to the records of th
 test('AC-2: the trace of an app names the gap when the swaps of its subscription, or its own, could not be read', async () => {
   const open = (id: string, cls: string, subject: string, text: string, needs: string) => ({ v: 1, kind: 'open_item', id, src: { system: 'plangraph' }, class: cls, text, needs, subject, opened: ACME_ASOF, status: 'open' });
   writeHistoryRows(dir, 'open_item', [
-    open('open:swaps-sub', 'access', azureAccountId(SWAP_SUB), 'slot swaps of subscription acme-prod are not readable: AuthorizationFailed on the activity log, needs Reader', 'Reader on subscription x (Microsoft.Insights/eventtypes/values/read)'),
-    open('open:swaps-app', 'gap', SHOP, 'slot swaps of shop could not be read (http)', 'run the load again'),
+    open('open:swaps-sub', 'access', `${azureAccountId(SWAP_SUB)}:swaps`, 'slot swaps of subscription acme-prod are not readable: AuthorizationFailed on the activity log, needs Reader', 'Reader on subscription x (Microsoft.Insights/eventtypes/values/read)'),
+    open('open:swaps-app', 'gap', `${SHOP}:swaps`, 'slot swaps of shop could not be read (http)', 'run the load again'),
     open('open:limit', 'limit', azureAccountId(SWAP_SUB), 'app setting names not collectable by read-only GET (web apps in acme-prod: 1)', 'nothing'),
   ], { seen: ACME_ASOF });
   buildIndex({ dir });

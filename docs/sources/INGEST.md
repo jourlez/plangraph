@@ -82,13 +82,13 @@ Adapters get a person id from `ctx.person` while they map a row, before the fina
 When the graph holds people and the cache holds no observations (the cache folder was deleted, or the repository was just cloned), a run knows only whom it saw itself. Until a run reads everything, nobody is marked gone for not being seen (only a person who became another one is) and no identity open item is closed; the run says so and names up to four things that are in the way. `plangraph ingest source all --full` ends that state when it read everything:
 
 - it ran without `--unit` and `--root`, and no source failed, was refused, was not usable or did not reconcile;
-- every unit was read whole: no access was denied, no clone is shallow, no answer was too large, the deployment history of every Azure app could be read;
+- every unit was read whole: no access was denied, no clone is shallow, no answer was too large, the deployment history of every Azure app could be read, and its activity log was read for the whole 90 days (`--full`), not from the last read on;
 - no setting leaves rows out: with `sources.github.since`, or a Jira query (`sources.jira.jql` or the connected one) that does more than name the projects read, the people outside it are never seen, so the state stays and the run names the filter. To settle it, run once without the filter;
 - nothing with history was left out: a source that ran before or has rows but is not configured or finds nothing to read, a repository with commits and no clone here, a repository with pull requests a Jira project with issues or an Entra tenant that no unit covers. A source that never held anything is not in the way.
 
 Other `limit` open items (a list shortened in a row, for example) are not in the way: the people were seen.
 
-`identity.store_identifiers` (default false) decides what a `person` row holds. False: names and aliases only, and every email, login or id that would appear in a name, an alias or an open item is replaced by a hash (`#` and 8 hex). The observations the pass needs (names, emails, logins, ids) are kept in the git-ignored cache `cache/source-identities.json` (mode 0600), never in a row; delete the file to forget them.
+`identity.store_identifiers` (default false) decides what a `person` row holds. False: names and aliases only, and every email, login or id that would appear in a name, an alias or an open item is replaced by a hash (`#` and 8 hex). The observations the pass needs (names, emails, logins, ids) are kept in the git-ignored cache `cache/source-identities.json` (mode 0600), never in a row; delete the file to forget them. A person no source gives a name gets an id made of the system and the same hash (`person:git-1a2b3c4d`). Before, that id was made of the email, login or id itself; a person who has such an id keeps it, so no row changes and nobody is there twice. With `store_identifiers` true the id is made of the identifier.
 
 ## Caches
 

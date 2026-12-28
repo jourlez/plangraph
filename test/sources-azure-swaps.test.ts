@@ -159,16 +159,16 @@ test('a swap cut by the start of the window is left to the read that held it who
   const { load, sink } = setup({ fake: world((app) => ({ value: events[app] ?? [] })) }), run = await load();
   assert.deepEqual(sink.rows('deployment'), [], 'the event of another app in an answer is not a swap of this app');
   assert.deepEqual(run.openItems.filter((o) => /slot swap/.test(o.text)).map((o) => [o.class, o.subject, o.text]), [
-    ['unverified', RES('shop'), '2 slot swaps of shop name no target slot that the resource list holds; they are not recorded'],
-    ['unverified', RES('cart'), '1 slot swap of cart name no target slot that the resource list holds; it is not recorded'],
+    ['unverified', `${RES('shop')}:swaps`, '2 slot swaps of shop name no target slot that the resource list holds; they are not recorded'],
+    ['unverified', `${RES('cart')}:swaps`, '1 slot swap of cart names no target slot that the resource list holds; it is not recorded'],
   ]);
-  assert.deepEqual(Object.keys(run.watermarks).length, 2, 'the log was read to its end all the same');
+  assert.deepEqual([run.watermarks[azureSwapsMark(RES('shop'))], run.watermarks[azureSwapsMark(RES('cart'))]], ['2026-05-01T10:01:04.000Z', '2026-05-01T10:01:04.000Z'], 'the mark is held at the oldest swap that was not placed, so the next read covers it');
 });
 
 test('AC-2: a subscription whose activity log is refused is one access open item of the subscription with the reason, and no other app is asked; the load does not fail and stores no watermark', async () => {
   const denied = new AzError('forbidden', 'the service answered 403', 403);
   const { load, asked, sink } = setup({ fake: world(() => denied) }), run = await load();
-  assert.deepEqual(run.openItems.filter((o) => /slot swaps/.test(o.text)), [{ class: 'access', subject: azureAccountId(SWAP_SUB), text: 'slot swaps of subscription acme-prod are not readable: AuthorizationFailed on the activity log, needs Reader', needs: `Reader on subscription ${SWAP_SUB} for the signed-in Azure CLI identity (Microsoft.Insights/eventtypes/values/read)` }]);
+  assert.deepEqual(run.openItems.filter((o) => /slot swaps/.test(o.text)), [{ class: 'access', subject: `${azureAccountId(SWAP_SUB)}:swaps`, text: 'slot swaps of subscription acme-prod are not readable: AuthorizationFailed on the activity log, needs Reader', needs: `Reader on subscription ${SWAP_SUB} for the signed-in Azure CLI identity (Microsoft.Insights/eventtypes/values/read)` }]);
   assert.deepEqual([asked().length, run.errors, run.watermarks, sink.rows('resource').length], [1, [], {}, 6], 'the resources are stored; the permission is one of the subscription, so one refusal is enough');
   assert.equal(run.complete, false, 'callers may not have been seen, so the identity pass takes nobody for gone');
 });
@@ -180,8 +180,8 @@ test('any other failure of one app is a gap open item of that app, the other app
   };
   const a = setup({ fake: world((app, u) => fails[app]?.(u)) }), run = await a.load();
   assert.deepEqual(run.openItems.filter((o) => /slot swaps/.test(o.text)), [
-    { class: 'gap', subject: RES('shop'), text: 'slot swaps of shop could not be read (bad_page)', needs: 'run the load again' },
-    { class: 'gap', subject: RES('cart'), text: 'slot swaps of cart could not be read (http)', needs: 'run the load again' },
+    { class: 'gap', subject: `${RES('shop')}:swaps`, text: 'slot swaps of shop could not be read (bad_page)', needs: 'run the load again' },
+    { class: 'gap', subject: `${RES('cart')}:swaps`, text: 'slot swaps of cart could not be read (http)', needs: 'run the load again' },
   ]);
   assert.deepEqual([run.errors, run.watermarks, a.sink.rows('deployment')], [[], {}, []], 'a list that was not read to its end stores nothing of that app: a next link without a skip token is not an end');
   assert.equal(run.complete, false, 'callers may not have been seen, so the identity pass takes nobody for gone');
@@ -190,6 +190,26 @@ test('any other failure of one app is a gap open item of that app, the other app
   assert.deepEqual([endless.asked().length, r2.openItems.filter((o) => /slot swaps/.test(o.text)).map((o) => o.text), Object.keys(r2.watermarks)], [401, ['slot swaps of shop could not be read (bad_page)'], [azureSwapsMark(RES('cart'))]], 'a log that never ends stops after 400 pages');
   const same = setup({ fake: world((app) => (app === 'shop' ? { value: [], nextLink: `${LOG}?$skipToken=again` } : { value: [] })) });
   assert.deepEqual([(await same.load()).openItems.filter((o) => /slot swaps/.test(o.text)).length, same.asked().length], [1, 3], 'a skip token that does not change is not followed');
+});
+
+test('an answer without a list of events is a failed read, on the first page and on a later one: nothing is stored of that app and its mark does not move', async () => {
+  for (const bad of [{}, [], { value: null }, { error: { code: 'X' } }]) {
+    const { load, sink } = setup({ fake: world((app, u) => (app === 'cart' ? bad : u.searchParams.has('$skipToken') ? bad : { value: SHOP, nextLink: `${LOG}?$skipToken=abc` })) }), run = await load();
+    assert.deepEqual([run.openItems.filter((o) => /slot swaps/.test(o.text)).map((o) => o.text), run.watermarks, sink.rows('deployment'), run.complete], [['slot swaps of shop could not be read (bad_page)', 'slot swaps of cart could not be read (bad_page)'], {}, [], false], JSON.stringify(bad));
+  }
+});
+
+test('a last read older than the log keeps is said: the swaps between the two are lost; a mark held back for a swap that was not placed is not an old read', async () => {
+  const key = azureSwapsMark(RES('shop')), said = async (marks: Record<string, string>): Promise<unknown[]> => { const run = await setup({ deps: { swapsSince: (k) => marks[k] } }).load(); return run.openItems.filter((o) => /slot swaps/.test(o.text)).map((o) => [o.class, o.subject, o.text]); };
+  assert.deepEqual(await said({ [key]: '2026-01-01T00:00:00.000Z' }), [['limit', `${RES('shop')}:swaps`, 'slot swaps of shop between 2026-01-01 and 2026-03-17 were not read: the last read is older than the 90 days the activity log keeps']]);
+  assert.deepEqual(await said({ [key]: '2026-01-01T00:00:00.000Z', [`${key}-read`]: '2026-06-14T00:00:00.000Z' }), []);
+  assert.deepEqual(await said({ [key]: '2026-03-17T01:00:00.000Z' }), []);
+  assert.deepEqual(await said({}), [], 'a first read is not a late one');
+});
+
+test('a load that reads the log from a mark did not see the callers before it, so it says the unit was not read whole; a read of the 90 days does not', async () => {
+  const of = async (mark?: string): Promise<boolean | undefined> => (await setup({ deps: { swapsSince: () => mark } }).load()).complete;
+  assert.deepEqual([await of(), await of('2026-06-14T06:00:00.000Z'), await of('2026-01-01T00:00:00.000Z')], [undefined, false, undefined]);
 });
 
 test('an unreadable subscription has no resource list, so no log is asked: its one access open item says that nothing of it was read', async () => {
