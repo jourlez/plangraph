@@ -159,3 +159,25 @@ test('a git that cannot list the objects packs nothing and announces nothing', (
   assert.equal(said, 0);
   assert.deepEqual(counts(dir), n);
 });
+
+test('a git gc that leaves the packs at the limit is not run again for a day; one that helps leaves no mark', () => {
+  const dir = graph(), pack = path.join(dir, '.git', 'objects', 'pack'), mark = path.join(dir, '.git', 'plangraph-gc');
+  for (let i = 0; i < 4; i++) { write(dir, 5); assert.equal(packGraph(dir, ISO, { loose: 1, packs: 100 })?.how, 'pack'); }
+  const keeps = fs.readdirSync(pack).filter((f) => f.endsWith('.pack')).map((f) => path.join(pack, f.replace(/pack$/, 'keep')));
+  for (const f of keeps) fs.writeFileSync(f, ''); // git gc never touches a pack that has a .keep file
+  let said = 0;
+  const run = () => packGraph(dir, ISO, { loose: 1000, packs: 4, say: () => { said++; } });
+  assert.equal(run()?.how, 'gc');
+  assert.ok(counts(dir).packs >= 4, 'it did not help');
+  write(dir, 1);
+  assert.equal(run(), null, 'the next writing command does not run it again');
+  assert.equal(said, 1, 'and announces nothing');
+  assert.equal(packGraph(dir, ISO, { loose: 1, packs: 4 })?.how, 'pack', 'loose objects are packed as before');
+  const old = new Date(Date.now() - 25 * 3_600_000); fs.utimesSync(mark, old, old);
+  for (const f of keeps) fs.rmSync(f);
+  assert.equal(run()?.how, 'gc', 'a day later it is tried again');
+  assert.deepEqual(counts(dir), { loose: 0, packs: 1 });
+  assert.equal(fs.existsSync(mark), false);
+  assert.equal(fsck(dir), '');
+  assert.equal(git(dir, 'status', '--porcelain'), '');
+});

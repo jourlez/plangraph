@@ -10,7 +10,10 @@ import { execFileSync } from 'node:child_process';
 import { makeWorld, cleanupWorlds } from './helpers/delivery-world.ts';
 import type { World } from './helpers/delivery-world.ts';
 import { initGraphRepo } from '../lib/workspace.ts';
-import { acquireLock } from '../lib/store.ts';
+import { acquireLock, readFormat } from '../lib/store.ts';
+import { keepScheduleVersions, pruneVersions } from '../src/graph-size.ts';
+import { main } from '../src/cli.ts';
+import { createRegistry, defineCommand } from '../src/registry.ts';
 import { openIndex, INDEX_FILE } from '../src/db.ts';
 
 after(() => { cleanupWorlds(); });
@@ -183,4 +186,78 @@ test('a packing that fails is one warning: the command succeeds and its commit i
   assert.equal(counts(w.dir).packs, 0);
   assert.match(git(w.dir, 'log', '-1', '--format=%s'), /^plangraph: maintain schedule \(/);
   assert.equal(git(w.dir, 'status', '--porcelain'), '');
+});
+
+/** a project whose schedules directory holds 7 committed versions, of which `keep` (2) and the current one may stay */
+function crowded(opt: { workspace?: boolean } = {}): World {
+  const w = world({ keep: 2 });
+  for (let v = 1; v <= 6; v++) ok(load(w, v));
+  if (opt.workspace) { initGraphRepo(w.dir, ISO); git(w.dir, 'add', '-A'); git(w.dir, 'commit', '-qm', 'plan'); } else { git(w.repo, 'add', '-A'); git(w.repo, 'commit', '-qm', 'plan'); }
+  assert.equal(versions(w).length, 7);
+  return w;
+}
+const configOf = (w: World) => ({ dir: w.dir, config: (): unknown => JSON.parse(fs.readFileSync(path.join(w.dir, 'config.json'), 'utf8')) });
+
+test('nothing is removed while schedules/CURRENT does not name a version that is on disk: conflict markers, a missing target, other text, no file', () => {
+  const w = crowded(), all = versions(w), cur = path.join(w.dir, 'schedules', 'CURRENT'), oldest = all.find((f) => f.startsWith('v1-'))?.replace('.jsonl', '') as string, name = fs.readFileSync(cur, 'utf8').trim();
+  const refused = (text: string | null, why: string): void => {
+    if (text === null) fs.rmSync(cur); else fs.writeFileSync(cur, text);
+    git(w.repo, 'add', '-A'); git(w.repo, 'commit', '-qm', why);
+    assert.deepEqual(pruneVersions(w.dir, 1), { removed: 0, uncommitted: 0 }, why);
+    assert.equal(keepScheduleVersions(configOf(w)), 0, why);
+    assert.deepEqual(versions(w), all, why);
+  };
+  refused(`<<<<<<< ours\n${oldest}\n=======\n${name}\n>>>>>>> theirs\n`, 'conflict markers');
+  refused('v99-00000000\n', 'missing target');
+  refused(`../schedules/${name}\n`, 'not a version name');
+  refused(null, 'no CURRENT');
+  fs.writeFileSync(cur, `${oldest}\n`); // the oldest version is the current one again
+  assert.deepEqual(pruneVersions(w.dir, 1), { removed: 5, uncommitted: 0 });
+  assert.ok(versions(w).includes(`${oldest}.jsonl`), 'the current version stays, however old it is');
+});
+
+test('a graph of a newer data format is left alone', () => {
+  const w = crowded(), all = versions(w), file = path.join(w.dir, 'format.json'), text = fs.readFileSync(file, 'utf8'), f = readFormat(w.dir);
+  fs.writeFileSync(file, `${JSON.stringify({ ...f, format_version: f.format_version + 1 })}\n`);
+  assert.equal(keepScheduleVersions(configOf(w)), 0);
+  assert.deepEqual(versions(w), all);
+  fs.writeFileSync(file, text);
+  assert.equal(keepScheduleVersions(configOf(w)), 5, 'the same graph in the format this plangraph writes is pruned');
+});
+
+test('a hook removes no schedule version and says nothing; the next command that writes removes them', () => {
+  const w = crowded({ workspace: true });
+  const h = ok(w.run('maintain', 'refresh', '--quiet'));
+  assert.deepEqual([h.stdout, h.stderr], ['', '']);
+  assert.equal(versions(w).length, 7);
+  assert.match(ok(w.run('record', 'node', 'x-client.stakeholder', 'acme', '--set', 'name=Acme')).stderr, /^plangraph: removed 5 old schedule versions from disk/m);
+  assert.equal(versions(w).length, 2);
+});
+
+test('a hook does not wait for a commit or a packing of another process: it skips its own commit, without a word', () => {
+  const w = world({ workspace: true });
+  ok(load(w, 1));
+  const n = git(w.dir, 'rev-list', '--count', 'HEAD');
+  fs.writeFileSync(path.join(w.dir, 'note.txt'), 'x\n');
+  {
+    using _held = acquireLock(path.join(w.dir, '.txn', 'git.lock'));
+    const t0 = performance.now(), r = ok(w.run('maintain', 'refresh', '--quiet')), ms = performance.now() - t0;
+    assert.deepEqual([r.stdout, r.stderr], ['', '']);
+    assert.ok(ms < 4900, `${Math.round(ms)} ms: the wait of another command alone is 5,000 ms, the time limit of a hook`);
+    assert.equal(git(w.dir, 'rev-list', '--count', 'HEAD'), n);
+  }
+  ok(w.run('maintain', 'refresh', '--quiet'));
+  assert.equal(Number(git(w.dir, 'rev-list', '--count', 'HEAD')), Number(n) + 1, 'the next run commits it');
+});
+
+test('a hook never prints the stale warning when the index cannot follow the text; another command does', async () => {
+  const w = world();
+  ok(w.run('maintain', 'build'));
+  fs.writeFileSync(path.join(w.dir, 'schedules', 'CURRENT'), '<<<<<<< ours\n'); fs.writeFileSync(path.join(w.dir, 'meta.jsonl'), '{not json\n');
+  for (const [name, want] of [['maintain hook', 0], ['maintain probe', 1]] as const) {
+    const registry = createRegistry(); defineCommand(registry, name, { run: () => 0, positionals: [0, 0], writes: 'text', guard: 'none', options: {}, summary: 'probe' } as never);
+    const err: string[] = [], out: string[] = [];
+    assert.equal(await main(name.split(' '), { registry, cwd: w.repo, env: { ...process.env, ...ISO }, io: { out: (s) => { out.push(s); }, err: (s) => { err.push(s); } } }), 0);
+    assert.deepEqual([out.length, err.filter((l) => l.startsWith('STALE:')).length, err.length], [0, want, want], name);
+  }
 });

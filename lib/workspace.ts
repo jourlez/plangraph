@@ -94,6 +94,8 @@ const NO_AUTO_PACK: readonly string[] = Object.freeze(['-c', 'gc.auto=0', '-c', 
 export const PACK_LOOSE = 6700, PACK_PACKS = 50;
 /** The most one run packs: PACK_BATCH_OBJECTS objects or PACK_BATCH_BYTES of loose files, whichever comes first, so one run is short and a killed run loses one batch. */
 const PACK_BATCH_OBJECTS = 20_000, PACK_BATCH_BYTES = 128 << 20;
+/** After a `git gc` that did not bring the packs under the limit (packs with a .keep file, a failure, a kill) the next one waits this long: GC_MARK in .git holds the time. */
+const GC_WAIT_MS = 86_400_000, GC_MARK = 'plangraph-gc';
 const FAN = /^[0-9a-f]{2}$/, LOOSE = /^[0-9a-f]{38}(?:[0-9a-f]{24})?$/, LISTED = /^([0-9a-f]{40}(?:[0-9a-f]{24})?)(?: |$)/;
 const names = (p: string): string[] => { try { return fs.readdirSync(p); } catch { return []; } };
 
@@ -114,7 +116,7 @@ export interface PackOptions { loose?: number; packs?: number; batchObjects?: nu
  * A batch ends at `batchObjects` objects or `batchBytes` of loose files, so a run is short and the next writing command takes the next batch. The commits go into the batch
  * that takes the last of the files: git lists the unpacked files of a commit only while the commit itself is not in a pack. Else, from `packs` packs on:
  * `git gc` makes one pack of all (git's own collection: it also drops unreachable objects older than two weeks). Neither removes anything a commit, the index or the reflog
- * names. `say` is called before the slow part, with what was found. null when `dir` is not a workspace graph, nothing was to do, or git cannot list the objects. Throws what
+ * names. A `git gc` that leaves the packs at the limit, or fails, is not run again for a day (GC_WAIT_MS). `say` is called before the slow part, with what was found. null when `dir` is not a workspace graph, nothing was to do, or git cannot list the objects. Throws what
  * git throws while it packs: the caller decides. */
 export function packGraph(dir: string, env: Env = process.env, opts: PackOptions = {}): GraphPack | null {
   const found = graphObjects(dir);
@@ -144,7 +146,11 @@ export function packGraph(dir: string, env: Env = process.env, opts: PackOptions
     }
   }
   if (found.packs < packs) return null;
+  const mark = path.join(dir, '.git', GC_MARK), last = lstat(mark);
+  if (last !== null && Math.abs(Date.now() - last.mtimeMs) < GC_WAIT_MS) return null;
   opts.say?.({ ...found, how: 'gc' });
+  fs.rmSync(mark, { force: true }); fs.writeFileSync(mark, '', { flag: 'wx' }); // before the run, so that a killed one waits too
   git(['gc', '--quiet']);
+  if ((graphObjects(dir)?.packs ?? 0) < packs) fs.rmSync(mark, { force: true });
   return { how: 'gc', ...found, packed: 0 };
 }

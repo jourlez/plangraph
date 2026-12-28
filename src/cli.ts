@@ -110,6 +110,7 @@ const rawOf = (io: IO) => (text: unknown): void => { const s = rawText(text); if
 /** Workspace graphs (setup init --workspace: the graph directory holds its own .git): ONE commit in that repository after a command that wrote and succeeded
  * (`plangraph: <command> (<a> added, <c> changed, <g> gone)`, lib/workspace.ts commitGraph). Never for another kind of graph, never in another repository, off with
  * config.json `workspace.autocommit: false`. A failure is one fixed warning (none in a hook, which must never print) and never changes the exit code.
+ * A hook does not wait for another plangraph process that commits or packs: it leaves its change for the next commit.
  * After the commit the repository is packed when it holds too many loose objects or packs (lib/workspace.ts packGraph): never in a hook (a hook has seconds, and a killed
  * packing is what once stopped git's own for good), one line on stderr first, because a batch can take a while. The commit and the packing of two
  * plangraph processes never overlap: both run under `.txn/git.lock`. */
@@ -120,7 +121,7 @@ function commitWorkspace(ctx: ShellCtx, name: string, env: Record<string, string
     try { const ws = ctx.config().workspace; on = !(ws !== null && typeof ws === 'object' && (ws as Record<string, unknown>).autocommit === false); } catch { /* an unreadable config: the default (on) stands */ }
     if (!on) return;
     fs.mkdirSync(path.join(ctx.dir, '.txn'), { recursive: true });
-    using _git = acquireLock(path.join(ctx.dir, '.txn', 'git.lock'), { retries: 250, waitMs: 20 });
+    using _git = acquireLock(path.join(ctx.dir, '.txn', 'git.lock'), { retries: warn === null ? 5 : 250, waitMs: 20 }); // a hook (warn === null) has a time limit of 5 seconds in all
     commitGraph(ctx.dir, name, env);
     if (warn === null) return;
     try { packGraph(ctx.dir, env, { say: (f) => warn(`plangraph: packing the graph repository (${f.loose} loose objects, ${f.packs} pack${f.packs === 1 ? '' : 's'}): ${f.how === 'gc' ? 'git gc makes one pack of all, which can take minutes' : 'one batch now, the rest after the next commands that write'}`) }); }
@@ -180,10 +181,10 @@ export async function main(argv: string[], { registry = defaultRegistry, makeCon
     }
     const r = await cmd.run(ctx, args);
     code = r === undefined ? EXIT.OK : typeof r === 'number' && Number.isSafeInteger(r) && r >= 0 && r <= 6 ? r : EXIT.UNKNOWN;
-    // schedule versions past schedules.keep_versions leave the disk (src/graph-size.ts), before the index follows the text and before the commit, so both hold the removal
-    const pruned = code === EXIT.OK && cmd.writes !== 'none' && !values['dry-run'] && ctx?.dir ? keepScheduleVersions(ctx) : 0;
-    if (pruned > 0 && !hook) io.err(`plangraph: removed ${pruned} old schedule version${pruned === 1 ? '' : 's'} from disk (git holds ${pruned === 1 ? 'it' : 'them'}; schedules.keep_versions in config.json sets how many stay)`);
-    if (code === EXIT.OK && (cmd.writes === 'text' || pruned > 0) && !values['dry-run'] && ctx?.dir && (ctx.release?.(), syncIndexAfterWrite(ctx.dir)) === 'failed') io.err(STALE_WARNING); // the text is written; the index could not follow (bad data): it says so, as flow link did
+    // schedule versions past schedules.keep_versions leave the disk (src/graph-size.ts), before the index follows the text and before the commit, so both hold the removal; never in a hook, which has no time for the index build that follows
+    const pruned = !hook && code === EXIT.OK && cmd.writes !== 'none' && !values['dry-run'] && ctx?.dir ? keepScheduleVersions(ctx) : 0;
+    if (pruned > 0) io.err(`plangraph: removed ${pruned} old schedule version${pruned === 1 ? '' : 's'} from disk (git holds ${pruned === 1 ? 'it' : 'them'}; schedules.keep_versions in config.json sets how many stay)`);
+    if (code === EXIT.OK && (cmd.writes === 'text' || pruned > 0) && !values['dry-run'] && ctx?.dir && (ctx.release?.(), syncIndexAfterWrite(ctx.dir)) === 'failed' && !hook) io.err(STALE_WARNING); // the text is written; the index could not follow (bad data): it says so, as flow link did
     if (code === EXIT.OK && cmd.writes !== 'none' && !values['dry-run'] && ctx?.dir) commitWorkspace(ctx, name as string, env, hook ? null : io.err);
     if (hook && code !== EXIT.OK) return EXIT.OK;
   } catch (e) {

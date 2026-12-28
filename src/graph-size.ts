@@ -3,8 +3,9 @@
 // workspace graph is packed after its commit (lib/workspace.ts packGraph, called by src/cli.ts); a temp file of a killed index build goes at the next build or refresh (src/db.ts).
 import fs from 'node:fs';
 import path from 'node:path';
-import { readCapped } from '../lib/jsonl.ts';
 import { makeGit } from '../lib/gitsafe.ts';
+import { checkFormat } from '../lib/store.ts';
+import { currentVersion } from '../lib/store2/batches.ts';
 import { withTxn } from '../lib/store2/txn.ts';
 import { graphObjects, PACK_LOOSE } from '../lib/workspace.ts';
 import { INDEX_FILE, TEMP_MAX_AGE_MS } from './db.ts';
@@ -22,12 +23,13 @@ function keepVersionsOf(config: unknown): number {
 }
 
 /** Removes old schedule versions from the disk of the graph directory `dir`, keeping the current one and the `keep` newest. Only a version git holds unchanged is removed, so it
- * stays recoverable (`git log -- <graph>/schedules`). Nothing reads a version file that is not the current one: every version file holds the whole schedule with its archives
+ * stays recoverable (`git log -- <graph>/schedules`). Nothing is removed unless schedules/CURRENT holds one version name and that version is on disk: with merge conflict markers
+ * in it, or a name without a file, no one can say which version is the current one. Nothing reads a version file that is not the current one: every version file holds the whole schedule with its archives
  * (`status --versions` and `status --changes` read the current file). Throws what git throws when the schedules are in no repository or the repository has no commit. */
 export function pruneVersions(dir: string, keep: number): { removed: number; uncommitted: number } {
   const sched = path.join(dir, 'schedules');
-  let names: string[] = [], current = '';
-  try { names = versionFiles(dir); current = readCapped(path.join(sched, 'CURRENT'), 4096, { follow: false }).trim(); } catch { return { removed: 0, uncommitted: 0 }; }
+  const names = versionFiles(dir), current = currentVersion(dir);
+  if (current === null || !names.includes(`${current}.jsonl`)) return { removed: 0, uncommitted: 0 };
   const num = (f: string): number => Number(/^v(\d+)-/.exec(f)?.[1]);
   const old = names.sort((a, b) => num(b) - num(a)).slice(keep).filter((f) => f !== `${current}.jsonl`);
   if (!old.length) return { removed: 0, uncommitted: 0 };
@@ -40,11 +42,12 @@ export function pruneVersions(dir: string, keep: number): { removed: number; unc
 }
 
 /** After a command that wrote: the versions past `schedules.keep_versions` leave the disk (pruneVersions). Returns how many were removed. Never throws: a graph in no git
- * repository, a repository without a commit and an unreadable config keep every version (`setup doctor` then says how many there are). */
+ * repository, a repository without a commit, an unreadable config and a graph of a data format this plangraph does not write keep every version (`setup doctor` then says how many there are). */
 export function keepScheduleVersions(ctx: { dir: string; config(): unknown }): number {
   try {
     const keep = keepVersionsOf(ctx.config());
     if (keep === 0 || versionFiles(ctx.dir).length <= keep + 1) return 0; // the usual case: one directory listing, no git
+    checkFormat(ctx.dir);
     return pruneVersions(ctx.dir, keep).removed;
   } catch { return 0; }
 }
