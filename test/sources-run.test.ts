@@ -350,6 +350,7 @@ test('without the identity cache a run of all sources is not whole when one of t
     ['a unit that failed', [fake('h', { units: ['b'], throws: ['b'] }).step], /h b: failed/],
     ['a plan that failed', [fake('h', { planThrows: true }).step], /h: could not plan/],
     ['a count that does not match', [fake('h', { units: ['b'], expected: { b: 9 } }).step], /h: the count does not match/],
+    ['a configured filter', [{ id: 'h', prepare: async () => ({ ...((await fake('h', { units: ['b'] }).step.prepare()) as Prepared), filter: 'only what sources.h.since lets through is read' }) }], /h: only what sources\.h\.since lets through is read/],
     ['a delta read', [fake('h', { units: ['b'], delta: ['b'] }).step], /h b: only what changed was read/],
   ];
   for (const [name, steps, why] of cases) {
@@ -377,6 +378,10 @@ test('without the identity cache a repository or project with history that no so
   const hub = put('pull_request', [{ ...S.pull_request, id: 'github/acme/web#1', repo: 'github/acme/web', src: { system: 'github' } }]);
   assert.match((await unseenBen([h(), fake('github', { units: ['prs:Acme/Api'] }).step], hub)).notice, /github prs:acme\/web: has history but was not planned/);
   assert.equal((await unseenBen([h(), fake('github', { units: ['prs:Acme/Web'] }).step], hub)).partial, false);
+  const tenants = put('directory', ['aaaa', 'BBBB'].map((t) => ({ ...S.directory, id: `entra:${t}`, src: { system: 'entra', tenant: t }, tenant_id: t })));
+  const entra = await unseenBen([h(), fake('entra', { units: ['aaaa'] }).step], tenants);
+  assert.match(entra.notice, /entra bbbb: has history but was not planned/);
+  assert.equal((await unseenBen([h(), fake('entra', { units: ['aaaa', 'bbbb'] }).step], tenants)).partial, false);
   const issues = async (r: Run): Promise<void> => { await put('project', [S.project as Json])(r); await put('work_item', [S.work_item as Json])(r); };
   assert.match((await unseenBen([h(), fake('jira', { units: ['catalog'] }).step], issues)).notice, /jira project:ST: has history but was not planned/);
   assert.equal((await unseenBen([h(), fake('jira', { units: ['catalog', 'project:ST'] }).step], issues)).partial, false);

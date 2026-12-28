@@ -85,6 +85,11 @@ export function projectsOfJql(jql: string): string[] {
   for (const m of jql.matchAll(/\bproject\s*(?:=\s*"?([A-Za-z][A-Za-z0-9_]*)"?|\bin\s*\(([^)]*)\))/gi)) for (const k of (m[1] ?? m[2] ?? '').split(',')) { const key = k.trim().replace(/^["']|["']$/g, '').toUpperCase(); if (/^[A-Z][A-Z0-9_]{0,23}$/.test(key)) out.add(key); }
   return [...out].sort();
 }
+/** Whether a JQL condition is more than the list of the projects that are read. */
+const narrows = (jql: string, projects: readonly string[]): boolean => {
+  const named = new Set(projectsOfJql(jql));
+  return named.size === 0 || !/^\s*project\s*(?:=\s*"?\w+"?|in\s*\([^)]*\))\s*$/i.test(jql) || projects.some((p) => !named.has(p.toUpperCase()));
+};
 const withoutOrder = (jql: string): string => jql.replace(/\s+order\s+by\b[\s\S]*$/i, '').trim();
 
 /** The trusted subset of `targets`: their proofs, and a refusal line for each of the others. */
@@ -128,6 +133,7 @@ export function buildSteps(i: BuildInput): Step[] {
       });
       return {
         id: 'jira', source, note,
+        ...(jql !== undefined && narrows(jql, projects ?? []) ? { filter: `only the issues of ${s.jira?.jql !== undefined ? 'sources.jira.jql' : 'the connected Jira query'} are read` } : {}),
         isDelta: (unit) => unit.id !== 'catalog' && marks.peek(mark(unit.id)) !== undefined,
         after: (unit) => { const w = source.watermark(unit.id); if (w !== undefined) marks.set(mark(unit.id), w); },
       };
@@ -268,7 +274,7 @@ export function buildSteps(i: BuildInput): Step[] {
         ...(keys !== undefined ? { projects: new Set(keys) } : {}),
       });
       return {
-        id: 'github', source, refusals: t.refusals,
+        id: 'github', source, refusals: t.refusals, ...(g.since !== undefined ? { filter: 'only the pull requests updated since sources.github.since are read' } : {}),
         isDelta: (_unit, run) => (run as GithubRun | null)?.mode === 'delta',
         after: (unit, run) => { const w = (run as GithubRun).watermark; if (w !== undefined) marks.set(mark(unit.id), w); },
       };

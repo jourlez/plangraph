@@ -30,6 +30,8 @@ export interface Prepared {
   isDelta(unit: SourceUnit, run: SourceRun | null): boolean;
   /** lines to print first: targets this source was not allowed to read (not trusted), each with the command that trusts it; each counts as a refusal */
   refusals?: readonly string[];
+  /** what the settings leave out of a full read (a start date, a query), as a sentence that names the setting: people outside it are never seen */
+  filter?: string;
   /** a line to print first: the scope this source reads */
   note?: string;
   /** called after a unit loaded without throwing: the caller stores the next watermark */
@@ -134,6 +136,7 @@ export async function runIngest(input: IngestInput): Promise<IngestResult> {
       continue;
     }
     planned.set(step.id, units.map((u) => u.id));
+    if (prepared.filter !== undefined) unread.push(`${step.id}: ${prepared.filter}`);
     const wanted = only === undefined ? units : units.filter((u) => only.has(u.id));
     for (const u of wanted) hit.add(u.id);
     if (input.dryRun) {

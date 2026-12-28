@@ -1,4 +1,4 @@
-// What the graph holds that a run did not plan to read: a source with history and no unit, a repository, a pull request list or a tracker project with rows and no unit of its own.
+// What the graph holds that a run did not plan to read: a source with history and no unit, a repository, a pull request list, a tracker project or a tenant with rows and no unit of its own.
 // Such a run did not see the people those rows name, so without the identity cache it cannot say who is gone (lib/sources/run.ts). Asked only then: it reads ids of the history.
 import { KIND_NAMES, readHistory } from '../history/index.ts';
 import type { HistoryCtx } from '../history/index.ts';
@@ -33,6 +33,10 @@ export function unplanned(ctx: HistoryCtx, planned: ReadonlyMap<string, readonly
   if (units('jira').length > 0) {
     const read = new Set(units('jira'));
     for (const id of lookup.liveIds('project', 'jira:')) { const key = id.slice('jira:'.length); if (!read.has(`project:${key}`) && lookup.liveIds('work_item', `${id}-`).length > 0) miss(`jira project:${key}`); }
+  }
+  if (units('entra').length > 0) {
+    const read = new Set(units('entra'));
+    for (const id of lookup.liveIds('directory', 'entra:')) { const tenant = id.slice('entra:'.length).toLowerCase(); if (!read.has(tenant)) miss(`entra ${tenant}`); }
   }
   return out;
 }

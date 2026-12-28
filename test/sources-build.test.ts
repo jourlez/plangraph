@@ -306,3 +306,16 @@ test('entra: only the trusted tenants are read, the others are refusals carried 
   assert.deepEqual([...new Set(asked)], [`entra:${(units[0] as { id: string }).id}`], 'the client of a tenant comes from the proof of that tenant');
   assert.deepEqual(units.map((u) => u.id).sort(), [t1?.tenant, t3?.tenant].sort(), 'the refused tenant is not a unit');
 });
+
+test('a source whose settings leave rows out says which filter does it; a query that only names the projects read leaves nothing out', async () => {
+  const jira = async (settings: SourcesSettings['jira'], alias?: string): Promise<string | undefined> => (await ready(rig({ jira: settings } as SourcesSettings, {}, { jira: async () => ({ client: doubleClient(jiraDouble()), tenant: 'acme', siteUrl: SITE, ...(alias !== undefined ? { jql: alias } : {}) }) }).steps.jira)).filter;
+  assert.equal(await jira({ projects: ['ACME'] }), undefined);
+  assert.equal(await jira({ projects: ['ACME'], jql: 'project = ACME' }), undefined);
+  assert.equal(await jira({}, 'project in (ACME, "WEB") ORDER BY key'), undefined);
+  assert.equal(await jira({ projects: ['ACME'], jql: 'cf[10045] = "Acme"' }), 'only the issues of sources.jira.jql are read');
+  assert.equal(await jira({ projects: ['ACME', 'WEB'], jql: 'project = ACME' }), 'only the issues of sources.jira.jql are read', 'nothing of WEB passes');
+  assert.equal(await jira({}, 'project = ACME AND created > -30d'), 'only the issues of the connected Jira query are read');
+  const github = async (since?: string): Promise<string | undefined> => (await ready(rig({ github: { repos: ['acme/api'], tokenEnv: 'T', ...(since !== undefined ? { since } : {}) } } as SourcesSettings, {}, { github: () => async () => { throw new Error('not read'); } }, ['github:acme/api']).steps.github)).filter;
+  assert.equal(await github(), undefined);
+  assert.equal(await github('2026-01-01'), 'only the pull requests updated since sources.github.since are read');
+});

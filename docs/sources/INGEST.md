@@ -82,7 +82,8 @@ When the graph holds people and the cache holds no observations (the cache folde
 
 - it ran without `--unit` and `--root`, and no source failed, was refused, was not usable or did not reconcile;
 - every unit was read whole: no access was denied, no clone is shallow, no answer was too large;
-- nothing with history was left out: a source that ran before or has rows but is not configured or finds nothing to read, a repository with commits and no clone here, a repository with pull requests or a Jira project with issues that no unit covers. A source that never held anything is not in the way.
+- no setting leaves rows out: with `sources.github.since`, or a Jira query (`sources.jira.jql` or the connected one) that does more than name the projects read, the people outside it are never seen, so the state stays and the run names the filter. To settle it, run once without the filter;
+- nothing with history was left out: a source that ran before or has rows but is not configured or finds nothing to read, a repository with commits and no clone here, a repository with pull requests a Jira project with issues or an Entra tenant that no unit covers. A source that never held anything is not in the way.
 
 Other `limit` open items (a list shortened in a row, for example) are not in the way: the people were seen.
 
