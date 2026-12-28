@@ -921,7 +921,7 @@
  ],
  "sp-limits": [
   "d3c6f520938bb488",
-  "9d5d660b4cf7b12e",
+  "2966c73d573e641c",
   "0346248e0748c0b9"
  ],
  "sp-merge-ledgers": [
@@ -1533,7 +1533,8 @@
      "refs": [],
      "points": null,
      "coverage": [],
-     "enabling": false
+     "enabling": false,
+     "deps": []
     },
     {
      "id": "2",
@@ -1555,7 +1556,8 @@
      "refs": [],
      "points": null,
      "coverage": [],
-     "enabling": false
+     "enabling": false,
+     "deps": []
     },
     {
      "id": "3",
@@ -1578,7 +1580,8 @@
      "refs": [],
      "points": null,
      "coverage": [],
-     "enabling": false
+     "enabling": false,
+     "deps": []
     },
     {
      "id": "4",
@@ -1604,7 +1607,19 @@
      ],
      "points": null,
      "coverage": [],
-     "enabling": false
+     "enabling": false,
+     "deps": [
+      {
+       "kind": "task",
+       "ref": "1",
+       "why": ""
+      },
+      {
+       "kind": "task",
+       "ref": "2",
+       "why": ""
+      }
+     ]
     }
    ],
    "warnings": [],
@@ -1996,7 +2011,8 @@
      "refs": [],
      "points": null,
      "coverage": [],
-     "enabling": false
+     "enabling": false,
+     "deps": []
     },
     {
      "id": "2",
@@ -2019,7 +2035,8 @@
      "refs": [],
      "points": null,
      "coverage": [],
-     "enabling": false
+     "enabling": false,
+     "deps": []
     },
     {
      "id": "3",
@@ -2045,7 +2062,19 @@
      ],
      "points": null,
      "coverage": [],
-     "enabling": false
+     "enabling": false,
+     "deps": [
+      {
+       "kind": "task",
+       "ref": "1",
+       "why": ""
+      },
+      {
+       "kind": "task",
+       "ref": "2",
+       "why": ""
+      }
+     ]
     }
    ],
    "warnings": [
@@ -2590,7 +2619,8 @@
     "refs": [],
     "points": null,
     "coverage": [],
-    "enabling": false
+    "enabling": false,
+    "deps": []
    },
    {
     "id": "2",
@@ -2613,7 +2643,8 @@
     "refs": [],
     "points": null,
     "coverage": [],
-    "enabling": false
+    "enabling": false,
+    "deps": []
    },
    {
     "id": "3",
@@ -2639,7 +2670,19 @@
     ],
     "points": null,
     "coverage": [],
-    "enabling": false
+    "enabling": false,
+    "deps": [
+     {
+      "kind": "task",
+      "ref": "1",
+      "why": ""
+     },
+     {
+      "kind": "task",
+      "ref": "2",
+      "why": ""
+     }
+    ]
    }
   ],
   "warnings": [],
@@ -2652,97 +2695,97 @@
   }
  },
  "sp-plan-sweep": [
-  "drop0 61b2a6a0fc7e1324",
-  "drop1 0f088c9d0bfeea29",
-  "drop2 d07663063c024dc3",
-  "drop3 0f088c9d0bfeea29",
-  "drop4 a21fa0169fe31326",
-  "drop5 0f088c9d0bfeea29",
-  "drop6 81149c2da44abd74",
-  "drop7 0f088c9d0bfeea29",
-  "drop8 ab727f52072156e2",
-  "drop9 0f088c9d0bfeea29",
-  "drop10 0a8f13c814c01a5b",
-  "drop11 0f088c9d0bfeea29",
-  "drop12 322e476ff9437134",
-  "drop13 0f088c9d0bfeea29",
-  "drop14 412a75c1bed9e07c",
-  "drop15 cd56e61179454884",
-  "drop16 fe1d2cd9c022a579",
-  "drop17 0f088c9d0bfeea29",
-  "drop18 6d3504f9ed5d84d6",
-  "drop19 0f088c9d0bfeea29",
-  "drop20 3c629dc1bf8a8708",
-  "drop21 0f088c9d0bfeea29",
-  "drop22 0f088c9d0bfeea29",
-  "drop23 0f088c9d0bfeea29",
-  "drop24 8e83fe9712d110e9",
-  "drop25 2cceb134e58a3c33",
-  "drop26 16c4cb0a2b94b291",
-  "drop27 c55d793a18d1d42c",
-  "drop28 3eff1d51a4ec6ad2",
-  "drop29 2cceb134e58a3c33",
-  "drop30 2d6e31040e8b8446",
-  "drop31 1e5da655733b2aca",
-  "drop32 b1401ebce22e4622",
-  "drop33 2cceb134e58a3c33",
-  "drop34 c8ec7ce5e8982ce7",
-  "drop35 2cceb134e58a3c33",
+  "drop0 445e0939b18919fa",
+  "drop1 269ddf0e1c5dfc20",
+  "drop2 9e6f2cff3536b41c",
+  "drop3 269ddf0e1c5dfc20",
+  "drop4 852a97403f71fabc",
+  "drop5 269ddf0e1c5dfc20",
+  "drop6 e48571de6421bf73",
+  "drop7 269ddf0e1c5dfc20",
+  "drop8 c509933674a34db0",
+  "drop9 269ddf0e1c5dfc20",
+  "drop10 9be72108704c9a58",
+  "drop11 269ddf0e1c5dfc20",
+  "drop12 e7903a3d8c204241",
+  "drop13 269ddf0e1c5dfc20",
+  "drop14 dfa694a589ff8f5b",
+  "drop15 49fe140c6f31d917",
+  "drop16 932e9daf015c197e",
+  "drop17 269ddf0e1c5dfc20",
+  "drop18 67315b0a240b2bb6",
+  "drop19 269ddf0e1c5dfc20",
+  "drop20 62112a3bcbf5f02c",
+  "drop21 269ddf0e1c5dfc20",
+  "drop22 269ddf0e1c5dfc20",
+  "drop23 269ddf0e1c5dfc20",
+  "drop24 091e2da50fe14303",
+  "drop25 d9fe74edd181770f",
+  "drop26 68f08c09ea74319e",
+  "drop27 6352753145175384",
+  "drop28 b12c32bb6f10bfd2",
+  "drop29 d9fe74edd181770f",
+  "drop30 3db6e1f279487421",
+  "drop31 719638be10801382",
+  "drop32 acd63762aa8333ca",
+  "drop33 d9fe74edd181770f",
+  "drop34 47731c38778794e3",
+  "drop35 d9fe74edd181770f",
   "drop36 7b3f59509189f99e",
-  "drop37 2cceb134e58a3c33",
-  "drop38 2cceb134e58a3c33",
-  "drop39 2cceb134e58a3c33",
+  "drop37 d9fe74edd181770f",
+  "drop38 d9fe74edd181770f",
+  "drop39 d9fe74edd181770f",
   "drop40 4477729ab8380710",
-  "drop41 2cceb134e58a3c33",
-  "drop42 c8ec7ce5e8982ce7",
-  "drop43 2cceb134e58a3c33",
-  "drop44 2cceb134e58a3c33",
-  "drop45 2cceb134e58a3c33",
-  "drop46 2cceb134e58a3c33",
-  "drop47 c8ec7ce5e8982ce7",
-  "drop48 2cceb134e58a3c33",
-  "drop49 c8ec7ce5e8982ce7",
-  "drop50 2cceb134e58a3c33",
-  "drop51 2cceb134e58a3c33",
-  "drop52 2cceb134e58a3c33",
-  "drop53 2cceb134e58a3c33",
-  "drop54 c8ec7ce5e8982ce7",
-  "drop55 2cceb134e58a3c33",
-  "drop56 d340125bc69a5132",
-  "drop57 05ef49be61e24844",
-  "drop58 756f36560bd90d4c",
-  "drop59 d6da857357909019",
-  "drop60 73df5743c0bdc439",
-  "drop61 05ef49be61e24844",
-  "drop62 b4098512a3538c6d",
-  "drop63 013a5d02658c44e2",
-  "drop64 096fa7f2a8ce78b0",
-  "drop65 05ef49be61e24844",
-  "drop66 ebd097d303c582c4",
-  "drop67 ebd097d303c582c4",
-  "drop68 ebd097d303c582c4",
-  "drop69 ebd097d303c582c4",
-  "drop70 ebd097d303c582c4",
-  "drop71 05ef49be61e24844",
-  "drop72 4160ccb01760098f",
-  "drop73 bf5f79a119e3bef3",
-  "drop74 d041ca444c4c3b61",
-  "drop75 d76d9c51e6e76d5c",
-  "drop76 02cffa4aac0e876e",
-  "drop77 bf5f79a119e3bef3",
-  "drop78 8212d8c9a56cf410",
-  "drop79 5fe40a0e3936933c",
-  "drop80 4b4687dbae3ca65b",
-  "drop81 bf5f79a119e3bef3",
-  "drop82 3c23691313bbe165",
-  "drop83 3c23691313bbe165",
-  "drop84 3c23691313bbe165",
-  "drop85 3c23691313bbe165",
-  "drop86 3c23691313bbe165",
-  "drop87 bf5f79a119e3bef3",
-  "crlf bf5f79a119e3bef3",
+  "drop41 d9fe74edd181770f",
+  "drop42 47731c38778794e3",
+  "drop43 d9fe74edd181770f",
+  "drop44 d9fe74edd181770f",
+  "drop45 d9fe74edd181770f",
+  "drop46 d9fe74edd181770f",
+  "drop47 47731c38778794e3",
+  "drop48 d9fe74edd181770f",
+  "drop49 47731c38778794e3",
+  "drop50 d9fe74edd181770f",
+  "drop51 d9fe74edd181770f",
+  "drop52 d9fe74edd181770f",
+  "drop53 d9fe74edd181770f",
+  "drop54 47731c38778794e3",
+  "drop55 d9fe74edd181770f",
+  "drop56 b5c10c3ad06b9243",
+  "drop57 aa33e5416a4f7561",
+  "drop58 6f43f4704937c14c",
+  "drop59 6751df5e944a00b6",
+  "drop60 484f3a7154c342fc",
+  "drop61 aa33e5416a4f7561",
+  "drop62 d4fcf999380c5f6e",
+  "drop63 18565b154fa5016b",
+  "drop64 eb320b2949a0ca71",
+  "drop65 aa33e5416a4f7561",
+  "drop66 41100b1cb819ee98",
+  "drop67 41100b1cb819ee98",
+  "drop68 41100b1cb819ee98",
+  "drop69 41100b1cb819ee98",
+  "drop70 41100b1cb819ee98",
+  "drop71 aa33e5416a4f7561",
+  "drop72 249fdf2d259bac1e",
+  "drop73 fa241d2614428b04",
+  "drop74 3694244576ab4564",
+  "drop75 b2852cd608c903fe",
+  "drop76 96b60c410257839f",
+  "drop77 fa241d2614428b04",
+  "drop78 9b92193c054440f7",
+  "drop79 f1271bc8ef308f00",
+  "drop80 6f56ec21028684df",
+  "drop81 fa241d2614428b04",
+  "drop82 a3d1635abfebe8a6",
+  "drop83 a3d1635abfebe8a6",
+  "drop84 a3d1635abfebe8a6",
+  "drop85 a3d1635abfebe8a6",
+  "drop86 a3d1635abfebe8a6",
+  "drop87 fa241d2614428b04",
+  "crlf fa241d2614428b04",
   "double 527ea4a175789636",
-  "half a51556fea213a191",
+  "half 01b22c009180cdc8",
   "empty bd16c1aa6129e99b"
  ],
  "sp-read": [
@@ -2974,7 +3017,8 @@
     "refs": [],
     "points": null,
     "coverage": [],
-    "enabling": false
+    "enabling": false,
+    "deps": []
    },
    {
     "id": "2",
@@ -2990,7 +3034,8 @@
     "refs": [],
     "points": null,
     "coverage": [],
-    "enabling": false
+    "enabling": false,
+    "deps": []
    },
    {
     "id": "3",
@@ -3006,7 +3051,8 @@
     "refs": [],
     "points": null,
     "coverage": [],
-    "enabling": false
+    "enabling": false,
+    "deps": []
    }
   ],
   "warnings": [],

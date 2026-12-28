@@ -6,7 +6,8 @@ import { checkRepoPath } from '../../gitsafe.ts';
 import type { ParsedPlan, PlanHeader, PlanLinks, SpTask } from './common.ts';
 import { ID, LIMITS, fail, hasDigit, lt } from './common.ts';
 import { RX, h1Title, normLine, taskHeading, taskTitle } from './scan.ts';
-import { COVERAGE_MAX, bareTaskIds, expandCoverage } from './coverage.ts';
+import { COVERAGE_MAX, expandCoverage } from './coverage.ts';
+import { consumesRefs } from './consumes.ts';
 import { bareCoverageText, bareLabelRe, coverageLineRe, plainLabelLine } from './labels.ts';
 import { coverageWordsOf, labelRefs, specWords } from './spec-labels.ts';
 import { parseCoverageTables } from './tables.ts';
@@ -88,9 +89,11 @@ function setMeta(into: Partial<SpTask> & Partial<PlanLinks>, label: string, raw:
 }
 
 // `**Extends:**` tokens: a task of another plan (`sp:SLUG/ID`) or a tracker key; each token is checked, a bad one is a warning and never stored.
-const SP_REF = new RegExp(`^sp:[A-Za-z0-9][A-Za-z0-9._-]{0,47}/${ID}$`);
+const SP_REF = new RegExp(`^sp:([A-Za-z0-9][A-Za-z0-9._-]{0,200})/(${ID})$`);
+/** A task of another plan as its stored key: a slug written in full (the plan's file name) is shortened as the key is (planSlug). */
+export const planTaskKey = (ref: string): string => { const m = SP_REF.exec(ref); return m ? `sp:${planSlug(m[1] as string)}/${m[2] as string}` : ref; }; // both groups are not optional
 function setExtends(into: SpTask, raw: string, where: string, warnings: string[]): void {
-  const toks = raw.split(/[\s,]+/).map((x) => x.trim().replace(/^`(.*)`$/, '$1')).filter(Boolean), good = toks.filter((x) => x.length <= 80 && (SP_REF.test(x) || JIRA_KEY.test(x)));
+  const toks = raw.split(/[\s,]+/).map((x) => x.trim().replace(/^`(.*)`$/, '$1')).filter(Boolean), good = toks.filter((x) => x.length <= 260 && (SP_REF.test(x) || JIRA_KEY.test(x))).map(planTaskKey);
   if (good.length !== toks.length) warnings.push(`${where}: Extends value not recorded (a token is not sp:SLUG/ID or a tracker key)`);
   if (good.length) into.extends = [...new Set([...(into.extends ?? []), ...good])];
 }
@@ -234,7 +237,8 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
   if (dups.length) throw fail(dups);
   for (const t of tasks) {
     t.files = [...new Set(t.files)];
-    t.refs = [...new Set([...t.consumes.flatMap((c) => [...c.matchAll(RX.taskRef)].map((m) => m[1] as string).filter(hasDigit)), ...t.consumes.flatMap((c) => bareTaskIds(c, seen))])]; // group 1 of RX.taskRef is not optional
+    t.deps = t.consumes.flatMap((c) => consumesRefs(c, seen));
+    t.refs = [...new Set(t.deps.filter((d) => d.kind === 'task').map((d) => d.ref))];
     t.consumes = t.consumes.map((c) => oneLine(c, LIMITS.finding)); t.produces = t.produces.map((c) => oneLine(c, LIMITS.finding));
     if (t.noteRefs) { const cov = new Set(t.coverage), n = t.noteRefs.filter((r) => !cov.has(r)).sort(lt); if (n.length) t.noteRefs = n; else delete t.noteRefs; } // a ref covered on another line is not a note
   }

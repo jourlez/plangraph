@@ -164,17 +164,22 @@ async function spIngest(ctx: Ctx, args: IngestArgs): Promise<number> {
     for (const n of names) files.push(path.join(g, n));
   }
   let failed = 0;
-  const uniq = [...new Set(files.map((f) => path.resolve(base, f)))];
-  for (const f of uniq) {
+  const uniq = [...new Set(files.map((f) => path.resolve(base, f)))], again = new Set<string>(), bad = new Set<string>();
+  const one = async (f: string, first: boolean): Promise<void> => {
     const shown = oneLine(path.relative(base, f) || f, 160);
-    try { await spIngestOne(ctx, { ...args, positionals: [f] } as IngestArgs); } catch (e) { failed++; ctx.io.out(`error: ${shown}: ${oneLine(e instanceof Error ? e.message : String(e), 300)}`); }
-  }
+    try { await spIngestOne(ctx, { ...args, positionals: [f] } as IngestArgs, first ? again : undefined); } catch (e) { if (!bad.has(f)) failed++; bad.add(f); ctx.io.out(`error: ${shown}: ${oneLine(e instanceof Error ? e.message : String(e), 300)}`); }
+  };
+  for (const f of uniq) await one(f, true);
+  // a plan may name a task of a plan that is read after it: those plans are read once more, now that every plan of the batch is stored
+  const second = uniq.filter((f) => again.has(f) && !bad.has(f));
+  if (second.length) { ctx.io.out(`second pass: ${second.length} plan${second.length === 1 ? '' : 's'} with a reference that the first pass could not resolve`); for (const f of second) await one(f, false); }
   ctx.io.out(`batch: ${uniq.length - failed} of ${uniq.length} plan${uniq.length === 1 ? '' : 's'} ingested${failed ? `, ${failed} failed` : ''}; the index is rebuilt once`);
   if (failed) { ctx.release?.(); if (failed < uniq.length) syncIndexAfterWrite(ctx.dir); throw new PlangraphError('DATA', `${failed} of ${uniq.length} plans failed (the rest were ingested)`, { hint: 'fix the plans named above and run the same command again' }); }
   return 0;
 }
 
-async function spIngestOne(ctx: Ctx, args: IngestArgs): Promise<number> {
+/** `again` (a batch's first pass): a plan with an UNRESOLVED reference is added to it and those warnings are left for the second pass to print. */
+async function spIngestOne(ctx: Ctx, args: IngestArgs, again?: Set<string>): Promise<number> {
   const v = args.values, out = ctx.io.out, V = verbose(args);
   try {
     const SP = await import('../../lib/integrations/superpowers.ts');
@@ -223,8 +228,12 @@ async function spIngestOne(ctx: Ctx, args: IngestArgs): Promise<number> {
     if (p.seededWithPoints && owner !== undefined && sprintArg !== undefined) out(`warning: seeded ${n(p.seeded, 'task')} for ${oneLine(owner, 80)} in sprint ${+(sprintArg as string)}: ${n(p.seededPoints, 'story point')} (capacity is not checked here)`); // seeded only when --sprint was given
     // Parser warnings quote plan and ledger text: untrusted, so printed only inside a fence (research section 6.3).
     // A task hidden inside an HTML comment, or a **Assignee:**, **Points:**, ... value that was not recorded, is silent data loss: those warnings are always shown (with the task and the value); the rest only with -v.
-    const shownPlan = V ? p.planWarnings : p.planWarnings.filter((w) => /swallows a task heading| value not recorded|names a duration/.test(w));
-    if (shownPlan.length) ctx.io.outBlock(fenceBlock('sp-plan', shownPlan.slice(0, WARN_SHOWN).map((x) => oneLine(x, 400)))); // fenceBlock gives the fence its nonce
+    // A reference that made no link is lost work order: always shown too (a count is never enough to find it).
+    const unresolved = p.planWarnings.some((w) => w.includes('UNRESOLVED'));
+    if (again && unresolved) again.add(plan.real);
+    const kept = again && unresolved ? p.planWarnings.filter((w) => !w.includes('UNRESOLVED')) : p.planWarnings;
+    const shownPlan = V ? kept : kept.filter((w) => /swallows a task heading| value not recorded|names a duration|\(no edge|UNRESOLVED/.test(w));
+    if (shownPlan.length) ctx.io.outBlock(fenceBlock('sp-plan', [...shownPlan.slice(0, WARN_SHOWN).map((x) => oneLine(x, 400)), ...(shownPlan.length > WARN_SHOWN ? [`... and ${shownPlan.length - WARN_SHOWN} more`] : [])])); // fenceBlock gives the fence its nonce
     if (V && p.ledgerWarnings.length) ctx.io.outBlock(fenceBlock('sp-ledger', p.ledgerWarnings.slice(0, WARN_SHOWN).map((x) => oneLine(x, 400))));
   } catch (e) { spErrors(e); }
   return 0;

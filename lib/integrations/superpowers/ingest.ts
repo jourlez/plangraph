@@ -5,9 +5,10 @@ import type { Edge, ScheduleRow, Ticket } from '../../model.ts';
 import type { PlanRef, RefsRow } from '../../stale.ts';
 import { touchesFor } from '../../graph/touches.ts';
 import { RELATIONS } from '../../graph/files.ts';
-import type { GraphRow, IngestOpts, IngestResult, SpFinding, SpProblem, SpRecords } from './common.ts';
+import type { GraphRow, IngestOpts, IngestResult, SpFinding, SpProblem, SpRecords, SpTask } from './common.ts';
+import type { ConsumesRef } from './consumes.ts';
 import { EDGE_KIND, LEDGER_KINDS, LIMITS, PLAN_KINDS, fail, jiraXref, ledgerNamesPlan, lt, normPlan } from './common.ts';
-import { consumedSymbols, producedSymbols } from './plan.ts';
+import { consumedSymbols, planTaskKey, producedSymbols } from './plan.ts';
 
 // A path of `needs` edges (consumer to producer) from one key to another, as the list of keys from `from` to `to`, or null.
 function edgePath(edges: readonly Edge[], from: string, to: string): string[] | null {
@@ -95,17 +96,22 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
   for (const t of plan.tasks) for (const s of producedSymbols(t.produces)) { if (!producers.has(s)) producers.set(s, []); (producers.get(s) as string[]).push(t.id); } // set on the same line
   const pairs = new Map<string, { c: string; p: string; names: Set<string>; refs: Set<string> }>();
   const addEdge = (c: string, p: string, why: { kind: 'names' | 'refs'; v: string }) => { const k = `${c}\u0000${p}`; if (!pairs.has(k)) pairs.set(k, { c, p, names: new Set(), refs: new Set() }); (pairs.get(k) as { names: Set<string>; refs: Set<string> })[why.kind].add(why.v); }; // set on the same line
+  // a reference may name an earlier or a later task; one that would close a loop with the links read so far (in document order) is not made
+  const depsOf = (t: SpTask): ConsumesRef[] => t.deps ?? t.refs.map((ref) => ({ kind: 'task', ref, why: '' }));
+  const needs = new Map<string, Set<string>>(), link = (c: string, p: string): void => { const set = needs.get(c) ?? new Set<string>(); set.add(p); needs.set(c, set); };
+  const reaches = (from: string, to: string): boolean => { const seen = new Set([from]), stack = [from]; while (stack.length) { const u = stack.pop() as string; if (u === to) return true; for (const p of needs.get(u) ?? []) if (!seen.has(p)) { seen.add(p); stack.push(p); } } return false; };
   for (const t of plan.tasks) {
     const i = order.get(t.id) as number; // every task id is in order
-    for (const r of t.refs) {
-      if (r === t.id) continue;
-      if (!ids.has(r)) { warnings.push(`task ${t.id}: Consumes names Task ${oneLine(r, LIMITS.idChars)}, which is not in this plan (no edge)`); continue; }
-      if ((order.get(r) as number) > i) { warnings.push(`task ${t.id}: Consumes names the later Task ${r} (no edge)`); continue; } // ids.has(r) was tested
-      addEdge(t.id, r, { kind: 'refs', v: `Task ${r}` });
+    for (const d of depsOf(t)) {
+      const r = d.ref;
+      if (d.kind !== 'task' || r === t.id) continue;
+      if (!ids.has(r)) { warnings.push(`task ${t.id}: Consumes names Task ${oneLine(r, LIMITS.idChars)}, which ${inDocument.has(r) ? 'was dropped from the plan' : 'is not in this plan'} (no edge)`); continue; }
+      if (reaches(r, t.id)) { warnings.push(`task ${t.id}: Consumes names Task ${r}, which already needs Task ${t.id} (no edge: it would close a loop)`); continue; }
+      addEdge(t.id, r, { kind: 'refs', v: d.why ? `Task ${r} (${d.why})` : `Task ${r}` }); link(t.id, r);
     }
     for (const s of consumedSymbols(t.consumes)) {
       const from = (producers.get(s) || []).filter((p) => p !== t.id && (order.get(p) as number) < i); // producers are task ids
-      if (from.length === 1) addEdge(t.id, from[0] as string, { kind: 'names', v: s }); // length checked on this line
+      if (from.length === 1) { addEdge(t.id, from[0] as string, { kind: 'names', v: s }); link(t.id, from[0] as string); } // length checked on this line
       else if (from.length > 1) warnings.push(`task ${t.id}: ${oneLine(s, 40)} is produced by ${from.length} earlier tasks (no edge)`);
     }
   }
@@ -126,6 +132,16 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
     if (to === keyOf(t.id)) continue;
     if (!crossEdges.some((e) => e.consumer === keyOf(t.id) && e.producer === to)) crossEdges.push({ consumer: keyOf(t.id), producer: to, kind: EDGE_KIND, note: 'Extends', ...(t.lag ? { lag: t.lag } : {}) });
   }
+  // Consumes: the same two kinds of reference written in a task's Consumes text. A key-shaped token counts as a tracker key only when its project is one the plan or the store already names
+  // (so `UTF-8` in a sentence is never a reference); a reference that names nothing known is UNRESOLVED, a warning with no edge.
+  const projects = new Set<string>(); for (const k of [...known, ...viaXref.keys()]) { const m = /^([A-Z][A-Z0-9_]{0,23})-\d{1,9}$/.exec(k); if (m) projects.add(m[1] as string); } // group 1 is not optional
+  for (const t of plan.tasks) for (const d of depsOf(t)) {
+    if (d.kind === 'task' || (d.kind === 'key' && !projects.has(d.ref.slice(0, d.ref.indexOf('-'))))) continue;
+    const ref = d.kind === 'plan' ? planTaskKey(d.ref) : d.ref, to = known.has(ref) ? ref : viaXref.get(ref);
+    if (to === undefined || !known.has(to)) { warnings.push(`task ${t.id}: UNRESOLVED Consumes ${oneLine(d.ref, 80)} (no such task or ticket; no edge)`); continue; }
+    if (to === keyOf(t.id)) continue;
+    if (!crossEdges.some((e) => e.consumer === keyOf(t.id) && e.producer === to)) crossEdges.push({ consumer: keyOf(t.id), producer: to, kind: EDGE_KIND, note: oneLine(d.why || 'Consumes', LIMITS.note), ...(t.lag ? { lag: t.lag } : {}) });
+  }
   const replaced = replacedEdges(ex.edges), live = (e: Edge): boolean => !replaced.has(`${e.consumer}>${e.producer}`); // a split task's edge was replaced by edges between its parts (record split): the document still names the whole task
   const written = [...newEdges.filter(live), ...crossEdges.filter((c) => live(c) && !newEdges.some((n) => n.consumer === c.consumer && n.producer === c.producer))];
   const restated = new Set(written.map((e) => `${e.consumer}>${e.producer}`)); // a pair the plan states replaces the link of another kind: one pair, one row
@@ -143,7 +159,7 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
   const edges: Edge[] = [...kept.map(relag), ...written];
   for (const c of crossEdges) {
     const path = edgePath(edges, c.producer, c.consumer);
-    if (path) errors.push(`dependency cycle across plans: ${[c.consumer, ...path].map((k) => oneLine(k, 80)).join(' -> ')} (Extends of ${oneLine(c.consumer, 80)} closes it; re-ingest refused)`);
+    if (path) errors.push(`dependency cycle across plans: ${[c.consumer, ...path].map((k) => oneLine(k, 80)).join(' -> ')} (a reference of ${oneLine(c.consumer, 80)} to another plan closes it; re-ingest refused)`);
   }
   if (errors.length) throw fail(errors);
 

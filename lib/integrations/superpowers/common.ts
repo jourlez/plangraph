@@ -1,5 +1,6 @@
 // lib/integrations/superpowers/common.ts: the record and parse shapes and the small helpers the modules share.
 import type { Edge, ImplStatus, ScheduleRow, Ticket } from '../../model.ts';
+import type { ConsumesRef } from './consumes.ts';
 import type { RefsRow } from '../../stale.ts';
 import { IngestError } from '../../jsonl.ts';
 
@@ -7,6 +8,7 @@ import { IngestError } from '../../jsonl.ts';
 export interface SpTask {
   id: string; alias: string | null; title: string; level: number; line: number; files: string[]; consumes: string[]; produces: string[]; steps: number; ticked: number;
   refs: string[]; points: number | null;
+  /** every reference of the task's Consumes text (consumes.ts): tasks of this plan (the ids of `refs`), tasks of other plans, key-shaped tokens; each with the reason in brackets after it */ deps?: ConsumesRef[];
   /** `**Files:** none (reason)`: the task declares it touches no file; the reason (or `none`) */ noFiles?: string;
   coverage: string[]; enabling: boolean; // criteria refs from `**Spec coverage:**` (sorted, unique; a spec-qualified ref is kept as `<spec-stem>:<ref>`); true for a `none directly (enabling: ...)` line
   noRefs?: true; // set only when a `**Spec coverage:**` line named no criteria (not even in a note) and was not an enabling line
