@@ -26,7 +26,7 @@ export function progressLine(p: CardProgress | null, indexFp: string): string | 
   const pace = p.pace, n = pace && countOk(pace.sprints) ? pace.sprints : null, ratio = pace && typeof pace.ratio === 'number' && Number.isFinite(pace.ratio) && pace.ratio >= 0 ? pace.ratio : null;
   const rests = n === null ? '' : ` (from ${n} sprint${n === 1 ? '' : 's'})`;
   if (!done) {
-    if (f.p50 === null) finish = `, finish unknown (needs 3 finished sprints)${n !== null && n < PRIOR_ONLY_BELOW ? `, unreliable: prior only${rests}` : ''}`;
+    if (f.p50 === null) finish = `, no forecast (needs 3 finished sprints of this plan: plangraph record history)${n !== null && n < PRIOR_ONLY_BELOW ? `, unreliable: prior only${rests}` : ''}`;
     else if (ratio !== null && ratio > PROMISE_RATIO) finish = `, finish not promised: plan asks ${Math.round(ratio * 10) / 10}x the delivered pace${rests}`;
     else finish = `${f.p85 === null || f.p85 === f.p50 ? `, finish S${f.p50}${f.p85 === null ? ' or later' : ''}` : `, finish S${f.p50}-S${f.p85}`}${rests}`;
   }
@@ -44,7 +44,7 @@ export function readCardProgress(ctx: Ctx): CardProgress | null {
   } catch { return null; }
 }
 
-/** P50 and P85 finish sprints of the whole project: the open points resampled from the finished sprints; null when fewer than 3 finished or the pace is zero. */
+/** P50 and P85 finish sprints of the whole project: the open points resampled from the finished sprints of the plan's own sprint numbering (projectPace); null when fewer than 3 finished or the pace is zero. */
 async function finishOf(ctx: Ctx, remaining: number): Promise<CardProgress['finish']> {
   const [{ monteCarlo }, { THROUGHPUT_HORIZON, THROUGHPUT_RUNS, jitterOf }, { scopeFacts }, { projectPace, moduleForecastFacts }, { forecastByModule }] = await Promise.all([import('./backtest.ts'), import('./throughput.ts'), import('../src/commands/analysis.ts'), import('../src/commands/progress-view.ts'), import('./module-forecast.ts')]);
   const none = { p50: null, p85: null }, pace = projectPace(ctx);

@@ -10,12 +10,12 @@ import { readCapped } from '../../lib/jsonl.ts';
 import { isoDay } from '../../lib/clock.ts';
 import { syncSprintRows } from './sprint-rows.ts';
 import { committedOf } from './review.ts';
-import { flowSprints, trackerSprints, withAdded } from '../../lib/sprint-history.ts';
+import { apartNote, flowSprints, ownSprints, trackerSprints, withAdded } from '../../lib/sprint-history.ts';
 import { addedBySprint, readScope } from '../../lib/scope.ts';
 import type { HistorySource, SprintFact } from '../../lib/sprint-history.ts';
 import { readEvents } from '../../lib/store2/batches.ts';
 import { taskFacts } from '../../lib/flow/rtm.ts';
-import { MAX_DATA, modelFromDb, needBrain, precheckTargets, usage, writeState } from './shared.ts';
+import { CUR, MAX_DATA, modelFromDb, needBrain, precheckTargets, usage, writeState } from './shared.ts';
 import { spErrors } from './integrations.ts';
 import { newestObs, newestPerTicket, sprintWindowsOf } from './tracker-obs.ts';
 import type { Ctx, Args } from '../context.ts';
@@ -24,14 +24,27 @@ import type { CommandMap } from '../registry.ts';
 const round = (x: number): number => Math.round(x * 100) / 100;
 const FILE = 'history.jsonl';
 
-/** Every sprint the plan can say something about, from the chosen sources (the tracker wins over flow for a sprint both know), plus what could not be used. */
-export function derivedSprints(ctx: Ctx, from: HistorySource | undefined, only?: ReadonlySet<string>): { facts: SprintFact[]; skipped: Array<{ sprint: number; why: string }>; notes: string[] } {
+/** What ownSprints (lib/sprint-history.ts) compares a finished sprint with: the sprint numbers the current schedule places work in, and the numbers of the sprint rows.
+ *  Without an index (`record history --from tracker` runs on the cache alone) no schedule can be read: nothing is placed, so ownSprints leaves nothing out. */
+export function planSprints(ctx: Ctx): { placed: number[]; known: number[] } {
+  const nums = (sql: string): number[] => (ctx.db().all(sql) as Array<{ n: unknown }>).map((r) => r.n).filter((n): n is number => typeof n === 'number');
+  try { return { placed: nums(`SELECT DISTINCT sprint AS n FROM schedule WHERE ${CUR}`), known: nums('SELECT n FROM sprint') }; } catch { return { placed: [], known: [] }; }
+}
+
+/** Every sprint the plan can say something about, from the chosen sources (the tracker wins over flow for a sprint both know), plus what could not be used.
+ *  The one place that decides whether a tracker sprint is a sprint of this plan: one numbered apart from the plan's own sprints (ownSprints) is left out and named in `apart`
+ *  (the line is in `notes` too), so `record history`, the pace of the card, `check --pace`, the module forecast and the hint of `forecast` agree. `only` (--tracker-sprint) is the
+ *  owner's own choice of tracker sprints and is never filtered. A flow sprint is a dated sprint row of the plan with the plan's own done events: the plan's own by construction. */
+export function derivedSprints(ctx: Ctx, from: HistorySource | undefined, only?: ReadonlySet<string>): { facts: SprintFact[]; skipped: Array<{ sprint: number; why: string }>; notes: string[]; apart: string | null } {
   const found = new Map<number, SprintFact>(), notes: string[] = [], idle: number[] = [];
   const clash: Array<{ sprint: number; why: string }> = [];
+  let apart: string | null = null;
   if (from !== 'flow') {
     const t = trackerSprints(newestPerTicket(newestObs(ctx)).map((o) => o.fields), closedStatuses(ctx.config()), only, sprintWindowsOf(ctx));
-    for (const [n, f] of t.sprints) found.set(n, f);
-    for (const [n, g] of t.ambiguous) clash.push({ sprint: n, why: `the number of ${g.length} tracker sprints (${g.map((x) => x.id ?? 'no id').join(', ')}), not added together: choose with --tracker-sprint ID (repeat it for each sprint of this plan)` });
+    const plan = only ? { placed: [], known: [] } : planSprints(ctx), o = ownSprints([...t.sprints.keys(), ...t.ambiguous.keys()], plan.placed, plan.known), other = new Set(o.other);
+    if (o.other.length) { apart = apartNote(o.other, o.last as number); notes.push(apart); } // other is empty when the plan places nothing (last null)
+    for (const [n, f] of t.sprints) if (!other.has(n)) found.set(n, f);
+    for (const [n, g] of t.ambiguous) if (!other.has(n)) clash.push({ sprint: n, why: `the number of ${g.length} tracker sprints (${g.map((x) => x.id ?? 'no id').join(', ')}), not added together: choose with --tracker-sprint ID (repeat it for each sprint of this plan)` });
   }
   if (from !== 'tracker') {
     const model = modelFromDb(ctx), keys = [...model.tickets.keys()], events = readEvents(ctx.dir).map((e) => ({ ...e, evidence: Array.isArray(e.evidence) ? e.evidence.filter((s): s is string => typeof s === 'string') : [] }));
@@ -53,7 +66,7 @@ export function derivedSprints(ctx: Ctx, from: HistorySource | undefined, only?:
   let rows: Array<{ n: number; start: unknown; end: unknown }> = [];
   try { rows = ctx.db().all('SELECT n,"start" AS "start","end" AS "end" FROM sprint') as typeof rows; } catch { /* no index: the tracker rows need no sprint windows, only the scope snapshots do */ }
   const windows = rows.filter((w): w is { n: number; start: string; end: string } => typeof w.start === 'string' && typeof w.end === 'string');
-  return { facts: withAdded(all.filter((f) => f.planned > 0), addedBySprint(readScope(ctx.dir), windows)), skipped, notes };
+  return { facts: withAdded(all.filter((f) => f.planned > 0), addedBySprint(readScope(ctx.dir), windows)), skipped, notes, apart };
 }
 
 /** The line of a history.jsonl file naming a sprint, or null (a line that is not a record is left where it is). */

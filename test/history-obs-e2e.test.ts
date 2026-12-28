@@ -32,7 +32,7 @@ function world() {
   fs.writeFileSync(path.join(B, 'tickets.jsonl'), jl([tk(0), tk(1), tk(2)]));
   fs.writeFileSync(path.join(B, 'people.jsonl'), jl([{ id: 'ana', name: 'Ana', active: true }]));
   fs.writeFileSync(path.join(B, 'xrefs.jsonl'), jl([{ type: 'ticket', id: 'sp:demo/0', sys: 'jira', xid: 'ST-1' }, { type: 'ticket', id: 'sp:demo/1', sys: 'jira', xid: 'ST-2' }]));
-  fs.writeFileSync(path.join(B, 'schedule.jsonl'), jl([0, 1, 2].map((n) => ({ version: 'current', key: `sp:demo/${n}`, owner: 'ana', sprint: 1 }))));
+  fs.writeFileSync(path.join(B, 'schedule.jsonl'), jl([0, 1, 2].map((n) => ({ version: 'current', key: `sp:demo/${n}`, owner: 'ana', sprint: 7 })))); // sprint 7: the tracker's closed `Sprint 7` is then a sprint of the plan's own numbering (lib/sprint-history.ts ownSprints)
   adoptPlanDir(B);
   const sprint = (id: string, name: string, state: string): Row => ({ ...SAMPLES.sprint, id, name, state, start: '2026-03-01T00:00:00.000Z', src: { system: 'jira', tenant: 'acme', native_id: id.slice(5), url: `https://tracker.example/${id}` } });
   writeHistoryRows(B, 'person', [{ ...SAMPLES.person, id: 'person:ana-diaz', display_name: 'Ana Diaz', aliases: [] }], { seen: SEEN });

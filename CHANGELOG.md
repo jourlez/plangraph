@@ -42,6 +42,9 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 - `ingest source ado --unit ...` no longer reads the project list and the repository list of every project first: it asks once per project named.
 - `ingest source git --unit ...` and `ingest source docs --unit ...` start git only in the clones of the repositories named, once a whole run has seen them. Before, every clone under the roots was asked its name first.
 - A graph that holds the two new kinds makes `plangraph check` of 4.6.2 and older report `WRONG_KIND` for `history/deployment` and `history/pipeline_run`. Those versions still read and write the graph; update them to make the report go away. The data format stays 6.
+- The session card says `no forecast (needs 3 finished sprints of this plan: plangraph record history)` where it said `finish unknown (needs 3 finished sprints)`.
+- A tracker sprint counts as the plan's own only up to the last sprint of the schedule, or after it while the sprint numbers run on without a gap. A plan whose schedule ends at S1 beside a tracker that closed `Sprint 7` no longer derives that sprint; `record history --tracker-sprint ID` still does.
+- `forecast` prints one line when `history.jsonl` holds rows numbered apart from the plan's sprints. The rows are still counted: the file is the owner's.
 
 ### Fixed
 
@@ -52,6 +55,7 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 - `ingest saved --sys jira`: a copy older than the cached one replaced it, and the same issue twice in the input (a full and a slim copy) blanked the summary, the assignee or the story points. An older copy now only fills what the cached row does not know (gap `older`), and the copies of one issue are applied oldest first.
 - An issue held by both the fetch cache and the history tier was chosen by two different rules: `check --drift`, `flow` and `status --identities` always took the cache row, the other readers the row seen later. Every reader now uses one rule: the row seen later, the history row on the same day, and an empty summary, status or updated is filled from the other row. The history row now carries the issue's `blocks` links as the cache row does.
 - `ingest source`: the id of a person no source gives a name was made of the email, login or id (`person:git-ana-acme-example`) also with `identity.store_identifiers` false, so an email could be read from a committed row. A new such person gets an id made of a hash. A person who has an id keeps it, so nothing changes in an existing graph and nobody is there twice.
+- The finish forecast counts only finished sprints of the plan's own sprint numbering. A tracker sprint numbered apart from the sprints of the schedule (`ST Sprint 1070` beside a plan of S7 to S13) was counted as the plan's pace: the session card, `check --pace`, `forecast --by module`, the portfolio and the `progress` document gave finish sprints such as `S1090`, and `record history --write` (also run by `ingest source jira`) wrote those sprints into `history.jsonl`, from where `forecast` and the company roadmap printed them. Such a sprint is now left out. `record history`, `check --pace` and `forecast` print one line that says how many sprints were left out, their range and how to count one anyway (`record history --tracker-sprint ID`, unchanged). `docs/FORECAST.md` states the rule.
 
 ## [4.6.2] - 2026-12-24
 

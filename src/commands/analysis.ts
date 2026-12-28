@@ -7,7 +7,8 @@ import { oneLine } from '../../lib/sanitize.ts';
 import { sizeGate } from '../../lib/sizegate.ts';
 import { closedStatuses } from '../../lib/frozen.ts';
 import { EXIT } from '../errors.ts';
-import { derivedSprints } from './history-derive.ts';
+import { derivedSprints, planSprints } from './history-derive.ts';
+import { ownSprints } from '../../lib/sprint-history.ts';
 import { STALE_WARNING } from '../context.ts';
 import { CUR, MAX_DATA, capOf, dbFile, verbose, dataError, modelFromDb, usage } from './shared.ts';
 import { effectiveStatuses } from './done-source.ts';
@@ -29,9 +30,17 @@ function openItemsNewer(ctx: Ctx): boolean {
   try { const m = openStore(ctx).mtimeMs('openitem'); return m !== null && m > fs.statSync(dbFile(ctx)).mtimeMs + SLACK_MS; } catch { return false; }
 }
 
-/** The completed sprints `record history` could derive, or none when the derivation cannot run (no cache, no plan data): the forecast answer never depends on it. */
-function derivable(ctx: Ctx): number[] {
-  try { return derivedSprints(ctx, undefined).facts.map((f) => f.sprint); } catch { return []; }
+/** The completed sprints `record history` could derive and the line naming the tracker sprints numbered apart from the plan's own (null: none), or nothing when the derivation cannot run (no cache, no plan data): the forecast answer never depends on it. */
+function derivable(ctx: Ctx): { sprints: number[]; apart: string | null } {
+  try { const d = derivedSprints(ctx, undefined); return { sprints: d.facts.map((f) => f.sprint), apart: d.apart }; } catch { return { sprints: [], apart: null }; }
+}
+
+/** The line about history.jsonl rows numbered apart from the plan's own sprints (ownSprints), or null. The file is the owner's, so the rows are counted; the line says what follows from that. */
+function heldApart(ctx: Ctx, sprints: readonly number[]): string | null {
+  const p = planSprints(ctx), o = ownSprints(sprints, p.placed, p.known);
+  if (!o.other.length) return null;
+  const rows = o.other.length === 1 ? `1 row (S${o.other[0]})` : `${o.other.length} rows (S${o.other[0]} to S${o.other[o.other.length - 1]})`;
+  return `history.jsonl holds ${rows} numbered apart from this plan's sprints (its schedule ends at S${o.last}): they are counted, because the file is yours; the sprint numbers of this forecast continue from them. Delete those lines when they are not sprints of this plan`;
 }
 
 /** The `planned load` lines for the plain forecast (five or more sprints): the plan against the median of the finished sprints. */
@@ -105,8 +114,12 @@ async function forecast(ctx: Ctx, args: Args<{ seed?: number; velocity?: string 
   const thin = r.state === 'REFUSED' && r.reasons?.[0] === F.THIN_HISTORY, work = F.openWork(model);
   const lagLine = lagText(await trackerLag(ctx, model), 'the forecast counts these as open; '); // plan lag: what the tracker closed and the plan holds open
   // History is never derived silently: when the tracker cache or the flow events know completed sprints history.jsonl lacks, say how to add them.
-  const have = new Set(H.records.map((x) => x.sprint)), missing = derivable(ctx).filter((n) => !have.has(n));
-  const hint = () => { if (missing.length) ctx.io.out(`${missing.length} completed sprint(s) can be derived: run plangraph record history --write (tracker sprints, flow done events; \`plangraph record history\` previews it)`); };
+  const have = new Set(H.records.map((x) => x.sprint)), can = derivable(ctx), missing = can.sprints.filter((n) => !have.has(n)), held = heldApart(ctx, H.records.map((x) => x.sprint));
+  const hint = () => {
+    if (missing.length) ctx.io.out(`${missing.length} completed sprint(s) can be derived: run plangraph record history --write (tracker sprints, flow done events; \`plangraph record history\` previews it)`);
+    if (can.apart && thin) ctx.io.out(can.apart); // the reason there is too little history; with enough of the plan's own sprints the line is `record history`'s to print
+    if (held) ctx.io.out(held);
+  };
   if (r.state === 'REFUSED' && r.cause === 'loop') throw dataError('links contain a loop', 'run `plangraph check`'); // a loop is a data error (exit 2), as in forecast --risk, not a refusal
   // A refusal that is not thin history (nothing placed, all done, no estimates, a loop) is not answered by a pace.
   if (r.state === 'REFUSED' && !thin) { ctx.io.out(r.text); hint(); return EXIT.REFUSED; }

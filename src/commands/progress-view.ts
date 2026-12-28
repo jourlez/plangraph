@@ -60,16 +60,18 @@ export function progressRows(ctx: Ctx, model: Model = modelFromDb(ctx)): Progres
   return { rows, modules: links.ids, model, problem: links.problem };
 }
 
-/** The points per finished sprint the forecasts resample: history.jsonl rows with actuals, plus the sprints the tracker cache and the flow events can derive that it lacks. */
-export function projectPace(ctx: Ctx): { done: number[]; lastDone: number | null } {
+/** The points per finished sprint the forecasts resample: history.jsonl rows with actuals, plus the sprints the tracker cache and the flow events can derive that it lacks.
+ *  Only sprints of the plan's own numbering are derived (derivedSprints); `apart` is the line that names the tracker sprints left out, or null. */
+export function projectPace(ctx: Ctx): { done: number[]; lastDone: number | null; apart: string | null } {
   const bySprint = new Map<number, number>();
   try {
     const f = path.join(ctx.dir, 'history.jsonl');
     if (fs.existsSync(f)) for (const r of assessHistory(parseHistory(readCapped(f, MAX_DATA)).records, ctx.config()).records) bySprint.set(r.sprint, r.done);
   } catch { /* a damaged history is reported by forecast itself */ }
-  try { for (const f of derivedSprints(ctx, undefined).facts) if (!bySprint.has(f.sprint)) bySprint.set(f.sprint, f.done); } catch { /* no cache, no plan data: no derived sprint */ }
+  let apart: string | null = null;
+  try { const d = derivedSprints(ctx, undefined); apart = d.apart; for (const f of d.facts) if (!bySprint.has(f.sprint)) bySprint.set(f.sprint, f.done); } catch { /* no cache, no plan data: no derived sprint */ }
   const sorted = [...bySprint].sort((a, b) => a[0] - b[0]);
-  return { done: sorted.map((e) => e[1]), lastDone: sorted.length ? (sorted[sorted.length - 1] as [number, number])[0] : null };
+  return { done: sorted.map((e) => e[1]), lastDone: sorted.length ? (sorted[sorted.length - 1] as [number, number])[0] : null, apart };
 }
 
 /** The delivered median against the heaviest planned sprint still to come (open points per sprint after the last finished one); null when either side is missing. Built on projectPace and paceGapOf. */
@@ -82,7 +84,7 @@ export function paceGap(ctx: Ctx, rows: readonly ProgressTicket[] = progressRows
 /** `check --pace`: the delivered median against the heaviest planned sprint, with the 20 percent warning of the forecast. */
 export function paceView(ctx: Ctx): number {
   const pace = projectPace(ctx), g = paceGap(ctx), out = ctx.io.out;
-  if (!pace.done.length) { out('no finished sprint is recorded: there is no delivered pace to compare the plan with (plangraph record history --write)'); ctx.io.data?.({ pace: null }, { next: [] }); return 0; }
+  if (!pace.done.length) { out('no finished sprint is recorded: there is no delivered pace to compare the plan with (plangraph record history --write)'); if (pace.apart) out(pace.apart); ctx.io.data?.({ pace: null }, { next: [] }); return 0; }
   if (g === null) { out(`no open points are planned after the last finished sprint, or the delivered median is zero (${pace.done.length} finished sprint${pace.done.length === 1 ? '' : 's'})`); ctx.io.data?.({ pace: null }, { next: [] }); return 0; }
   const num = (x: number): string => String(Math.round(x * 10) / 10);
   out(`planned up to ${num(g.planned_max)} per sprint (S${peak(ctx, pace.lastDone)}) against delivered median ${num(g.delivered_median)} over ${g.sprints} finished sprint${g.sprints === 1 ? '' : 's'}: ratio ${num(g.ratio)}`);
