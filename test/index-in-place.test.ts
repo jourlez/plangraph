@@ -4,7 +4,7 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { planWorld, cleanupWorlds, opensDuring } from './helpers/open-count.ts';
 import { readStoreAt } from '../lib/planstore.ts';
@@ -189,4 +189,24 @@ test('a reader that meets the journal of a running build waits for it; a journal
   // a build that never commits: the reader gives up after the waits and refuses, as for a leftover journal
   fs.writeFileSync(journal, 'x'); fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, token: 't' }));
   try { assert.throws(() => openIndex(w.file, { dir: w.dir }), /journal file beside it/); } finally { fs.rmSync(journal); fs.rmSync(lock); }
+});
+
+test('a journal beside a lock whose owner is not alive (a killed build) is refused at once', () => {
+  const w = world(), journal = `${w.file}-journal`, lock = path.join(w.dir, '.txn', 'index-build.lock');
+  fs.mkdirSync(path.dirname(lock), { recursive: true });
+  fs.writeFileSync(journal, 'x');
+  const dead = spawnSync(process.execPath, ['-e', '']).pid;
+  for (const content of [JSON.stringify({ pid: dead, token: 't' }), '', '{not json']) {
+    fs.writeFileSync(lock, content);
+    const t0 = Date.now();
+    assert.throws(() => openIndex(w.file, { dir: w.dir }), /journal file beside it/);
+    assert.ok(Date.now() - t0 < 500, `no wait for ${JSON.stringify(content)}`);
+  }
+});
+
+test('a build that commits between the journal check and the lock check: the reader looks again', () => {
+  const w = world(), journal = `${w.file}-journal`, lock = path.join(w.dir, '.txn', 'index-build.lock'), real = fs.lstatSync;
+  fs.writeFileSync(journal, 'x');
+  (fs as { lstatSync: unknown }).lstatSync = (p: unknown, ...rest: unknown[]) => { if (p === lock) fs.rmSync(journal, { force: true }); return (real as (...a: unknown[]) => fs.Stats)(p, ...rest); };
+  try { using h = openIndex(w.file, { dir: w.dir }); assert.equal(h.stale, false); } finally { (fs as { lstatSync: unknown }).lstatSync = real; }
 });

@@ -7,6 +7,7 @@ import path from 'node:path';
 import { makeWorld } from './helpers/world.ts';
 import { buildProblemCache, problemFiles, storeProblems } from '../lib/store2/check.ts';
 import { readProblemCache, writeProblemCache } from '../lib/store2/problem-cache.ts';
+import { TOOL_VERSION } from '../lib/version.ts';
 
 /** Both scans are answered from the cache. */
 const valid = (dir: string): boolean => { const c = readProblemCache(dir); return c.nodes !== null && c.hist !== null; };
@@ -81,7 +82,7 @@ test('a corrupt, altered, old or symlinked cache is ignored', async () => {
   fs.writeFileSync(CACHE(dir), '{not json'); assert.equal(valid(dir), false);
   fs.writeFileSync(CACHE(dir), raw.replace('"v":2', '"v":3')); assert.equal(valid(dir), false);
   fs.writeFileSync(CACHE(dir), raw.replace(/"nodeKey":"[0-9a-f]+"/, '"nodeKey":"00"')); assert.equal(valid(dir), false);
-  fs.writeFileSync(CACHE(dir), JSON.stringify({ v: 2, nodeKey: 'x', histKey: 'x', node: 'no', hist: [], damaged: [] })); assert.equal(valid(dir), false);
+  fs.writeFileSync(CACHE(dir), JSON.stringify({ v: 2, tool: TOOL_VERSION, nodeKey: 'x', histKey: 'x', node: 'no', hist: [], damaged: [] })); assert.equal(valid(dir), false);
   const real = path.join(dir, 'elsewhere.json'); fs.writeFileSync(real, raw); fs.rmSync(CACHE(dir)); fs.symlinkSync(real, CACHE(dir));
   assert.equal(valid(dir), false, 'a symlink is never followed');
 });
@@ -119,4 +120,18 @@ test('a changed node file leaves the history scan valid: the next build scans th
   fs.appendFileSync(shard, 'x\n'); // and a changed shard does the reverse
   const d = readProblemCache(dir);
   assert.ok(d.nodes !== null && d.hist === null);
+});
+
+test('a cache written by another plangraph version is not trusted: its check rules may differ, so the next build scans again', async () => {
+  const { dir } = await world();
+  await backdate(dir); buildProblemCache(dir);
+  const raw = fs.readFileSync(CACHE(dir), 'utf8'), mine = `"tool":"${TOOL_VERSION}"`;
+  assert.ok(raw.includes(mine), 'the writer version is stored');
+  for (const other of [raw.replace(mine, '"tool":"0.0.1"'), raw.replace(`${mine},`, '')]) {
+    fs.writeFileSync(CACHE(dir), other);
+    assert.equal(valid(dir), false);
+  }
+  let nodes = 0, hist = 0;
+  writeProblemCache(dir, { nodes: () => { nodes++; return { node: [], damaged: [] }; }, hist: () => { hist++; return []; } });
+  assert.deepEqual([nodes, hist], [1, 1]);
 });

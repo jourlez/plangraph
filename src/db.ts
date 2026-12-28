@@ -37,7 +37,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { SCHEMAS, withLock } from '../lib/store.ts';
+import { SCHEMAS, withLock, lockHeld } from '../lib/store.ts';
 import type { Schema } from '../lib/store.ts';
 import { parseJsonl, readDataCapped, IngestError, DATA_REFUSALS } from '../lib/jsonl.ts';
 import { validators } from '../lib/schema.ts';
@@ -434,7 +434,7 @@ const BUSY_MS = 5000;
 const WRITER_WAIT_MS: readonly number[] = Object.freeze([20, 40, 80, 160, 300, 600, 1000, 1000]);
 const sleepMs = (ms: number): void => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
 /** Is a build of the index at `file` running? Its lock is `.txn/index-build.lock` beside the index (buildIndex). */
-const buildLockHeld = (file: string): boolean => { try { fs.lstatSync(path.join(path.dirname(file), '.txn', 'index-build.lock')); return true; } catch { return false; } };
+const buildLockHeld = (file: string): boolean => lockHeld(path.join(path.dirname(file), '.txn', 'index-build.lock'));
 
 // The INSERT of one table: built only from the frozen table spec and the verb, never from a record (no record parameter).
 const insertSql = (t: Readonly<TableSpec>, verb = 'INSERT') => `${verb} INTO ${t.name}(${t.columnList}) VALUES(${t.placeholders})`;
@@ -805,7 +805,7 @@ export function openIndex(file: string, { readOnly = true, dir, digest = true, w
   // An in-place update (patchInPlace) keeps a rollback journal beside the index for the length of its one transaction. While a build holds the build lock, that journal is the build's own: the reader waits for the
   // commit (WRITER_WAIT_MS, about three seconds in all) instead of refusing. A journal with no build running is a leftover or a planted file: refused at once, as before.
   let side = sidecarsOf(file);
-  if (wait) for (const ms of WRITER_WAIT_MS) { if (!side.length || !buildLockHeld(file)) break; sleepMs(ms); side = sidecarsOf(file); }
+  if (wait) for (const ms of WRITER_WAIT_MS) { if (!side.length) break; if (!buildLockHeld(file)) { side = sidecarsOf(file); break; } /* it may have committed and released since the look above */ sleepMs(ms); side = sidecarsOf(file); }
   if (side.length) throw new PlangraphError('DATA', `the index has a SQLite journal file beside it (${path.basename((side[0] as [string, fs.Stats])[0])}); it is never replayed`, { hint: 'run `plangraph maintain build` to rebuild it' }); // side.length was checked
   const { DatabaseSync } = loadSqlite();
   let h: IndexHandle | undefined;
