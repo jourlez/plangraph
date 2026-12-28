@@ -442,6 +442,7 @@ async function doctor(ctx: Ctx, args: Args<{ fix?: boolean; alias?: string; cons
   await doctorCodeIntel(ctx);
   for (const p of trustProblems(ctx.env || {})) out(`warning: trust source ignored: ${oneLine(p, 400)}`); // the personal trust file and the organisation allowlist (info only: paths and entry numbers, never content)
   await doctorGraph(ctx);
+  for (const l of (await import('../graph-size.ts')).sizeLines(ctx)) out(l); // how large the graph directory is, and what is past its bound (info only)
   await doctorWarnings(ctx);
   return bad ? 1 : 0;
 }

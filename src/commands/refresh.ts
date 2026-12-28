@@ -43,7 +43,10 @@ async function indexStale(ctx: Ctx): Promise<boolean> {
  *  old index is untouched; an in-place update (src/db.ts patchInPlace) killed inside its
  *  transaction leaves a journal beside the index, which the next `plangraph maintain build` answers with a full build. A failed build throws (the command turns that into exit 0 under --quiet). */
 async function rebuildIndex(ctx: Ctx, ms: number, command?: readonly string[]): Promise<void> {
-  if (!(await indexStale(ctx))) return;
+  if (!(await indexStale(ctx))) { // nothing to build: the temp file of a build that was killed (up to the size of the index) would otherwise stay until the next write
+    try { const { removeStaleTemps, INDEX_FILE: index } = await import('../db.ts'); removeStaleTemps(ctx.dir, `${index}.tmp-`); } catch { /* no directory to sweep */ }
+    return;
+  }
   const { checkFormat } = await import('../../lib/store.ts');
   checkFormat(ctx.dir); // a directory of another format version is left alone
   ctx.config(); // a bad config.json is refused as everywhere

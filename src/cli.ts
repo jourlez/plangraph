@@ -19,6 +19,7 @@ import { parse } from './args.ts';
 import { makeContext as defaultMakeContext, STALE_WARNING } from './context.ts';
 import { syncIndexAfterWrite } from './db.ts';
 import { commitGraph, isWorkspaceGraph, packGraph } from '../lib/workspace.ts';
+import { keepScheduleVersions } from './graph-size.ts';
 import type { Ctx, ShellCtx, IO, ContextOptions } from './context.ts';
 import type { Command } from './registry.ts';
 
@@ -179,7 +180,10 @@ export async function main(argv: string[], { registry = defaultRegistry, makeCon
     }
     const r = await cmd.run(ctx, args);
     code = r === undefined ? EXIT.OK : typeof r === 'number' && Number.isSafeInteger(r) && r >= 0 && r <= 6 ? r : EXIT.UNKNOWN;
-    if (code === EXIT.OK && cmd.writes === 'text' && !values['dry-run'] && ctx?.dir && (ctx.release?.(), syncIndexAfterWrite(ctx.dir)) === 'failed') io.err(STALE_WARNING); // the text is written; the index could not follow (bad data): it says so, as flow link did
+    // schedule versions past schedules.keep_versions leave the disk (src/graph-size.ts), before the index follows the text and before the commit, so both hold the removal
+    const pruned = code === EXIT.OK && cmd.writes !== 'none' && !values['dry-run'] && ctx?.dir ? keepScheduleVersions(ctx) : 0;
+    if (pruned > 0 && !hook) io.err(`plangraph: removed ${pruned} old schedule version${pruned === 1 ? '' : 's'} from disk (git holds ${pruned === 1 ? 'it' : 'them'}; schedules.keep_versions in config.json sets how many stay)`);
+    if (code === EXIT.OK && (cmd.writes === 'text' || pruned > 0) && !values['dry-run'] && ctx?.dir && (ctx.release?.(), syncIndexAfterWrite(ctx.dir)) === 'failed') io.err(STALE_WARNING); // the text is written; the index could not follow (bad data): it says so, as flow link did
     if (code === EXIT.OK && cmd.writes !== 'none' && !values['dry-run'] && ctx?.dir) commitWorkspace(ctx, name as string, env, hook ? null : io.err);
     if (hook && code !== EXIT.OK) return EXIT.OK;
   } catch (e) {
