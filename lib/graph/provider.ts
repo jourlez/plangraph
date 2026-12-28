@@ -4,7 +4,7 @@
 // cap, no key of an input object is ever used as a property name of a plain object. An observation never writes edges, schedule or tickets.
 import { createHash } from 'node:crypto';
 import { oneLine } from '../sanitize.ts';
-import { importIssues } from '../jira/snapshot.ts';
+import { importIssues, issueRows, unsaidFields } from '../jira/snapshot.ts';
 import type { JiraIssue } from '../jira/types.ts';
 import { parseLedger, parsePlan } from '../integrations/superpowers.ts';
 import { EXT_REL_RE, EXT_TYPE_RE, isNodeType, sysOk, xidOk } from './files.ts';
@@ -16,7 +16,9 @@ export { OBS_COLUMNS, obsProblem } from './obs.ts';
 
 export type FieldValue = string | number | boolean | null;
 export interface Observation { sys: string; xid: string; type: NodeType; fields: Readonly<Record<string, FieldValue>>; links: ReadonlyArray<{ rel: string; sys: string; xid: string }>; fp: string }
-interface ProviderBatch { observations: Observation[]; warnings: string[]; dropped: number }
+/** One thing the input did not carry: a stable code, how many issues it concerns (0: the whole input) and one line of plangraph's own words. */
+export interface ProviderGap { code: string; count: number; text: string }
+interface ProviderBatch { observations: Observation[]; warnings: string[]; dropped: number; /** what the input could not say (the `jira` provider) */ gaps?: ProviderGap[] }
 export interface GraphProvider {
   readonly sys: string; readonly schema: 1;
   /** How `plangraph ingest saved` reads a file for this provider: parsed JSON, or the text itself. */
@@ -109,6 +111,8 @@ const generic: GraphProvider = {
 const JIRA_KEY = /^[A-Z][A-Z0-9]*-\d+$/;
 /** The fields only some inputs can say (the Sprint and story point custom fields); see the merge in the jira provider. */
 const CARRIED = ['sprint', 'sprint_name', 'sprint_state', 'story_points'] as const;
+/** The text fields of an issue and the observation field each one fills: a field the issue does not carry (unsaidFields) stays as the cache holds it. */
+const SAID = [['summary', 'summary'], ['status', 'status'], ['assignee', 'assignee'], ['updated', 'updated'], ['resolutiondate', 'resolved']] as const;
 /** The issues of a snapshot file (normalized by the pull or the import that wrote it), checked again: a key of the Jira shape, text fields
  *  as strings, links with a key, a direction and a relation, sprints with a numeric id, finite story points. Anything else is dropped. */
 function snapshotIssues(rows: readonly unknown[]): { snapshot: { issues: JiraIssue[] }; dropped: number } {
@@ -139,6 +143,10 @@ const jira: GraphProvider = {
     const snap = isObj(input) && input.schema === 1 && isObj(input.meta) && Array.isArray(input.issues) ? snapshotIssues(input.issues) : null;
     const r = snap ?? importIssues(null, input as never, { now: () => new Date(opts.now), ...(typeof sf === 'string' && /^customfield_\d{1,9}$/.test(sf) ? { sprintField: sf } : {}), ...(typeof pf === 'string' && /^customfield_\d{1,9}$/.test(pf) ? { storyPointsField: pf } : {}) });
     b.dropped = r.dropped;
+    // What each issue of a raw result does not say (a slimmed connector answer leaves fields out; a field left out of every copy of an issue). A snapshot says every text field.
+    const unsaid = new Map<string, string[]>();
+    if (!snap) for (const raw of issueRows(input as never) ?? []) { const k = raw?.key; if (typeof k !== 'string') continue; const u = unsaidFields(raw), p = unsaid.get(k); unsaid.set(k, p ? p.filter((x) => u.includes(x)) : u); }
+    const tally = new Map<string, number>(), miss = (code: string): void => { tally.set(code, (tally.get(code) ?? 0) + 1); };
     // What the input can say. A pull snapshot has no sprint (unless sprint_field is set) and never a story point; an issue whose sprint is
     // `undefined` is one the input does not speak for (an empty list is a spoken "no sprint"). The story point field is asked for by id, so a
     // batch speaks for points only when it was given the field or some issue carries one.
@@ -149,11 +157,20 @@ const jira: GraphProvider = {
       if (now !== undefined) { fields.sprint = [...(i.sprint ?? []).filter((s) => s !== now), now].map((s) => s.id).join(','); fields.sprint_name = text(now.name); fields.sprint_state = text(now.state); }
       if (i.story_points !== undefined) fields.story_points = text(String(i.story_points));
       // field-level merge: what this input cannot say stays as the cache holds it (a whole-row replacement would erase what ingest fetch stored)
-      const was = opts.prev?.get(`${sys}\0${i.key}`)?.fields;
+      const row = opts.prev?.get(`${sys}\0${i.key}`), was = row?.fields, u = unsaid.get(i.key) ?? [];
+      // never blank a known value: a text field this issue does not carry stays as the cache holds it (with no cached row nothing is invented: it stays empty, and is a gap)
+      for (const [k, f] of SAID) if (u.includes(k)) { miss(f); if (was && typeof was[f] === 'string') fields[f] = was[f]; }
+      if (i.sprint === undefined) miss('sprint');
       if (was) for (const k of CARRIED) if (was[k] !== undefined && fields[k] === undefined && (k === 'story_points' ? !pointsKnown : i.sprint === undefined)) fields[k] = was[k] as FieldValue;
-      const links = i.issuelinks.filter((l) => l.dir === 'out' && l.rel.toLowerCase() === 'blocks').slice(0, MAX_LINKS).map((l) => ({ rel: 'x-jira/blocks', sys, xid: l.key }));
+      if (u.includes('issuelinks')) miss('links');
+      const links = u.includes('issuelinks') && row ? row.links.map((l) => ({ rel: l.rel, sys: l.sys, xid: l.xid })) : i.issuelinks.filter((l) => l.dir === 'out' && l.rel.toLowerCase() === 'blocks').slice(0, MAX_LINKS).map((l) => ({ rel: 'x-jira/blocks', sys, xid: l.key }));
       add(b, build(sys, i.key, 'ticket', fields, links));
     }
+    const gaps: ProviderGap[] = [];
+    for (const code of [...SAID.map(([, f]) => f), 'links', 'sprint']) { const n = tally.get(code); if (n) gaps.push({ code, count: n, text: 'the input does not carry it: the cached value stays, and with no cached value it stays empty' }); }
+    if (!pointsKnown && r.snapshot.issues.length) gaps.push({ code: 'story_points', count: r.snapshot.issues.length, text: 'the input names no story point field: the cached story points stay' });
+    gaps.push({ code: 'history', count: 0, text: 'change history, comments, parent, issue type and sprint dates are not read into the cache: plangraph ingest source jira --saved FILE loads them into the history tier' });
+    b.gaps = gaps;
     return b;
   },
 };

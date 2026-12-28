@@ -15,7 +15,7 @@ import { PlangraphError } from '../errors.ts';
 import { aliasSites, dataError, needBrain, precheckTargets, readJiraInput, readJsonInput, refuseWrite, usage } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
-import type { Observation, ObsRow } from '../../lib/graph/provider.ts';
+import type { Observation, ObsRow, ProviderGap } from '../../lib/graph/provider.ts';
 
 const IGNORE = 'cache/'; // the plan dir's .gitignore line that keeps every observation out of git
 
@@ -66,7 +66,7 @@ async function importCmd(ctx: Ctx, args: Args<{ sys?: string; tenant?: string; l
   const prev = new Map<string, Observation>([...old].map(([k, r]) => [k, r as unknown as Observation]));
 
   const cwd = ctx.cwd as string; // makeContext always sets it
-  const fresh = new Map<string, ObsRow>(); let dropped = 0; const warnings: string[] = [];
+  const fresh = new Map<string, ObsRow>(); let dropped = 0; const warnings: string[] = [], gaps = new Map<string, ProviderGap>();
   for (const f of files) {
     const shown = oneLine(path.basename(String(f)), 80);
     let input: unknown;
@@ -85,6 +85,7 @@ async function importCmd(ctx: Ctx, args: Args<{ sys?: string; tenant?: string; l
     try { batch = provider.normalize(input, { tenant, now: day, prev }); } catch (e) { throw dataError(`${shown}: ${oneError(e)}`); }
     dropped += batch.dropped;
     for (const w of batch.warnings) warnings.push(w);
+    for (const g of batch.gaps ?? []) { const p = gaps.get(g.code); gaps.set(g.code, p ? { ...p, count: p.count + g.count } : g); }
     for (const o of batch.observations) {
       if (v.source === undefined) { fresh.set(keyOf(o), { ...o, seen: day }); continue; }
       const fields = Object.fromEntries(Object.entries({ ...o.fields, source: v.source, fetched_at: day }).sort((a, b) => (a[0] < b[0] ? -1 : 1))); // the stamp: where the saved output came from and when (the injected clock)
@@ -138,8 +139,10 @@ async function importCmd(ctx: Ctx, args: Args<{ sys?: string; tenant?: string; l
     }
     for (const [other, count] of [...elsewhere].sort().slice(0, 5)) ctx.io.out(`${count} of ${fresh.size} issue(s) are already in the cache under ${ident(other, 80)}; this import filed them under ${ident(mine, 80)} (${v.tenant !== undefined ? '--tenant' : 'jira.tenant in config.json'}), so the cache now holds them twice; ingest fetch files under the alias jira.tenant names; to update the rows already there run: plangraph ingest saved --sys jira FILE --tenant ${ident(other.slice(5), 60)}`);
   }
+  // what the input could not say, by name: nothing is left out silently (the texts are plangraph's own words, never text of the input)
+  for (const g of gaps.values()) ctx.io.out(`gap ${ident(g.code, 40)}${g.count ? ` (${g.count} issue${g.count === 1 ? '' : 's'})` : ''}: ${oneLine(g.text, 300)}`);
   ctx.io.out(`imported ${fresh.size} observation(s) from ${files.length} file(s) into cache/${v.sys}.jsonl (changed ${changed}, dropped ${dropped}); cache now ${merged.size}`);
-  ctx.io.data?.({ sys: v.sys, imported: fresh.size, changed, dropped, cache: merged.size }, { next: [] });
+  ctx.io.data?.({ sys: v.sys, imported: fresh.size, changed, dropped, cache: merged.size, ...(v.sys === 'jira' ? { gaps: [...gaps.values()] } : {}) }, { next: [] });
   return 0;
 }
 

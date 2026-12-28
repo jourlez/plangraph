@@ -207,8 +207,18 @@ function summarize(r: PullSuccess): string {
 const KEPT_WHEN_ABSENT = ['summary', 'status', 'assignee', 'updated', 'resolutiondate'] as const;
 // `issues` is either the array itself or the connector's { nodes: [...] }; Array.isArray decides which before any read.
 export interface RawImport extends RawIssue { issues?: RawIssue[] | { nodes?: RawIssue[] }; nodes?: RawIssue[]; key?: unknown }
+/** The issue entries of a saved result, whatever its envelope ({issues:{nodes:[..]}}, {issues:[..]}, {nodes:[..]}, a bare array, one issue); null when it holds none. */
+export function issueRows(input: RawImport | RawIssue[] | null | undefined): RawIssue[] | null {
+  return Array.isArray(input) ? input : Array.isArray(input?.issues) ? input.issues : Array.isArray(input?.issues?.nodes) ? input.issues.nodes : Array.isArray(input?.nodes) ? input.nodes : (input && typeof input.key === 'string' ? [input] : null);
+}
+/** The snapshot fields an issue of a saved result does not carry (a slimmed connector answer leaves fields out): the value already known stays. A field that is
+ *  present, even null or empty, is said. The one rule of `ingest jira import` and of the `jira` provider behind `ingest saved`. */
+export function unsaidFields(raw: RawIssue | null | undefined): string[] {
+  const f = raw?.fields && typeof raw.fields === 'object' ? raw.fields : null;
+  return [...KEPT_WHEN_ABSENT.filter((k) => !f || !Object.hasOwn(f, k)), ...(!f || f.issuelinks === undefined ? ['issuelinks'] : [])];
+}
 export function importIssues(previous: Snapshot | null | undefined, input: RawImport | RawIssue[] | null | undefined, { sprintField, storyPointsField, now = () => new Date() }: { sprintField?: string | undefined; storyPointsField?: string | undefined; now?: () => Date } = {}): ImportResult {
-  const rows: RawIssue[] | null = Array.isArray(input) ? input : Array.isArray(input?.issues) ? input.issues : Array.isArray(input?.issues?.nodes) ? input.issues.nodes : Array.isArray(input?.nodes) ? input.nodes : (input && typeof input.key === 'string' ? [input] : null);
+  const rows = issueRows(input);
   if (!rows) throw new JiraError('bad_input', 'no issues found in the input (expected an array, {issues:[..]}, {issues:{nodes:[..]}} or one issue)');
   const prev = previous && Array.isArray(previous.issues) ? previous : null;
   const merged = new Map<string, JiraIssue>((prev ? prev.issues : []).map((i) => [i.key, i]));
@@ -218,11 +228,12 @@ export function importIssues(previous: Snapshot | null | undefined, input: RawIm
     if (!it) { dropped++; continue; }
     imported++;
     const old = merged.get(it.key);
-    if (raw.fields && raw.fields.issuelinks === undefined && old) it.issuelinks = old.issuelinks;
+    const unsaid = unsaidFields(raw);
+    if (raw.fields && unsaid.includes('issuelinks') && old) it.issuelinks = old.issuelinks;
     // A slimmed response (responseFields, docs/JIRA.md) leaves fields out: a field that is not an own property keeps the known value; a
     // field that is present (even null or empty) replaces it. Sprint counts as absent when no customFields entry or REST field carries it.
     if (old && raw.fields && typeof raw.fields === 'object') {
-      for (const k of KEPT_WHEN_ABSENT) if (!Object.hasOwn(raw.fields, k) && old[k] !== undefined) it[k] = old[k];
+      for (const k of KEPT_WHEN_ABSENT) if (unsaid.includes(k) && old[k] !== undefined) it[k] = old[k];
       if (!sprintValue(raw.fields, sprintField).found && old.sprint !== undefined) it.sprint = old.sprint;
     }
     if (old && it.updated && old.updated && it.updated < old.updated) continue; // never replace a newer copy with an older one
