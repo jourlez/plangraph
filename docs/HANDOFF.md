@@ -113,7 +113,7 @@ Skills (all model-invocable; Claude starts one from a plain sentence):
 | `work` | One ticket ("work on PROJ-12") or many (the loop); records a reviewer's verdict on a criterion with `record verdict` | "what should I pick up next?" | The owner approves requirements and merges pull requests |
 | `report` | Status per audience, sprint review page, mirrors to Confluence, Google Docs, Notion, Claude Docs or an Artifact | "status update I can forward to the client" | Asks before the first remote write |
 
-MCP tools (read-only, off until the `mcp` option is on): `ticket`, `status`, `graph`, `check`, `forecast`, `try`, `flow` (takes only `for` and `limit` and returns `flow next`; `flow brief`, `status` and `actions` are not tools). They return the same text as the command of the same name and exist for sessions without a shell; the `ticket` tool also answers for a tracked key. There is no MCP tool for `census`, `ingest` or `record`. Writes are never reachable through MCP.
+MCP tools (read-only, off until the `mcp` option is on): `ticket`, `status`, `graph`, `check`, `forecast`, `try`, `flow` (takes only `for` and `limit` and returns `flow next`; `flow brief`, `status` and `actions` are not tools), `deployments`, `changes` (the forms `trace ID --deployments` and `trace ID --changes`). The others return the same text as the command of the same name and exist for sessions without a shell; the `ticket` tool also answers for a tracked key. There is no MCP tool for `census`, `ingest` or `record`. Writes are never reachable through MCP.
 
 Hooks: SessionStart runs `plangraph maintain card --if-present --refresh --fast` and UserPromptSubmit runs `plangraph maintain hook` (both opt-in, both exit silently when off). Always on: PreToolUse (Bash, Write, Edit, MultiEdit, NotebookEdit) runs `plangraph maintain consent-hook`, which asks the person before trust is granted. The hook is registered with `onFailure: block`, so a crash or timeout of the hook stops the tool call.
 
@@ -351,7 +351,7 @@ The hands-off prompt, in short: "Use the plangraph plan skill in hands-off mode 
 ## 9. Lessons about using this tool and working with the owner
 
 About the tool:
-- The design is deliberately small: 15 command words (see DESIGN.md), 5 skills, 7 read-only MCP tools, all defined once in a command registry. New abilities arrive as forms of existing words (`ingest trace`, `record verdict`, `status --verdicts`), not as new words. The groupings follow published guidance (few workflow-shaped tools, no overlapping names), and a measured check supports it (15 of 19 plain sentences routed to the right skill or command). No study proves an optimal count, so treat the numbers as best-supported, not final.
+- The design is deliberately small: 19 command words (see DESIGN.md), 5 skills, 9 read-only MCP tools, all defined once in a command registry. New abilities arrive as forms of existing words (`ingest trace`, `record verdict`, `status --verdicts`), not as new words. The groupings follow published guidance (few workflow-shaped tools, no overlapping names), and a measured check supports it (15 of 19 plain sentences routed to the right skill or command). No study proves an optimal count, so treat the numbers as best-supported, not final.
 - Skills hold process and commands hold access. A skill names commands and never adds one.
 - Plan quality in, answer quality out: the single most common cause of wrong "ready" answers is a plan whose dependencies are not in `Consumes` lines; the most common cause of low coverage is a plan that cites criteria in a form the trace does not read (a plain label without config, a note in parentheses, a table without a header).
 - Dry-run the trace first, every time. The problem codes say exactly which line to fix.
@@ -432,7 +432,7 @@ They sit in `~/.claude/plugins/cache/plangraph-marketplace/plangraph/<version>/d
 | INTEGRATIONS.md | superpowers plan fields; spec traceability (criteria, coverage lines, labels, tables, problem codes, other criteria styles, several repositories); the census and document reconciliation (classifier, config keys, registers, decisions, errata, rules, history, verdicts, takeover order); OpenWolf, connectors, hooks, how the skills pre-approve commands |
 | FORMAT.md | The file layout and record shapes of `.plangraph/` |
 | STABILITY.md | What is promised about files and command names |
-| DESIGN.md | Why the surface is 15 commands, 5 skills and 7 read-only MCP tools, with the evidence it rests on |
+| DESIGN.md | Why the surface is 19 commands, 5 skills and 9 read-only MCP tools, with the evidence it rests on |
 | MCP.md | The nine MCP tools, safety, protocol notes, token cost |
 | FORECAST.md, SOLVER.md, STALE.md, OPENITEMS.md | How forecasts, the schedule solver, staleness and open items work |
 | TEAM.md | Using it with a second teammate (merge conflicts, `maintain resolve`) |

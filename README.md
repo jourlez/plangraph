@@ -806,7 +806,7 @@ What is verified live, and what only against fixtures:
 
 **Why SQLite, if the text is the truth?** Queries over thousands of tickets and links (chains, loads, readiness) are fast on an index and slow to re-parse every time. A full rebuild from text takes seconds at 1,500 tickets (3.5 s measured) and an update after one edited file about 2.6 s, carries a fingerprint so a stale index is reported, and is never committed. `node:sqlite` is built into Node, so there is no dependency.
 
-**Why a command and not an MCP server?** A CLI costs no tokens until it is used, and its output is the same text either way. The MCP server exists for clients without a shell, and for sessions where you would rather grant seven read-only tools than `Bash(plangraph *)`; its default is pending the benchmark ruling.
+**Why a command and not an MCP server?** A CLI costs no tokens until it is used, and its output is the same text either way. The MCP server exists for clients without a shell, and for sessions where you would rather grant nine read-only tools than `Bash(plangraph *)`; its default is pending the benchmark ruling.
 
 ## Known limits and roadmap
 

@@ -3,7 +3,8 @@
 // Each answer ends with one `refreshed:` line: the finish time of the last run of every source its rows come from, or `never refreshed`.
 // Read-only. Bounded: 10 deployments, or 15 commits and 15 pull requests (100 each with -v), every line cut to a fixed width, and one `... N more` line
 // for what was left out. The short form stays under the 40 lines a command prints without -v (src/cli.ts), so the `refreshed:` line is never cut off. Every value comes from a source outside: it is printed through oneLine or ident; people are person ids, as in `trace`.
-import { ident, oneLine } from '../../lib/sanitize.ts';
+// The free text of `--changes` (commit subjects, pull request titles, target branches) is inside the inline fence, in the text and in the data.
+import { fenceInline, ident, oneLine } from '../../lib/sanitize.ts';
 import { usage } from './shared.ts';
 import type { Ctx } from '../context.ts';
 import type { SourceFreshness } from '../../lib/history/query-changes.ts';
@@ -53,7 +54,9 @@ function dayOf(v: string, what: string): string {
 export async function changesAnswer(ctx: Ctx, id: string, sinceRaw: string, untilRaw: string | undefined, long: boolean): Promise<number> {
   const since = dayOf(sinceRaw, 'since'), until = untilRaw === undefined ? ctx.now().toISOString().slice(0, 10) : dayOf(untilRaw, 'until');
   if (since > until) throw usage('--since is later than --until');
-  const from = `${since}T00:00:00`, to = new Date(Date.parse(`${until}T00:00:00Z`) + DAY_MS).toISOString().slice(0, 19);
+  // the day after 9999-12-31 is written `+010000-...`, which sorts before every stored time: that last day ends at a text above all of its times
+  const next = new Date(Date.parse(`${until}T00:00:00Z`) + DAY_MS).toISOString();
+  const from = `${since}T00:00:00`, to = next.startsWith('+') ? `${until}U` : next.slice(0, 19);
   const v = (await import('../../lib/history/query-changes.ts')).changes(ctx.db(), id, { from, to, limit: long ? LONG : SHORT });
   // commits are read by the git source; pull requests by the source of the host the repository lives on
   const fresh = await refreshed(ctx, !v.found ? ['git', 'ado', 'github'] : v.host === 'azure-devops' ? ['git', 'ado'] : v.host === 'github' ? ['git', 'github'] : ['git']);
@@ -67,17 +70,17 @@ export async function changesAnswer(ctx: Ctx, id: string, sinceRaw: string, unti
   const c = v.commits, p = v.pullRequests;
   ctx.io.out(`changes of ${s(v.name ?? v.repo, 80)} (${s(v.repo, 160)}) ${since} to ${until}: ${c.total} commit${c.total === 1 ? '' : 's'}${c.total > 0 ? ` by ${v.authors.total} ${v.authors.total === 1 ? 'person' : 'people'}` : ''}, ${p.total} pull request${p.total === 1 ? '' : 's'}`);
   if (v.authors.top.length > 0) ctx.io.out(`by ${v.authors.top.map((a) => `${who(a.author)} ${a.commits}`).join(', ')}${v.authors.total > v.authors.top.length ? `, +${v.authors.total - v.authors.top.length} more` : ''}`);
-  for (const i of c.items) ctx.io.out(`  commit ${s(i.date, 40).slice(0, 10)} ${s(i.sha, 40).slice(0, 8)} ${who(i.author)}: ${s(i.subject, 100)}${i.filesChanged === null ? '' : ` (${i.filesChanged} file${i.filesChanged === 1 ? '' : 's'})`}${keys(i.workItems)}${tag(i.gone)}`);
+  for (const i of c.items) ctx.io.out(`  commit ${s(i.date, 40).slice(0, 10)} ${s(i.sha, 40).slice(0, 8)} ${who(i.author)}: ${fenceInline(i.subject, 100)}${i.filesChanged === null ? '' : ` (${i.filesChanged} file${i.filesChanged === 1 ? '' : 's'})`}${keys(i.workItems)}${tag(i.gone)}`);
   if (c.total > c.items.length) ctx.io.out(more(c.total - c.items.length, 'commits', long, ', or ask for a shorter period'));
-  for (const i of p.items) ctx.io.out(`  pr #${i.number} ${s(i.state, 20)} opened ${s(i.created, 40).slice(0, 10)}${i.closed === null ? '' : ` closed ${s(i.closed, 40).slice(0, 10)}`} ${who(i.author)}: ${s(i.title, 100)}${i.target === null ? '' : ` -> ${s(i.target, 60)}`}${keys(i.workItems)}${tag(i.gone)}`);
+  for (const i of p.items) ctx.io.out(`  pr #${i.number} ${s(i.state, 20)} opened ${s(i.created, 40).slice(0, 10)}${i.closed === null ? '' : ` closed ${s(i.closed, 40).slice(0, 10)}`} ${who(i.author)}: ${fenceInline(i.title, 100)}${i.target === null ? '' : ` -> ${fenceInline(i.target, 60)}`}${keys(i.workItems)}${tag(i.gone)}`);
   if (p.total > p.items.length) ctx.io.out(more(p.total - p.items.length, 'pull requests', long, ', or ask for a shorter period'));
   ctx.io.out(fresh.line);
   const person = (x: string | null): string | null => (x === null ? null : s(x, 80));
   ctx.io.data?.({
     found: true, repo: s(v.repo, 200), name: v.name === null ? null : s(v.name, 120), since, until,
-    commits: { total: c.total, items: c.items.map((i) => ({ ...i, id: s(i.id, 300), sha: s(i.sha, 64), date: s(i.date, 40), author: person(i.author), subject: s(i.subject, 300), workItems: i.workItems.slice(0, 20).map((k) => s(k, 60)) })) },
+    commits: { total: c.total, items: c.items.map((i) => ({ ...i, id: s(i.id, 300), sha: s(i.sha, 64), date: s(i.date, 40), author: person(i.author), subject: fenceInline(i.subject, 300), workItems: i.workItems.slice(0, 20).map((k) => s(k, 60)) })) },
     authors: { total: v.authors.total, top: v.authors.top.map((a) => ({ author: person(a.author), commits: a.commits })) },
-    pullRequests: { total: p.total, items: p.items.map((i) => ({ ...i, id: s(i.id, 300), title: s(i.title, 300), state: s(i.state, 40), author: person(i.author), created: s(i.created, 40), closed: i.closed === null ? null : s(i.closed, 40), target: i.target === null ? null : s(i.target, 200), workItems: i.workItems.slice(0, 20).map((k) => s(k, 60)) })) },
+    pullRequests: { total: p.total, items: p.items.map((i) => ({ ...i, id: s(i.id, 300), title: fenceInline(i.title, 300), state: s(i.state, 40), author: person(i.author), created: s(i.created, 40), closed: i.closed === null ? null : s(i.closed, 40), target: i.target === null ? null : fenceInline(i.target, 200), workItems: i.workItems.slice(0, 20).map((k) => s(k, 60)) })) },
     refreshed: fresh.data,
   }, { next: [] });
   return 0;
