@@ -245,6 +245,12 @@ a crash in the middle of `maintain schedule` or `record repair --write` leaves a
 rebuilds from the text, so index-only changes not yet exported are lost (export after every index write, as above). A reader that starts
 while another process is inside an index write sees that writer's journal and is refused (exit 2) for that moment.
 
+Reads during an in-place update: opening an index checks its schema, digest and fingerprint in one read transaction, so a commit never looks like
+tampering. That transaction ends before the command's own queries, and each query then reads the index as it is at that moment: a command that
+runs several queries may see the state before a concurrent in-place commit in one and the state after it in the next. Run the command again for an
+answer from one state. An in-place update runs no `PRAGMA integrity_check` (it checks the content digest before it changes anything and stores a
+new one); only a full build runs it.
+
 `plangraph docs report [--out DIR] [--jira SNAPSHOT --as-of YYYY-MM-DD]` writes `report.md` and `report.html` (default: the graph directory; `--out` must be an existing directory inside the repository) atomically, after checking both targets (a symlink or non-file target: exit 4, nothing written). Same inputs give the same bytes: no clock, sorted order, no randomness. Sections: sprint load against cap, can start today (the same set `plangraph ticket` accepts: one shared function, `lib/ready.ts`, checked against the CLI and an independent brute-force oracle; a ticket whose own status is closed (`Done` or a `closed_statuses` entry; an `sp:` task with `impl_status` done) is `DONE` for `plangraph ticket`, exit 1, and never listed), blocked by an open item, per person, critical chain, stale count, forecast state tag. Each section carries a source label: `computed`, `from jira snapshot dated X` (X is the `--as-of` you gave; the file's own age is not read), `from history n=N`, or `not computed`. All free text is sanitized and escaped; the HTML has no script, handler or external resource. The stale count and forecast state are computed when possible and shown as `not computed` when git or history is unavailable. Publishing and sharing are not done by the command (see the plangraph:report skill). Race left: a target swapped for a symlink between the pre-check and the rename is replaced by the rename, not followed.
 
 ## Further commands and flags
