@@ -612,7 +612,7 @@ Index columns: `index`, `name`, `symbol_kind`, `file`, `repo`, `language`. Index
 
 ### 3.28 `deployment`
 
-One record of the deployment history of a cloud app or of one of its deployment slots (`docs/sources/AZURE-SOURCE.md`): when it was deployed, by which tool, and what the record itself says about who and what. Whether a pipeline run explains it is not stored: `trace` works it out from the `pipeline_run` rows when it is asked (`docs/QUERY.md`). A record the service no longer lists is kept and never marked gone; the next load that reads the list sets its `active` to false.
+One record of the deployment history of a cloud app or of one of its deployment slots (`docs/sources/AZURE-SOURCE.md`): when it was deployed, by which tool, and what the record itself says about who and what. Whether a pipeline run explains it is not stored: `trace` works it out from the `pipeline_run` rows when it is asked (`docs/QUERY.md`). A record the service no longer lists is kept and never marked gone; the next load that reads the list sets its `active` to false. A slot swap is a row of this kind too, written from the activity log: its id is `<resource id>@swap-<correlation id>`, its `resource` the slot the swap went into, its `tool` `SlotSwap`.
 
 Id: `<resource id>@<native deployment id>`, for example `azure:0000aaaa/prod-app@5f2c9d0e`. Shard: the provider and account of the resource and two hex digits of the resource id (all records of one app are in one file).
 
@@ -621,8 +621,8 @@ Id: `<resource id>@<native deployment id>`, for example `azure:0000aaaa/prod-app
 | `resource` | id | yes | a `resource` id: the app or the slot |
 | `at` | time | yes | when the deployment started (when it was received or ended, if the record has no start) |
 | `finished` | time | no |  |
-| `tool` | string | no | the deployer as the service names it, for example `ZipDeploy`, `OneDeploy`, `VSTS` |
-| `author` | person id | no | only when the record names an author; the service writes `N/A` for most records, and then the field is absent |
+| `tool` | string | no | the deployer as the service names it, for example `ZipDeploy`, `OneDeploy`, `VSTS`; `SlotSwap` for a slot swap |
+| `author` | person id | no | only when the record names an author; the service writes `N/A` for most records, and then the field is absent. For a slot swap: the user who asked for it (a service principal is not a person: its object id is under `x["azure.caller_id"]`) |
 | `state` | string | no | the state the service reports, for example `Succeeded` |
 | `active` | boolean | no | true for the deployment that is live, at most one per app or slot; false once the record has left the service's list |
 | `commit` | string | no | the commit a pipeline task wrote into the record, lower-case hex |

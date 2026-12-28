@@ -11,6 +11,7 @@ import { oneLine } from '../sanitize.ts';
 import { DEFAULT_KEYS, adoSource } from './ado/index.ts';
 import type { AdoRun, KeyRules } from './ado/index.ts';
 import { azureSource } from './azure/index.ts';
+import type { AzureRun } from './azure/index.ts';
 import { githubSource } from './github/index.ts';
 import type { GithubRun } from './github/index.ts';
 import type { GhGet } from './github/api.ts';
@@ -300,10 +301,11 @@ export function buildSteps(i: BuildInput): Step[] {
       const source = azureSource({
         subscriptions: async () => [...t.proofs.keys()].map((k) => k.slice('azure:'.length)),
         client: (id) => deps.az(t.proofs.get(`azure:${id.toLowerCase()}`) as SiteProof),
-        resolveRepo: resolver(repos),
+        resolveRepo: resolver(repos), swapsSince: (key) => marks.peek(key),
         ...(a.envRules !== undefined ? { envRules: a.envRules } : {}), ...(a.concurrency !== undefined ? { concurrency: a.concurrency } : {}),
       });
-      return { id: 'azure', source, isDelta: () => false, refusals: t.refusals };
+      // the resource list is read whole every time (never a delta); only the activity log of each app is read from where the last read ended
+      return { id: 'azure', source, isDelta: () => false, refusals: t.refusals, after: (_unit, run) => { for (const [k, v] of Object.entries((run as AzureRun).watermarks)) marks.set(k, v); } };
     },
   };
 

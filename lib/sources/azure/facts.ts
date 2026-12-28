@@ -223,3 +223,55 @@ export function deploymentFact(item: unknown): DeploymentFact | undefined {
   } else { const text = messageText(raw); if (text !== undefined) out.message = text; }
   return out;
 }
+
+// ---------------------------------------------------------------- slot swaps (the activity log: Microsoft.Insights/eventtypes/management)
+/** One finished slot swap as the row needs it. `source` and `target` are slot names, `production` for the app itself. `target` is absent when no event of the swap names it. */
+export interface SwapFact {
+  native: string; at: string; finished?: string;
+  /** the ARM id of the app, lower-case */
+  site: string;
+  source: string; target?: string;
+  /** who asked for the swap: a user name (an address) or, for a service principal or managed identity, its object id */
+  caller?: { email: string } | { id: string };
+}
+const SWAP_OP = /^microsoft\.web\/sites(?:\/slots)?\/slotsswap\/action$/i;
+const SWAP_SITE = /^(\/subscriptions\/[0-9a-f-]{36}\/resourcegroups\/[^/]{1,90}\/providers\/microsoft\.web\/sites\/[^/]{1,60})(?:\/slots\/([^/]{1,60}))?$/i;
+const SLOT_NAME = /^[A-Za-z0-9][A-Za-z0-9-]{0,58}$/;
+const SWAP_STATE = /\(Source slot: '([^']{1,60})'[^()]{0,200}\)\s*\(TargetSlot: '([^']{1,60})'/i;
+const SWAP_GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const slotName = (v: string | undefined): string | undefined => (v === undefined || !SLOT_NAME.test(v) ? undefined : /^production$/i.test(v) ? 'production' : v);
+const textOf = (v: unknown): string | undefined => (isObj(v) ? strOf(v.value) : undefined);
+/**
+ * The finished slot swaps in a list of activity log events (`GET .../providers/Microsoft.Insights/eventtypes/management/values`). The events of one swap share
+ * a correlation id: the request (`Microsoft.Web/sites/slots/slotsswap/action`: Started, Accepted, Succeeded, with the caller), and what the service did
+ * (`StartSlotWarmup`, `ApplySlotConfig`, `EndSlotWarmup`, `SlotsSwap`), whose message names both slots. A swap counts when one of its `slotsswap/action`
+ * events succeeded. The service also logs each swap a second time under another correlation id (`SwapWebSite`, no caller): that copy is not a
+ * `slotsswap/action` and is left out, so a swap is counted once. Only the fields named here are read.
+ */
+export function swapFacts(events: readonly unknown[]): SwapFact[] {
+  const groups = new Map<string, Json[]>();
+  for (const e of events) {
+    const c = isObj(e) ? strOf(e.correlationId) : undefined;
+    if (!isObj(e) || c === undefined || !/^[A-Za-z0-9-]{8,64}$/.test(c)) continue;
+    const l = groups.get(c.toLowerCase()) ?? []; l.push(e); groups.set(c.toLowerCase(), l);
+  }
+  const out: SwapFact[] = [];
+  for (const [native, es] of groups) {
+    const asked = es.filter((e) => SWAP_OP.test(textOf(e.operationName) ?? ''));
+    const done = asked.filter((e) => textOf(e.status) === 'Succeeded').map((e) => ({ at: toTime(e.eventTimestamp), id: SWAP_SITE.exec(strOf(e.resourceId) ?? '') })).filter((d) => d.at !== undefined && d.id !== null);
+    if (done.length === 0) continue;
+    const times = done.map((d) => d.at as string).sort(), at = times[0] as string, last = times.at(-1) as string, id = (done[0] as { id: RegExpExecArray }).id;
+    let source = slotName(id[2] ?? 'production'), target: string | undefined;
+    for (const e of es) {
+      const m = SWAP_STATE.exec((isObj(e.properties) ? strOf(e.properties.Message) ?? strOf(e.properties.message) : undefined) ?? '');
+      if (m === null) continue;
+      const s = slotName(m[1]), t = slotName(m[2]);
+      if (s !== undefined && t !== undefined) { source = s; target = t; break; }
+    }
+    if (source === undefined) continue;
+    const callers = asked.map((e) => strOf(e.caller)).filter((c): c is string => c !== undefined && c.length <= 200);
+    const user = callers.find((c) => EMAIL.test(c) && !/\s/.test(c)), app = callers.find((c) => SWAP_GUID.test(c));
+    out.push({ native, at, ...(last > at ? { finished: last } : {}), site: (id[1] as string).toLowerCase(), source, ...(target !== undefined ? { target } : {}), ...(user !== undefined ? { caller: { email: user } } : app !== undefined ? { caller: { id: app.toLowerCase() } } : {}) });
+  }
+  return out.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.native < b.native ? -1 : 1));
+}

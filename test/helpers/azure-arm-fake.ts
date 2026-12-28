@@ -17,6 +17,8 @@ export interface FakeOpts {
   override?: Record<string, unknown>;
   /** the resource list files by subscription display name (default: acme-prod -> prod.json ...) */
   now?: string;
+  /** the answer to a request for activity log events (a JSON body, or an Error to throw); without it the log is empty */
+  activity?: (url: URL) => unknown;
 }
 
 const reply = (json: unknown): AzReply => ({ status: 200, headers: {}, json });
@@ -33,6 +35,7 @@ export function fakeArm(opts: FakeOpts = {}): FakeArm {
     const o = opts.override?.[lp];
     if (o instanceof Error) throw o;
     if (o !== undefined) return reply(o);
+    if (/^\/subscriptions\/[^/]+\/providers\/microsoft\.insights\/eventtypes\/management\/values$/.test(lp)) { const a = opts.activity?.(u) ?? { value: [] }; if (a instanceof Error) throw a; return reply(a); }
     let m = /^\/subscriptions\/([^/]+)$/.exec(lp);
     if (m) { const s = subs.find((x) => x.subscriptionId === m![1]); if (!s) throw err('not_found', 404, 'no such subscription'); if (s.displayName === 'acme-classic') throw err('forbidden', 403, 'AuthorizationFailed'); return reply({ subscriptionId: s.subscriptionId, displayName: s.displayName, state: 'Enabled', tenantId: readFixture('subscriptions.json').value[0].tenantId }); }
     m = /^\/subscriptions\/([^/]+)\/resources$/.exec(lp);
