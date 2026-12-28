@@ -7,7 +7,7 @@ import type { JiraClient } from '../../jira/types.ts';
 import { validateRow } from '../../history/validate.ts';
 import type { HistoryRowDraft, HistorySink, OpenItemDraft, PutResult, Source, SourceContext, SourceRun, SourceUnit } from '../port.ts';
 import { mapBoard, mapField, mapIssue, mapProject, mapRelease, mapSprint, mapWorkflow, supersedesEdge, SYSTEM } from './map.ts';
-import type { IssueExtra, MapEnv } from './map.ts';
+import type { IssueExtra, IssueRows, MapEnv } from './map.ts';
 import type { SavedJira } from './saved.ts';
 import type { Rec } from './shape.ts';
 import { ISSUE_KEY_RE, PROJECT_KEY_RE, idStr, iso, isRec, num, rec, recs, str } from './shape.ts';
@@ -38,7 +38,7 @@ export interface JiraSourceOptions {
   maxPages?: number;
   /** The client answers from a saved result (saved.ts): a field an issue of it does not carry keeps its stored value, the gaps of the result are open items of the
    * unit, remote links are not asked for and the catalog unit is not planned. */
-  saved?: Pick<SavedJira, 'unsaid' | 'gaps'>;
+  saved?: Pick<SavedJira, 'settle' | 'gaps'>;
 }
 export interface JiraSource extends Source {
   /** The newest `updated` seen by the last clean load of a unit: the watermark for the next delta load. */
@@ -148,6 +148,20 @@ export function createJiraSource(opts: JiraSourceOptions): JiraSource {
     return out;
   }
 
+  /** The issues of a saved result as they are to be stored: each settled against its stored rows, a copy older than the stored row left out. */
+  async function settled(page: readonly IssueRows[], sink: HistorySink, env: MapEnv, said: Pick<SavedJira, 'settle'>): Promise<IssueRows[]> {
+    const ids = page.map((r) => r.item.id), items = await sink.stored('work_item', ids), details = await sink.stored('work_item_detail', ids);
+    return page.flatMap((r) => { const id = r.item.id, kept = said.settle(id.slice(SYSTEM.length + 1), r, { item: items.get(id), detail: details.get(id) }, env.statusCategory); return kept ? [{ ...r, ...kept }] : []; });
+  }
+  /** The category of each status name the stored workflows give (a saved result carries no workflow); a name two of them put in different categories is left out. */
+  async function storedCategories(sink: HistorySink): Promise<Map<string, string>> {
+    const all = new Map<string, Set<string>>();
+    for (const w of (await sink.stored('workflow', await sink.existingIds('workflow', `${SYSTEM}:`, { system: SYSTEM }))).values()) {
+      if (rec(w.src).tenant === opts.tenant) for (const s of recs(w.statuses)) { const n = str(s.name), c = str(s.category); if (n && c) all.set(n, (all.get(n) ?? new Set()).add(c)); }
+    }
+    return new Map([...all].flatMap(([n, c]) => (c.size === 1 ? [[n, [...c][0] as string] as const] : [])));
+  }
+
   // ---------------------------------------------------------------- the source
   async function plan(_ctx: SourceContext): Promise<SourceUnit[]> {
     const keys = (await listProjects()).map((p) => str(p.key)).filter((k): k is string => !!k && PROJECT_KEY_RE.test(k) && (!allow || allow.has(k))).sort();
@@ -159,7 +173,7 @@ export function createJiraSource(opts: JiraSourceOptions): JiraSource {
     const seenAt = ctx.now().toISOString();
     const run: SourceRun = { source: SYSTEM, unit: unit.id, fetched: 0, written: { added: 0, changed: 0, same: 0 }, excluded: [], openItems: [], errors: [] };
     const bad = (kind: string, what: string, why: string) => { run.errors.push(`${kind} ${what}: ${why}`); };
-    const put = async (kind: string, drafts: readonly (HistoryRowDraft | null)[], keep?: ReadonlyMap<string, readonly string[]>): Promise<void> => {
+    const put = async (kind: string, drafts: readonly (HistoryRowDraft | null)[]): Promise<void> => {
       const ok: HistoryRowDraft[] = [];
       for (const d of drafts) {
         if (!d) continue;
@@ -167,7 +181,7 @@ export function createJiraSource(opts: JiraSourceOptions): JiraSource {
         if (why) bad(kind, d.id, why); else ok.push(d);
       }
       if (!ok.length) return;
-      const r: PutResult = await sink.put(kind, ok, { seen: seenAt, source: SYSTEM, unit: unit.id, complete: false, ...(keep ? { keep } : {}) });
+      const r: PutResult = await sink.put(kind, ok, { seen: seenAt, source: SYSTEM, unit: unit.id, complete: false });
       run.written.added += r.added; run.written.changed += r.changed; run.written.same += r.same;
     };
     const finish = (): SourceRun => run;
@@ -184,7 +198,7 @@ export function createJiraSource(opts: JiraSourceOptions): JiraSource {
       }
       const key = /^project:([A-Z][A-Z0-9]*)$/.exec(unit.id)?.[1];
       if (!key || !PROJECT_KEY_RE.test(key)) { bad('unit', unit.id, 'not a Jira unit (expected "catalog" or "project:<KEY>")'); return finish(); }
-      const env: MapEnv = { ctx, siteUrl, tenant: opts.tenant, ...cat.env };
+      const env: MapEnv = { ctx, siteUrl, tenant: opts.tenant, ...cat.env, ...(opts.saved ? { statusCategory: new Map([...(await storedCategories(sink)), ...cat.env.statusCategory]) } : {}) };
       const sinceOpt = typeof opts.since === 'function' ? opts.since(unit.id) : opts.since;
       const since = sinceOpt && iso(sinceOpt) ? (iso(sinceOpt) as string) : undefined;
       const delta = since !== undefined;
@@ -216,7 +230,7 @@ export function createJiraSource(opts: JiraSourceOptions): JiraSource {
       const returned = new Set<string>(), mirrorOpen: string[] = [], unknownAdf = new Set<string>();
       let maxUpdated: string | undefined;
       const readAll = await searchAll(where, { fields: ['*all'], expand: 'changelog' }, async (page) => {
-        const items: HistoryRowDraft[] = [], details: HistoryRowDraft[] = [], edges = new Map<string, HistoryRowDraft>(), sprints = new Map<string, Rec>();
+        const read: IssueRows[] = [], edges = new Map<string, HistoryRowDraft>(), sprints = new Map<string, Rec>();
         for (const raw of page) {
           const k = str(raw.key) as string;
           returned.add(k);
@@ -227,23 +241,26 @@ export function createJiraSource(opts: JiraSourceOptions): JiraSource {
             if (!rows) throw new Error('the answer lacks a summary, status or time');
             const problem = validateRow('work_item', rows.item, { draft: true }) ?? validateRow('work_item_detail', rows.detail, { draft: true });
             if (problem) throw new Error(problem);
-            items.push(rows.item); details.push(rows.detail);
-            for (const e of rows.edges) edges.set(e.id, e);
-            for (const s of rows.sprints) { const sid = idStr(s.id); if (sid && !sprintIds.has(sid)) sprints.set(sid, s); }
-            if (rows.mirror.length) mirrorOpen.push(...rows.mirror.map((a) => `${k}/${a}`));
-            for (const u of rows.unknownAdf) unknownAdf.add(u);
-            const upd = str(rows.item.updated);
-            if (upd && (!maxUpdated || upd > maxUpdated)) maxUpdated = upd;
+            read.push(rows);
           } catch (e) {
             if (FATAL.has(code(e))) throw e;
             bad('work_item', `jira:${k}`, msg(e));
           }
         }
-        // a saved result: what an issue (or a sprint object on it) does not carry keeps its stored value
-        const said = opts.saved, keepOf = (part: 'item' | 'detail') => (said ? new Map(items.map((d) => [d.id, said.unsaid(d.id.slice(SYSTEM.length + 1))?.[part] ?? []])) : undefined);
-        await put('work_item', items, keepOf('item')); await put('work_item_detail', details, keepOf('detail'));
-        const sprintRows = [...sprints.values()].map((s) => mapSprint(s, env));
-        await put('sprint', sprintRows, said ? new Map(sprintRows.flatMap((d) => (d ? [[d.id, SPRINT_OPTIONAL.filter((f) => d[f] === undefined)] as const] : []))) : undefined);
+        const keep = opts.saved ? await settled(read, sink, env, opts.saved) : read;
+        for (const rows of keep) {
+          for (const e of rows.edges) edges.set(e.id, e);
+          for (const s of rows.sprints) { const sid = idStr(s.id); if (sid && !sprintIds.has(sid)) sprints.set(sid, s); }
+          if (rows.mirror.length) mirrorOpen.push(...rows.mirror.map((a) => `${rows.item.id.slice(SYSTEM.length + 1)}/${a}`));
+          for (const u of rows.unknownAdf) unknownAdf.add(u);
+          const upd = str(rows.item.updated);
+          if (upd && (!maxUpdated || upd > maxUpdated)) maxUpdated = upd;
+        }
+        await put('work_item', keep.map((r) => r.item)); await put('work_item_detail', keep.map((r) => r.detail));
+        const sprintRows = [...sprints.values()].map((s) => mapSprint(s, env)).filter((d) => d !== null);
+        // a sprint object on an issue of a saved result can leave fields out: the stored value of each stays
+        if (opts.saved) { const was = await sink.stored('sprint', sprintRows.map((d) => d.id)); for (const d of sprintRows) for (const f of SPRINT_OPTIONAL) { const v = was.get(d.id)?.[f]; if (d[f] === undefined && v !== undefined) d[f] = v; } }
+        await put('sprint', sprintRows);
         await put('edge', [...edges.values()]);
       }, run.errors);
 

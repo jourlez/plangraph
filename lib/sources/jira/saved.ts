@@ -1,10 +1,13 @@
 // lib/sources/jira/saved.ts: a saved Jira result (what the Atlassian connector returned, or a REST search answer another tool wrote to a file) behind the client interface
 // of the Jira source, so a saved result goes through the same adapter and the same mappers as a read with a token (index.ts, map.ts). Pure: no file, no network, no
-// credential; the input is hostile JSON. Nothing is invented: a field an issue does not carry is named by `unsaid` (the stored value stays), and whatever a saved result
+// credential; the input is hostile JSON. Nothing is invented: `settle` keeps the stored value of what an issue does not carry (keep.ts), and whatever a saved result
 // cannot say is a named gap (`gaps`). See docs/sources/JIRA.md, "A saved result".
 import { JiraError } from '../../jira/error.ts';
-import { issueRows } from '../../jira/snapshot.ts';
-import type { JiraAnswer, JiraClient } from '../../jira/types.ts';
+import { issueRows, mergeCopies } from '../../jira/snapshot.ts';
+import type { JiraAnswer, JiraClient, RawIssue } from '../../jira/types.ts';
+import { settleIssue } from './keep.ts';
+import type { Said, Stored } from './keep.ts';
+import type { IssueRows } from './map.ts';
 import type { Rec } from './shape.ts';
 import { ISSUE_KEY_RE, PROJECT_KEY_RE, isRec, iso, num, projectOfKey, rec, str } from './shape.ts';
 
@@ -21,9 +24,10 @@ export interface SavedJira {
   issues: number;
   /** Entries without a usable issue key. */
   dropped: number;
-  /** The fields of the work item and of its detail row that the issue does not say: the stored value of each stays. */
-  unsaid(key: string): { item: readonly string[]; detail: readonly string[] } | undefined;
-  /** The gaps of one project, or of the whole result. */
+  /** The rows to store for an issue, given the stored ones: what the issue does not say stays as stored. Null when the stored row is newer: nothing of this copy is stored,
+   *  and the copy is a gap from then on. */
+  settle(key: string, rows: IssueRows, was: Stored, statusCategory: ReadonlyMap<string, string>): Pick<IssueRows, 'item' | 'detail'> | null;
+  /** The gaps of one project, or of the whole result. The copies older than the stored row are known once they were settled. */
   gaps(project?: string): SavedGap[];
 }
 
@@ -39,21 +43,23 @@ const DETAIL_FIELDS: ReadonlyArray<readonly [string, readonly string[]]> = [['de
 const TEXT: Readonly<Record<string, string>> = {
   incomplete: 'a summary, a status, a created or an updated time is missing: no history row is written for them (ask the connector for every field, or load them into the cache with plangraph ingest saved --sys jira FILE)',
   changelog: 'no change history in the file: the stored history, time in status and cycle time stay as they are (ask the connector for the changelog, or run plangraph ingest source jira)',
-  changelog_cut: 'fewer change history entries than Jira reports: only the entries in the file are stored',
+  older: 'the stored row is newer than the copy in the file: nothing of the copy is stored',
+  changelog_cut: 'fewer change history entries than Jira reports: the entries in the file are added to the stored ones; time in status and cycle time stay as they are until the history is whole',
   comments: 'no comment list in the file: the stored comments stay as they are',
-  comments_cut: 'fewer comments than Jira reports: only the comments in the file are stored',
-  status_category: 'a status without its category: a new row is stored as not started, a stored category stays',
+  comments_cut: 'fewer comments than Jira reports: the comments in the file are added to the stored ones',
+  worklog_cut: 'fewer worklogs than Jira reports: the worklogs in the file are added to the stored ones',
+  status_category: 'a status without its category, and no other issue in the file has it: the stored category stays while the status is the same; a new status takes the category of the stored workflows, else it is stored as not started',
   sprint_field: 'no Sprint field the result names: the stored sprints stay',
   remote_links: 'a saved result carries no remote links (pull request links); the stored ones stay',
   catalog: 'the field catalog, the workflows, the project row, its releases, its boards and the sprints that hold none of these issues are not in a saved result: plangraph ingest source jira reads them',
   removed: 'an issue deleted or moved in Jira is not detected from a saved result: a stored issue the file does not hold is left as it is',
 };
 
-interface Part { rest: Rec; item: string[]; detail: string[]; notes: string[]; missing: string[] }
+interface Part { rest: Rec; said: Said; notes: string[]; missing: string[]; older: boolean }
 
 export function savedJira(inputs: readonly unknown[], now: () => Date = () => new Date()): SavedJira {
-  // ---- the issues: one per key, the newest copy
-  const raws = new Map<string, Rec>(); let dropped = 0, siteUrl: string | undefined;
+  // ---- the issues: one per key (the newest copy, the others fill what it leaves out)
+  const found: Rec[] = [], origins = new Set<string>(); let dropped = 0;
   const names = new Map<string, string>(); // custom field id -> display name, as far as the result says
   for (const input of inputs) {
     const top = rec(input);
@@ -63,11 +69,12 @@ export function savedJira(inputs: readonly unknown[], now: () => Date = () => ne
     for (const r of rows as unknown[]) {
       const key = isRec(r) ? r.key : undefined;
       if (!isRec(r) || typeof key !== 'string' || !ISSUE_KEY_RE.test(key)) { dropped++; continue; }
-      const old = raws.get(key), a = iso(rec(r.fields).updated) ?? '', b = old ? iso(rec(old.fields).updated) ?? '' : '';
-      if (!old || a >= b) raws.set(key, r);
-      if (siteUrl === undefined && typeof r.webUrl === 'string') { try { const u = new URL(r.webUrl); if (u.protocol === 'https:' && u.username === '' && u.port === '') siteUrl = u.origin; } catch { /* not an address */ } }
+      found.push(r);
+      if (typeof r.webUrl === 'string') { try { const u = new URL(r.webUrl); if (u.protocol === 'https:') origins.add(u.origin); } catch { /* not an address */ } }
     }
   }
+  if (origins.size > 1) throw new JiraError('bad_input', 'the issues come from more than one Jira site (their webUrl): load the result of one site at a time');
+  const siteUrl = [...origins][0], raws = new Map((mergeCopies(found as RawIssue[]) as Rec[]).map((r) => [r.key as string, r]));
   // the connector nests custom fields under fields.customFields by display name, each { id, value }: the names are the field catalog a saved result has
   for (const r of raws.values()) {
     const cf = rec(r.fields).customFields;
@@ -77,36 +84,42 @@ export function savedJira(inputs: readonly unknown[], now: () => Date = () => ne
   const sprintId = idOf('Sprint'), pointsId = idOf('Story Points', 'Story point estimate'), epicId = idOf('Epic Link');
 
   // ---- each issue in the REST shape the mappers read, with what it does not say
-  const parts = new Map<string, Part>(), incomplete = new Map<string, number>(), statuses = new Map<string, string>();
+  const parts = new Map<string, Part>(), incomplete = new Map<string, number>(), statuses = new Map<string, string>(), torn = new Set<string>();
+  for (const r of found) { // the category of each status name, unless two issues disagree (two projects can use one name)
+    const st = rec(rec(r.fields).status), name = str(st.name), cat = str(rec(st.statusCategory).key);
+    if (name === undefined || cat === undefined) continue;
+    if ((statuses.get(name) ?? cat) !== cat) torn.add(name);
+    statuses.set(name, cat);
+  }
+  for (const name of torn) statuses.delete(name);
   for (const [key, r] of [...raws].sort(([a], [b]) => (a < b ? -1 : 1))) {
     const f = rec(r.fields), rest: Rec = {};
     for (const k of Object.keys(f)) if (k !== 'customFields' && !PROTO_KEYS.has(k)) rest[k] = f[k];
-    const cf = f.customFields; let custom = Object.keys(rest).some((k) => CUSTOM_ID.test(k));
-    if (isRec(cf)) for (const name of Object.keys(cf)) { const e = cf[name], id = isRec(e) ? e.id : undefined; if (isRec(e) && typeof id === 'string' && CUSTOM_ID.test(id)) { custom = true; if (!Object.hasOwn(rest, id)) rest[id] = e.value; } }
+    const cf = f.customFields;
+    if (isRec(cf)) for (const name of Object.keys(cf)) { const e = cf[name], id = isRec(e) ? e.id : undefined; if (isRec(e) && typeof id === 'string' && CUSTOM_ID.test(id)) { if (!Object.hasOwn(rest, id)) rest[id] = e.value; } }
     const project = projectOfKey(key);
     if (!str(rest.summary) || !str(rec(rest.status).name) || !iso(rest.created) || !iso(rest.updated)) { incomplete.set(project, (incomplete.get(project) ?? 0) + 1); continue; }
     const has = (k: string): boolean => Object.hasOwn(rest, k);
-    const item: string[] = [], detail: string[] = ['remote_links'], notes: string[] = ['remote_links'], missing: string[] = [];
+    const item: string[] = [], detail: string[] = ['remote_links'], notes: string[] = ['remote_links'], missing: string[] = [], cut: Said['cut'] = {};
     for (const [field, to] of ITEM_FIELDS) if (!has(field)) { item.push(...to); missing.push(field); }
     for (const [field, to] of DETAIL_FIELDS) if (!has(field)) { detail.push(...to); missing.push(field); }
-    if (!has('parent') && !(epicId !== undefined && has(epicId))) { item.push('parent', 'epic'); missing.push('parent'); }
+    const epic = epicId !== undefined && str(rest[epicId]) !== undefined; // an empty Epic Link says nothing about the parent
+    if (!has('parent') && !epic) { item.push('parent', 'epic'); missing.push('parent'); }
     if (sprintId === undefined || !has(sprintId)) { item.push('sprints'); notes.push('sprint_field'); }
     if (pointsId === undefined || !has(pointsId)) { item.push('points'); missing.push('story points'); }
-    if (!custom) item.push('custom');
-    const st = rec(rest.status), cat = str(rec(st.statusCategory).key);
-    if (cat) statuses.set(str(st.name) as string, cat); else { item.push('status_category'); notes.push('status_category'); }
-    // lists the answer may cut short: what the file holds is all a saved result has, so the adapter is told the list is whole and asks for nothing
+    const st = rec(rest.status), category = str(rec(st.statusCategory).key);
+    if (category === undefined && !statuses.has(str(st.name) as string)) notes.push('status_category');
+    // lists the answer may cut short: the adapter is told the list is whole and asks for nothing; settle merges a cut one into the stored one
     const cl = rec(r.changelog);
-    if (Array.isArray(cl.histories)) { if ((num(cl.total) ?? 0) > cl.histories.length) notes.push('changelog_cut'); }
-    else { detail.push('changelog'); item.push('derived'); notes.push('changelog'); }
+    if (Array.isArray(cl.histories)) { const n = num(cl.total) ?? 0; if (n > cl.histories.length) { notes.push('changelog_cut'); cut.changelog = n; } }
+    else { detail.push('changelog'); notes.push('changelog'); }
     const cm = rec(rest.comment);
-    if (Array.isArray(cm.comments)) { if ((num(cm.total) ?? 0) > cm.comments.length) notes.push('comments_cut'); rest.comment = { ...cm, total: cm.comments.length }; }
+    if (Array.isArray(cm.comments)) { const n = num(cm.total) ?? 0; if (n > cm.comments.length) { notes.push('comments_cut'); cut.comments = n; } rest.comment = { ...cm, total: cm.comments.length }; }
     else { detail.push('comments'); notes.push('comments'); }
     const wl = rec(rest.worklog);
-    if (Array.isArray(wl.worklogs)) rest.worklog = { ...wl, total: wl.worklogs.length };
-    if (detail.includes('comments') || detail.includes('description')) detail.push('media_refs');
-    if (['changelog', 'comments', 'attachments', 'worklogs'].some((d) => detail.includes(d))) item.push('counts');
-    parts.set(key, { rest: { id: r.id, key, fields: rest, ...(Array.isArray(cl.histories) ? { changelog: { histories: cl.histories, total: cl.histories.length } } : {}) }, item, detail, notes, missing });
+    if (Array.isArray(wl.worklogs)) { const n = num(wl.total) ?? 0; if (n > wl.worklogs.length) { notes.push('worklog_cut'); cut.worklogs = n; } rest.worklog = { ...wl, total: wl.worklogs.length }; }
+    else if (has('worklog')) { detail.push('worklogs'); missing.push('worklog'); }
+    parts.set(key, { rest: { id: r.id, key, fields: rest, ...(Array.isArray(cl.histories) ? { changelog: { histories: cl.histories, total: cl.histories.length } } : {}) }, said: { item, detail, carries: has, cut, category, epic }, notes, missing, older: false });
   }
   const projects = [...new Set([...parts.keys()].map(projectOfKey))].filter((p) => PROJECT_KEY_RE.test(p)).sort();
   const ofProject = (p: string | undefined): Part[] => [...parts].filter(([k]) => p === undefined || projectOfKey(k) === p).map(([, v]) => v);
@@ -116,16 +129,24 @@ export function savedJira(inputs: readonly unknown[], now: () => Date = () => ne
     const mine = ofProject(project), out: SavedGap[] = [];
     const lost = project === undefined ? [...incomplete.values()].reduce((a, b) => a + b, 0) : incomplete.get(project) ?? 0;
     if (lost) out.push({ code: 'incomplete', count: lost, text: TEXT.incomplete as string });
+    const older = mine.filter((p) => p.older).length;
+    if (older) out.push({ code: 'older', count: older, text: TEXT.older as string });
     if (!mine.length) return out;
-    for (const code of ['changelog', 'changelog_cut', 'comments', 'comments_cut', 'status_category', 'sprint_field', 'remote_links']) {
-      const n = mine.filter((p) => p.notes.includes(code)).length;
+    for (const code of ['changelog', 'changelog_cut', 'comments', 'comments_cut', 'worklog_cut', 'status_category', 'sprint_field', 'remote_links']) {
+      const n = mine.filter((p) => !p.older && p.notes.includes(code)).length;
       if (n) out.push({ code, count: n, text: TEXT[code] as string });
     }
     const fields = new Map<string, number>();
-    for (const p of mine) for (const m of p.missing) fields.set(m, (fields.get(m) ?? 0) + 1);
-    if (fields.size) { const n = mine.filter((p) => p.missing.length > 0).length; out.push({ code: 'fields', count: n, text: `not every field is in the file (${[...fields].sort(([a], [b]) => (a < b ? -1 : 1)).map(([f, c]) => `${f} ${c}`).join(', ')}): the stored value of each stays` }); }
+    for (const p of mine) if (!p.older) for (const m of p.missing) fields.set(m, (fields.get(m) ?? 0) + 1);
+    if (fields.size) { const n = mine.filter((p) => !p.older && p.missing.length > 0).length; out.push({ code: 'fields', count: n, text: `not every field is in the file (${[...fields].sort(([a], [b]) => (a < b ? -1 : 1)).map(([f, c]) => `${f} ${c}`).join(', ')}): the stored value of each stays` }); }
     out.push({ code: 'catalog', count: 0, text: TEXT.catalog as string }, { code: 'removed', count: 0, text: TEXT.removed as string });
     return out;
+  }
+
+  function settle(key: string, rows: IssueRows, was: Stored, statusCategory: ReadonlyMap<string, string>): Pick<IssueRows, 'item' | 'detail'> | null {
+    const p = parts.get(key) as Part, kept = settleIssue(rows, p.said, was, statusCategory); // every issue the client answers with has a part
+    p.older = kept === null;
+    return kept;
   }
 
   // ---- the client: the reads of lib/sources/jira/index.ts, answered from the file
@@ -153,5 +174,5 @@ export function savedJira(inputs: readonly unknown[], now: () => Date = () => ne
       throw new JiraError('not_found', NO);
     },
   });
-  return { client, projects, ...(siteUrl !== undefined ? { siteUrl } : {}), issues: parts.size, dropped, unsaid: (key) => { const p = parts.get(key); return p ? { item: p.item, detail: p.detail } : undefined; }, gaps };
+  return { client, projects, ...(siteUrl !== undefined ? { siteUrl } : {}), issues: parts.size, dropped, settle, gaps };
 }

@@ -134,7 +134,9 @@ async function ingestSource(ctx: Ctx, args: Args<Opts>): Promise<number> {
     const [{ savedJira }, { MAX_INPUT_BYTES }] = await Promise.all([import('../../lib/sources/jira/saved.ts'), import('../../lib/graph/provider.ts')]);
     const inputs = savedFiles.map((f) => readJiraInput(path.resolve(base, f), MAX_INPUT_BYTES)); // a file that cannot be read is a data error of its own
     let read: SavedJira;
-    try { read = savedJira(inputs, () => ctx.now()); } catch (e) { throw dataError(`--saved: ${oneLine(String((e as { message?: unknown } | null)?.message ?? e), 200)}`); } // the only refusal: no issue in the input
+    try { read = savedJira(inputs, () => ctx.now()); } catch (e) { throw dataError(`--saved: ${oneLine(String((e as { message?: unknown } | null)?.message ?? e), 200)}`); } // no issue in the input, or issues of two sites
+    const site = parsed.sources.jira?.siteUrl;
+    if (site !== undefined && read.siteUrl !== undefined && read.siteUrl !== site) throw dataError(`--saved: the issues come from another Jira site than sources.jira.site_url (${oneLine(read.siteUrl, 200)}, not ${oneLine(site, 200)}); nothing was written`, 'load it in the graph of that site, or correct sources.jira.site_url in config.json');
     saved = read;
     deps = { ...deps, jira: async () => ({ client: read.client, tenant: named, saved: read, ...(read.siteUrl !== undefined ? { siteUrl: read.siteUrl } : {}) }) };
   }

@@ -95,6 +95,7 @@ function countingSink(inner: HistorySink, gone: Map<string, number>, unit: strin
   return {
     put: (kind, rows, o) => inner.put(kind, rows, o),
     existingIds: (kind, prefix, lane) => inner.existingIds(kind, prefix, lane),
+    stored: (kind, ids) => inner.stored(kind, ids),
     async markGone(kind, ids, at) { const n = await inner.markGone(kind, ids, at); gone.set(unit, (gone.get(unit) ?? 0) + n); return n; },
   };
 }

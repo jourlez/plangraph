@@ -10,7 +10,7 @@ import path from 'node:path';
 import { main } from '../src/cli.ts';
 import { makeContext } from '../src/context.ts';
 import type { ContextOptions } from '../src/context.ts';
-import { readHistory } from '../lib/history/index.ts';
+import { readHistory, writeHistoryRows } from '../lib/history/index.ts';
 import type { SourceDeps } from '../lib/sources/build.ts';
 import { savedJira } from '../lib/sources/jira/saved.ts';
 import { newestObservations } from '../lib/status-derive.ts';
@@ -144,7 +144,7 @@ test('a saved result that leaves fields out never blanks a stored value, and a f
   const item = tok.live('work_item').find((x) => x.key === key) as O, detail = tok.live('work_item_detail').find((x) => x.id === `jira:${key}`) as O;
   assert.equal(item.summary, 'A new summary', 'what the file says is stored');
   assert.equal(item.updated, '2026-06-14T12:00:00.000Z');
-  for (const f of ['assignee', 'reporter', 'labels', 'components', 'sprints', 'points', 'links', 'type', 'hierarchy', 'priority', 'custom', 'counts', 'derived', 'status_category', 'parent', 'resolved', 'fix_versions']) assert.deepEqual(item[f], before.item[f], f);
+  for (const f of ['assignee', 'reporter', 'labels', 'components', 'sprints', 'points', 'links', 'type', 'hierarchy', 'priority', 'custom', 'counts', 'derived', 'workflow', 'x', 'src', 'status_category', 'parent', 'resolved', 'fix_versions']) assert.deepEqual(item[f], before.item[f], f);
   for (const f of ['description', 'comments', 'changelog', 'attachments', 'worklogs', 'remote_links']) assert.deepEqual(detail[f], before.detail[f], f);
   assert.ok(before.detail.changelog.length > 0 && before.item.sprints.length > 0);
   assert.equal(tok.live('work_item').length, before.count, 'no issue the file does not hold was marked gone');
@@ -157,7 +157,7 @@ test('AC-2: the gap list of a saved result names what it cannot say, issue count
   const full = connectorIssue('ACME-5'), noHistory = connectorIssue('ACME-6'), cut = connectorIssue('ACME-7'), bare = { key: 'ACME-900', fields: { summary: 's', status: { name: 'Done' }, assignee: null } };
   delete noHistory.changelog; delete noHistory.fields.comment;
   cut.changelog = { histories: cut.changelog.histories.slice(0, 1), total: 9 }; cut.fields.comment = { comments: [], total: 4 };
-  delete cut.fields.status.statusCategory; delete cut.fields.customFields.Sprint;
+  cut.fields.status = { name: 'A status no other issue has' }; delete cut.fields.customFields.Sprint;
   const s = savedJira([{ issues: { nodes: [full, noHistory, cut] } }, { issues: [bare, { key: 'not a key' }, null] }]);
   assert.equal(s.issues, 3); assert.equal(s.dropped, 2);
   assert.deepEqual(s.projects, ['ACME']); assert.equal(s.siteUrl, SITE);
@@ -165,12 +165,6 @@ test('AC-2: the gap list of a saved result names what it cannot say, issue count
   assert.deepEqual([...by.keys()], ['incomplete', 'changelog', 'changelog_cut', 'comments', 'comments_cut', 'status_category', 'sprint_field', 'remote_links', 'fields', 'catalog', 'removed']);
   assert.deepEqual([by.get('incomplete')?.count, by.get('changelog')?.count, by.get('changelog_cut')?.count, by.get('comments')?.count, by.get('comments_cut')?.count, by.get('status_category')?.count, by.get('sprint_field')?.count, by.get('remote_links')?.count, by.get('catalog')?.count], [1, 1, 1, 1, 1, 1, 1, 3, 0]);
   assert.match(by.get('incomplete')?.text ?? '', /no history row is written/);
-  // what an issue does not say, row field by row field: the stored value of each stays
-  assert.deepEqual(s.unsaid('ACME-900'), undefined, 'an issue that cannot be loaded is not offered to the loader');
-  const u = s.unsaid('ACME-6');
-  assert.ok(u && u.detail.includes('changelog') && u.detail.includes('comments') && u.detail.includes('remote_links') && u.item.includes('derived') && u.item.includes('counts'));
-  assert.ok(!s.unsaid('ACME-5')?.detail.includes('changelog') && !s.unsaid('ACME-5')?.item.includes('sprints'));
-  assert.ok(s.unsaid('ACME-7')?.item.includes('sprints') && s.unsaid('ACME-7')?.item.includes('status_category'));
   // gaps of one project only; a result with nothing loadable still says so
   assert.deepEqual(s.gaps('WEB'), []);
   assert.deepEqual(savedJira([[bare]]).gaps().map((g) => [g.code, g.count]), [['incomplete', 1]]);
@@ -208,4 +202,147 @@ test('--saved is refused where it cannot apply, before anything is read or writt
   assert.equal(dry.code, 0, show(dry));
   assert.deepEqual(dry.data.planned, [{ source: 'jira', units: ['project:ACME'] }]);
   assert.equal(fs.existsSync(path.join(sav.dir, 'history')), false);
+});
+
+// ---- what a saved result may never do to a stored row. One small issue, stored whole first, then loaded again from files that are older, slimmer or cut short.
+const U1 = '2026-05-01T10:00:00.000Z', U2 = '2026-05-10T10:00:00.000Z';
+const move = (id: string, day: string, from: string, to: string): O => ({ id, created: `2026-04-${day}T09:00:00.000Z`, items: [{ field: 'status', fromString: from, toString: to }] });
+const note = (id: string, day: string, text: string): O => ({ id, created: `2026-04-${day}T12:00:00.000Z`, body: text });
+const work = (id: string, seconds: number): O => ({ id, started: '2026-04-04T09:00:00.000Z', timeSpentSeconds: seconds });
+const HISTORY = [move('1', '02', 'To Do', 'In Progress'), move('2', '05', 'In Progress', 'Done'), move('3', '08', 'Done', 'In Progress')];
+const KEYMOVE = { id: '4', created: '2026-04-09T09:00:00.000Z', items: [{ field: 'Key', fromString: 'OLD-7', toString: 'ACME-1' }] };
+const status = (name: string, category?: string, id = '3'): O => ({ name, id, ...(category ? { statusCategory: { key: category } } : {}) });
+const whole = (): O => ({
+  key: 'ACME-1', id: '10001', webUrl: `${SITE}/browse/ACME-1`, changelog: { histories: [...HISTORY, KEYMOVE], total: 4 },
+  fields: {
+    summary: 'Export the invoices', status: status('In Progress', 'indeterminate'), created: '2026-04-01T09:00:00.000Z', updated: U1, issuetype: { name: 'Task', hierarchyLevel: 0 },
+    parent: { key: 'ACME-9', fields: { issuetype: { hierarchyLevel: 1 } } }, comment: { comments: [note('1', '03', 'one'), note('2', '04', 'two')], total: 2 }, worklog: { worklogs: [work('1', 60), work('2', 120)], total: 2 },
+    customFields: { Team: { id: 'customfield_1', value: 'Blue' }, Region: { id: 'customfield_2', value: 'North' }, 'Epic Link': { id: 'customfield_3', value: null } },
+  },
+});
+const DONE = { key: 'ACME-2', id: '10002', webUrl: `${SITE}/browse/ACME-2`, fields: { summary: 'A finished one', status: status('Done', 'done', '5'), created: '2026-04-01T09:00:00.000Z', updated: U1 } };
+/** The four fields a row needs and nothing else. */
+const slimIssue = (over: O = {}): O => ({ key: 'ACME-1', webUrl: `${SITE}/browse/ACME-1`, fields: { summary: 'Export the invoices', status: { name: 'In Progress' }, created: '2026-04-01T09:00:00.000Z', updated: U2, ...over } });
+interface Kept { r: Rig; item(): O; detail(): O; load(...issues: O[]): Promise<Result> }
+async function stored(...first: O[]): Promise<Kept> {
+  const r = await rig(false);
+  let n = 0;
+  const load = async (...issues: O[]): Promise<Result> => { const x = await r.run(['ingest', 'source', 'jira', '--saved', r.put(`f${n++}.json`, { issues }), '--json']); assert.equal(x.code, 0, show(x)); return x; };
+  const one = (kind: string) => (): O => (readHistory(r.dir, kind) as O[]).find((x) => x.id === 'jira:ACME-1') as O;
+  await load(...(first.length ? first : [whole(), DONE]));
+  return { r, item: one('work_item'), detail: one('work_item_detail'), load };
+}
+const gapOf = (x: Result, code: string): number | undefined => (x.data.gaps as O[]).find((g) => g.code === code)?.count;
+const sameRow = (a: O, b: O): void => assert.deepEqual(without(a), without(b));
+
+test('a saved copy older than the stored row changes nothing (row, detail, links) and is a gap', async () => {
+  const k = await stored(), item = k.item(), detail = k.detail(), edges = k.r.live('edge');
+  const old = whole();
+  Object.assign(old.fields, { updated: '2026-04-20T10:00:00.000Z', summary: 'An old title', parent: { key: 'ACME-8' }, comment: { comments: [], total: 0 } });
+  const x = await k.load(old);
+  sameRow(k.item(), item); sameRow(k.detail(), detail);
+  assert.deepEqual(k.r.live('edge').map((e) => e.id), edges.map((e) => e.id));
+  assert.equal(gapOf(x, 'older'), 1);
+  assert.ok(k.r.live('open_item').some((i) => i.subject === 'jira-saved-older:ACME'));
+});
+
+test('lists cut short are merged into the stored ones by id; derived values and counts stay; each cut list is a gap', async () => {
+  const k = await stored(), item = k.item(), detail = k.detail();
+  const cut = whole();
+  cut.fields.updated = U2;
+  cut.changelog = { histories: [KEYMOVE], total: 5 };
+  cut.fields.comment = { comments: [{ ...note('2', '04', 'two, edited') }, note('3', '06', 'three')], total: 4 };
+  cut.fields.worklog = { worklogs: [work('3', 30)], total: 4 };
+  const x = await k.load(cut);
+  assert.deepEqual(k.detail().changelog, detail.changelog);
+  assert.deepEqual((k.detail().comments as O[]).map((c) => [c.id, c.body.trim()]), [['1', 'one'], ['2', 'two, edited'], ['3', 'three']]);
+  assert.deepEqual((k.detail().worklogs as O[]).map((w) => w.id), ['1', '2', '3']);
+  assert.deepEqual(k.item().derived, item.derived); assert.equal(item.derived.reopen_count, 1);
+  assert.deepEqual(k.item().workflow, item.workflow);
+  assert.deepEqual(k.item().counts, { attachments: 0, changes: 5, comments: 4, remote_links: 0, worklogs: 4 });
+  assert.deepEqual(['changelog_cut', 'comments_cut', 'worklog_cut'].map((c) => gapOf(x, c)), [1, 1, 1]);
+  assert.ok((x.data.gaps as O[]).every((g) => !/are stored$/.test(g.text)), 'no gap says that only the entries of the file are stored');
+  // a cut list that completes the stored one gives the derived values again
+  const rest = whole();
+  Object.assign(rest.fields, { updated: U2, status: status('Done', 'done', '5') });
+  rest.changelog = { histories: [move('5', '11', 'In Progress', 'Done')], total: 5 };
+  await k.load(rest);
+  assert.equal(k.item().derived.time_in_status['In Progress'], item.derived.time_in_status['In Progress'] + 3 * 86400);
+  assert.deepEqual(k.item().workflow, { status_id: '5', status_since: '2026-04-11T09:00:00.000Z' });
+});
+
+test('custom fields are merged one by one, by field id: the ones the file leaves out stay with their ids', async () => {
+  const k = await stored();
+  await k.load(slimIssue({ customFields: { Region: { id: 'customfield_2', value: 'South' } } }));
+  assert.deepEqual(k.item().custom, { Region: 'South', Team: 'Blue' });
+  assert.deepEqual(k.item().src.field_ids, { Region: 'customfield_2', Team: 'customfield_1' });
+  assert.equal(k.item().src.native_id, '10001', 'an issue without its numeric id keeps the stored one');
+  // a REST answer names no field: the value goes under the name the stored row has for the id; null clears the field
+  await k.load(slimIssue({ customfield_1: 'Green', customfield_2: null }));
+  assert.deepEqual([k.item().custom, k.item().src.field_ids], [{ Team: 'Green' }, { Team: 'customfield_1' }]);
+});
+
+test('a file without a change history keeps status_since, status_id, the former keys and the derived values', async () => {
+  const k = await stored(), item = k.item();
+  assert.deepEqual([item.workflow, item.x], [{ status_id: '3', status_since: '2026-04-08T09:00:00.000Z' }, { 'jira.former_keys': ['OLD-7'] }]);
+  await k.load(slimIssue());
+  for (const f of ['workflow', 'x', 'derived', 'counts', 'custom', 'status_category', 'parent', 'epic', 'type', 'hierarchy']) assert.deepEqual(k.item()[f], item[f], f);
+  // another status: the stored id and time are those of the old one, so neither is kept and nothing is invented
+  await k.load(slimIssue({ status: { name: 'Blocked' } }));
+  assert.deepEqual([k.item().status, k.item().workflow], ['Blocked', {}]);
+});
+
+test('a new status without its category never keeps the old category: another issue of the file or a stored workflow gives it', async () => {
+  const k = await stored();
+  await k.load(slimIssue({ status: { name: 'Done' } }), DONE);
+  assert.deepEqual([k.item().status, k.item().status_category], ['Done', 'done']);
+  const x = await k.load(slimIssue({ status: { name: 'Blocked' } }));
+  assert.deepEqual([k.item().status, k.item().status_category], ['Blocked', 'new'], 'the field is required in a row, so an unknown category is stored as not started');
+  assert.equal(gapOf(x, 'status_category'), 1);
+  const tok = await rig(true, TOKEN_CONFIG);
+  assert.equal((await tok.run(['ingest', 'source', 'jira'])).code, 0);
+  const row = tok.live('work_item').find((r) => r.status_category === 'new') as O, done = tok.live('work_item').find((r) => r.status_category === 'done') as O;
+  const file = { issues: [{ key: row.key, fields: { summary: row.summary, status: { name: done.status }, created: row.created, updated: '2026-06-14T12:00:00.000Z' } }] };
+  assert.equal((await tok.run(['ingest', 'source', 'jira', '--saved', tok.put('s.json', file)])).code, 0);
+  assert.equal((tok.live('work_item').find((r) => r.key === row.key) as O).status_category, 'done');
+});
+
+test('an empty Epic Link with no parent field keeps the stored parent and epic; a parent said to be null clears them', async () => {
+  const k = await stored();
+  assert.deepEqual([k.item().parent, k.item().epic], ['jira:ACME-9', 'jira:ACME-9']);
+  await k.load(slimIssue({ customFields: { 'Epic Link': { id: 'customfield_3', value: null } } }));
+  assert.deepEqual([k.item().parent, k.item().epic], ['jira:ACME-9', 'jira:ACME-9']);
+  await k.load(slimIssue({ parent: { key: 'ACME-9' } }));
+  assert.equal(k.item().epic, 'jira:ACME-9', 'the same parent without its level is still the epic');
+  await k.load(slimIssue({ parent: null }));
+  assert.deepEqual([k.item().parent, k.item().epic], [undefined, undefined]);
+});
+
+test('issues of another site than sources.jira.site_url, or of two sites, are refused and nothing is written', async () => {
+  const other = { ...slimIssue(), webUrl: 'https://other.example/browse/ACME-1' };
+  const r = await rig(false, TOKEN_CONFIG);
+  const wrong = await r.run(['ingest', 'source', 'jira', '--saved', r.put('other.json', { issues: [other] })]);
+  assert.equal(wrong.code, 2, show(wrong)); assert.match(show(wrong), /another Jira site than sources\.jira\.site_url/);
+  const mixed = await r.run(['ingest', 'source', 'jira', '--saved', r.put('one.json', { issues: [whole()] }), '--saved', 'other.json']);
+  assert.equal(mixed.code, 2, show(mixed)); assert.match(show(mixed), /more than one Jira site/);
+  assert.equal(fs.existsSync(path.join(r.dir, 'history')), false);
+});
+
+test('a partial copy of an issue marked gone brings it back with its stored values, and an older copy leaves it gone', async () => {
+  const k = await stored(), item = k.item(), detail = k.detail();
+  for (const kind of ['work_item', 'work_item_detail']) writeHistoryRows(k.r.dir, kind, [], { seen: '2026-06-01T00:00:00.000Z', gone: ['jira:ACME-1'] });
+  await k.load(slimIssue({ updated: '2026-04-20T10:00:00.000Z' }));
+  assert.ok(k.item().gone, 'an older copy says nothing new');
+  await k.load(slimIssue());
+  assert.equal(k.item().gone, undefined);
+  for (const f of ['type', 'custom', 'parent', 'workflow', 'derived', 'counts', 'x']) assert.deepEqual(k.item()[f], item[f], f);
+  for (const f of ['comments', 'changelog', 'worklogs']) assert.deepEqual(k.detail()[f], detail[f], f);
+});
+
+test('the same issue twice in the input: the newer copy stands and the other one fills what it leaves out, in any order', async () => {
+  const full = whole(), slim = slimIssue({ summary: 'A newer title' });
+  for (const pair of [[full, slim], [slim, full]]) {
+    const k = await stored(...pair);
+    assert.deepEqual([k.item().summary, k.item().type, k.item().custom.Team, k.detail().comments.length, k.detail().changelog.length], ['A newer title', 'Task', 'Blue', 2, 4]);
+  }
 });
