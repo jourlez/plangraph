@@ -15,6 +15,8 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 - `conformance.titles.forbid_words`: plain words or names a title may not hold (whole words, any letter case).
 - `check` and `check --conformance` name an option of `max_points` or `titles` that cannot be read (a pattern that is not valid, a text where a list or a number belongs). `check` prints one `error: CONFIG` line, runs the rest and exits 1; `check --conformance` exits 2. Before, an option of the wrong type was ignored.
 - `check --json` holds the `PLAN_SLOT_MISMATCH`, `TICKET_RULE` and `CONFIG` lines (`slotMismatchList`, `ticketRuleList`, `configErrorList`) with their counts.
+- `ingest source`: `--unit` is repeatable, so several repositories (or projects, subscriptions, tenants) load in one run. A unit named that no source has is reported beside the ones that loaded (exit 1, `missing_units` in `--json`); when none is found the run is still exit 2 and writes nothing.
+- `ingest source --no-wait`: stop with exit 4 when another run is writing the graph.
 
 ### Changed
 
@@ -27,6 +29,9 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 - `check`: `NEEDS_DROPPED` is an error (exit 1) while the task that needs a dropped one is scheduled and open. It was a note. A link the plan text states on a dropped task, in any form (a task number, a key, a tracker key, a backticked name, `**Extends:**`), is kept, so the check keeps failing until the text changes.
 - The fingerprint of a plan task leaves its `**Assignee:**` and `**Sprint:**` lines out, so a move never makes a task stale. A stamp taken before stays valid while the task's section is unchanged.
 - `ingest source ado`: an empty repository (nobody has pushed to it) is reported as a warning: one `gap` open item that names it, in the coverage report. It was skipped without a word. It is still not an error, and the command still exits 0.
+- `ingest source`: one run writes a graph at a time. A second run started meanwhile waits for the first and says so once. Before, the later run to finish overwrote the watermarks and identity observations of the other, and a person only the other run had seen was marked gone.
+- `ingest source ado --unit ...` no longer reads the project list and the repository list of every project first: it asks once per project named.
+- `ingest source git --unit ...` and `ingest source docs --unit ...` start git only in the clones of the repositories named, once a whole run has seen them. Before, every clone under the roots was asked its name first.
 
 ### Fixed
 

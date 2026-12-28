@@ -1,17 +1,20 @@
-// plangraph ingest source SRC [--unit ID]... [--full] [--dry-run] [--root PATH]...: read a configured source (jira, git, docs, openapi, catalog, symbols, confluence, sharepoint, ado, azure, entra, or all of them) read-only into the history
+// plangraph ingest source SRC [--unit ID]... [--full] [--dry-run] [--no-wait] [--root PATH]...: read a configured source (jira, git, docs, openapi, catalog, symbols, confluence, sharepoint, ado, azure, entra, or all of them) read-only into the history
 // tier (docs/sources/INGEST.md). Settings are the `sources` and `identity` keys of config.json (docs/sources/CONFIG.md); a service is read only for a target `plangraph setup connect`
 // trusted (the Jira site, `ado:ORG`, `azure:GUID`, `entra:GUID`), with the user's own credentials; git and docs read clones from disk. The orchestration is lib/sources/run.ts: per source
 // a `source_run` row, the merged `open_item` register, the identity pass (people, and renamed person ids in the rows), `coverage.md`, and a rebuilt index.
 // Watermarks (what each adapter read last) and the identity observations live in the git-ignored cache (cache/source-watermarks.json, cache/source-identities.json, 0600); --full ignores the
 // watermarks. --dry-run lists the units each source would load (planning reads the source's catalogue, never a row of data) and writes nothing. --unit is repeatable: the units named load in
 // one run, and a source that can find them without listing everything does (lib/sources/port.ts `plan`).
+// One run writes a graph at a time: a run that is not a dry run holds .txn/ingest-source.lock from before it reads its caches until its last write, because the watermarks and the identity
+// observations are read at the start and written at the end, and the people and the open items are decided from them. A second run waits for the first (it says so once), or with --no-wait
+// stops at once having read nothing. The lock is lib/store.ts acquireLock: a lock whose owner process is gone is taken over after 30 seconds.
 // Exit: 0 ok, 1 a unit failed, a count did not reconcile or a unit named was not found beside others that were, 2 bad usage or config, 3 a source that cannot be used here (no credential),
-// 4 a target that is not trusted.
+// 4 a target that is not trusted, or --no-wait while another run holds the lock.
 import fs from 'node:fs';
 import path from 'node:path';
 import { readCapped } from '../../lib/jsonl.ts';
 import { writeAtomicSafe } from '../../lib/fsafe.ts';
-import { withLock } from '../../lib/store.ts';
+import { acquireLock, withLock } from '../../lib/store.ts';
 import { checkOut } from '../../lib/docs/registry.ts';
 import { realFs } from '../../lib/docs/realfs.ts';
 import { HistoryError } from '../../lib/history/index.ts';
@@ -37,12 +40,31 @@ import { writeScopeSnapshot } from './scope-snapshot.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
-type Opts = { unit?: string[]; full?: boolean; 'dry-run'?: boolean; root?: string[]; verbose?: boolean }; // verbose: the global option
-const USAGE = 'usage: plangraph ingest source jira|git|docs|openapi|catalog|symbols|confluence|sharepoint|ado|github|azure|entra|all [--unit ID]... [--full] [--dry-run] [--root PATH]...';
+type Opts = { unit?: string[]; full?: boolean; 'dry-run'?: boolean; 'no-wait'?: boolean; root?: string[]; verbose?: boolean }; // verbose: the global option
+const USAGE = 'usage: plangraph ingest source jira|git|docs|openapi|catalog|symbols|confluence|sharepoint|ado|github|azure|entra|all [--unit ID]... [--full] [--dry-run] [--no-wait] [--root PATH]...';
 const MARKS = 'source-watermarks.json', IDENTITIES = 'source-identities.json';
 const UNIT = /^[\x20-\x7e]{1,300}$/;
 const MAX_CACHE = 256 * 1024 * 1024;
 const MAX_ERRORS_SHOWN = 10;
+const RUN_LOCK = 'ingest-source.lock', RUN_LOCK_POLL_MS = 500;
+const HELD = /^could not take lock [\w.-]+: locked(?: by pid (\d+))?$/;
+
+/** The run lock (one `ingest source` writes a graph at a time), taken before the caches are read and released when the command returns or throws. While another run holds it this one
+ *  waits, saying so once, or with `wait` false refuses. The wait never blocks the process: the lock is tried, then the timer runs. */
+async function takeRunLock(ctx: Ctx, wait: boolean): Promise<Disposable> {
+  const base = path.join(ctx.dir, '.txn');
+  fs.mkdirSync(base, { recursive: true });
+  for (let said = false; ; ) {
+    try { return acquireLock(path.join(base, RUN_LOCK), { retries: 5, waitMs: 20 }); } catch (e) {
+      const m = e instanceof Error ? HELD.exec(e.message) : null;
+      if (m === null) throw e;
+      const who = `another ingest source run${m[1] ? ` (pid ${m[1]})` : ''} is writing this graph`;
+      if (!wait) throw new PlangraphError('REFUSED', `${who}: nothing was read`, { hint: 'run it again without --no-wait to wait for that run' });
+      if (!said) { said = true; ctx.io.err(`${who}: waiting for it to finish (--no-wait stops instead)`); }
+      await new Promise((r) => setTimeout(r, RUN_LOCK_POLL_MS));
+    }
+  }
+}
 
 const readCache = (ctx: Ctx, name: string): unknown => { try { return JSON.parse(readCapped(path.join(ctx.dir, 'cache', name), MAX_CACHE, { follow: false })) as unknown; } catch { return null; } };
 function writeCache(ctx: Ctx, name: string, value: unknown): void {
@@ -98,6 +120,7 @@ async function ingestSource(ctx: Ctx, args: Args<Opts>): Promise<number> {
     rootOverride.push(abs);
   }
   const deps: SourceDeps = (ctx as Ctx & { sourceDeps?: SourceDeps }).sourceDeps ?? defaultSourceDeps(ctx); // sourceDeps: a test seam, never set by the shell
+  using _run = dry ? undefined : await takeRunLock(ctx, args.values['no-wait'] !== true); // a dry run writes nothing, so it neither waits nor holds anyone up
   // a skipped or delta read records no person: without the identity observations the marks would leave the identity pass with nobody, so both are read again
   const seen = readCache(ctx, IDENTITIES);
   const marks = watermarkStore(seen === null ? null : readCache(ctx, MARKS), { full }), identity = identityStore(readIdentityState(seen));
@@ -172,7 +195,7 @@ async function refreshPlanStatus(ctx: Ctx): Promise<void> {
 export const commands: CommandMap = {
   'ingest source': {
     run: ingestSource as never, positionals: [1, 1], writes: 'text', guard: 'strict',
-    options: { unit: { type: 'string', multiple: true }, full: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, root: { type: 'string', multiple: true } },
-    summary: 'SRC [--unit ID]... [--full] [--dry-run] [--root PATH]...: read a configured source (jira|git|docs|openapi|catalog|symbols|confluence|sharepoint|ado|github|azure|entra|all; settings under "sources" in config.json) read-only into the history tier: rows, a source_run row per source, open items, people (identity.store_identifiers in config.json decides whether emails and logins are stored), coverage.md and a fresh index; a service is read only for a target `setup connect` trusted; git and docs read the clones under the workspace root or --root; --unit ID loads one unit and is repeatable (several repositories in one run); --full ignores the watermarks; --dry-run lists the units and writes nothing; running it twice changes nothing',
+    options: { unit: { type: 'string', multiple: true }, full: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, 'no-wait': { type: 'boolean' }, root: { type: 'string', multiple: true } },
+    summary: 'SRC [--unit ID]... [--full] [--dry-run] [--no-wait] [--root PATH]...: read a configured source (jira|git|docs|openapi|catalog|symbols|confluence|sharepoint|ado|github|azure|entra|all; settings under "sources" in config.json) read-only into the history tier: rows, a source_run row per source, open items, people (identity.store_identifiers in config.json decides whether emails and logins are stored), coverage.md and a fresh index; a service is read only for a target `setup connect` trusted; git and docs read the clones under the workspace root or --root; --unit ID loads one unit and is repeatable (several repositories in one run); --full ignores the watermarks; --dry-run lists the units and writes nothing; one run writes a graph at a time: a second run waits for the first, or stops with exit 4 under --no-wait; running it twice changes nothing',
   },
 };

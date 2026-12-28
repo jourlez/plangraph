@@ -1,7 +1,7 @@
 # `plangraph ingest source`
 
 ```text
-plangraph ingest source SRC [--unit ID] [--full] [--dry-run] [--root PATH]... [--json] [-v]
+plangraph ingest source SRC [--unit ID]... [--full] [--dry-run] [--no-wait] [--root PATH]... [--json] [-v]
 SRC: jira | git | docs | ado | azure | entra | all
 ```
 
@@ -10,9 +10,10 @@ The one command that runs the six source adapters (`docs/sources/JIRA.md`, `GIT.
 | Option | Meaning |
 |---|---|
 | `SRC` | one source, or `all` (in the order jira, git, docs, openapi, catalog, symbols, confluence, sharepoint, ado, azure, entra: git and docs come first so Azure DevOps, Azure and Entra can tie their rows to repositories already there) |
-| `--unit ID` | load only the unit with this id (`catalog`, `project:ACME`, a repository id, `prs:project/repo`, a subscription or tenant GUID). A unit that no source has is exit 2 and writes nothing |
+| `--unit ID` | load only the unit with this id (`catalog`, `project:ACME`, a repository id, `prs:project/repo`, a subscription or tenant GUID); repeatable, so several repositories load in one run (`--unit prs:platform/acme-api --unit prs:platform/acme-web`). When no source has any of the units named the run is exit 2 and writes nothing. When some are found they load, each of the others is named in a line (`missing_units` in `--json`) and the run is exit 1 |
 | `--full` | ignore the watermarks: read everything and store the new watermarks |
 | `--dry-run` | list the units each source would load and write nothing, not even the cache. Planning reads the source's catalogue (the project list, the repositories), never a row of data |
+| `--no-wait` | when another `ingest source` run is writing this graph, stop at once with exit 4 instead of waiting for it (see "One run at a time") |
 | `--root PATH` | for `git`, `docs` and `all`: read the clones under this folder instead of the configured roots; repeatable |
 
 It is a writing command (`writes: text`, `guard: strict`): in a workspace graph it ends with the usual single local commit. Nothing is pushed.
@@ -36,12 +37,33 @@ A target that is not trusted is refused with the command that connects it (`plan
 | Code | Meaning |
 |---|---|
 | 0 | every unit loaded and every count reconciles |
-| 1 | a unit threw or reported errors, or a count does not match what its source reports (the rows read are written, nothing it did not read completely is marked gone) |
+| 1 | a unit threw or reported errors, a count does not match what its source reports (the rows read are written, nothing it did not read completely is marked gone), or one of several units named was not found |
 | 2 | bad usage, a bad `config.json`, a source that is not configured (`ingest source azure` alone), an unknown unit |
 | 3 | a source that cannot be used here: no credential, no site address (`ingest source jira` alone; inside `all` it counts as failed, exit 1) |
-| 4 | a target that is not trusted, or a link or path the writes refuse |
+| 4 | a target that is not trusted, a link or path the writes refuse, or `--no-wait` while another run holds the lock (nothing was read) |
 
-The `--json` envelope carries `data`: `dry_run`, `unchanged`, `failed`, `refused`, `sources` (per source: `mode`, `units`, `rows_read`, `written {added, changed, same, gone}`, `open_items`, `errors`, `reconcile {ok, expected, actual, messages}`), `planned`, `skipped`, `refusals`, `identity` and `coverage`.
+The `--json` envelope carries `data`: `dry_run`, `unchanged`, `failed`, `refused`, `missing_units` (the units named that no source has, when others were found), `sources` (per source: `mode`, `units`, `rows_read`, `written {added, changed, same, gone}`, `open_items`, `errors`, `reconcile {ok, expected, actual, messages}`), `planned`, `skipped`, `refusals`, `identity` and `coverage`.
+
+## One run at a time
+
+A run reads the watermarks and the identity observations from the cache when it starts and writes them when it ends, and it decides which people and which open items exist from what it holds. Two runs at the same time would each write back what it read at its own start: the watermark of the other run is lost, and a person only the other run saw is marked gone. So a run that is not a dry run holds a lock, `.txn/ingest-source.lock` in the graph folder, from before it reads its caches until its last write.
+
+- A second run started meanwhile waits. It prints one line on the error stream (`another ingest source run (pid N) is writing this graph: waiting for it to finish (--no-wait stops instead)`), tries again twice a second, and then runs as usual: it reads the caches the first run wrote, so nothing of either is lost.
+- With `--no-wait` it stops at once with exit 4 and has read nothing. A scheduled task that must not pile up uses this.
+- A dry run writes nothing, so it takes no lock and is never held up.
+- The lock is the store's own kind (`lib/store.ts` `acquireLock`: the process id and a token). A lock left by a run that was killed is taken over once its process is gone and the file is 30 seconds old; the lock of a live run is never taken, however long the run is.
+
+## Loading some units
+
+With `--unit` each source's `plan` is told which unit ids will load (`lib/sources/port.ts`), and a source that can find them without listing everything does:
+
+| Source | A plan for units named | A whole plan |
+|---|---|---|
+| `ado` | one request per project named: the project itself for `project:NAME`, its repository list (which the load reads anyway) for `prs:NAME/REPO`. The project list is not read. A name counts only in the organization's own spelling; a project outside `sources.ado.projects` costs no request | the project list, then the repository list of every project |
+| `git`, `docs` | one git process per repository named, in the clone the last whole plan read that repository from (remembered in the watermark cache as `git-clone:<repo id>` and `docs-clone:<repo id>`). When an id was never seen, the folder is gone or holds another repository now, or the run is `--full`, every clone is named as in a whole plan | one git process per clone under the roots |
+| the others | the whole plan; the run loads only the units named | the same |
+
+A run of some units never counts as a full read of its source: it closes only the open items of the units it read in full.
 
 ## What a run does
 
@@ -79,7 +101,7 @@ A second run of an unchanged world changes no data row: the sink keeps a row who
 
 ## Run it on a schedule
 
-`ingest source git` reads only the clones that changed, so it can run often. `ingest source ado` costs requests for every open pull request, so run it less often. plangraph never contacts a git remote: fetch first. Both commands run from the workspace folder.
+`ingest source git` reads only the clones that changed, so it can run often. `ingest source ado` costs requests for every open pull request, so run it less often. plangraph never contacts a git remote: fetch first. Both commands run from the workspace folder. Two tasks that overlap are safe: the later one waits for the earlier one (add `--no-wait` to skip that turn instead).
 
 - Windows, Task Scheduler: `schtasks /create /tn plangraph-git /sc minute /mo 30 /tr C:\tools\refresh-git.cmd` and `schtasks /create /tn plangraph-trackers /sc hourly /mo 4 /tr C:\tools\refresh-trackers.cmd`. The first script fetches each clone (`git -C CLONE fetch --all --prune`) and runs `plangraph ingest source git`; the second runs `plangraph ingest source ado` and `plangraph ingest source jira`.
 - macOS and Linux, cron: `*/30 * * * * /path/refresh-git.sh` and `0 */4 * * * /path/refresh-trackers.sh`.
@@ -88,4 +110,4 @@ A task that runs as your user reads the same keychain and Azure CLI sign-in as y
 
 ## Tests
 
-`test/ingest-source-e2e.test.ts` runs all six sources through `main()` against the acme world with injected fakes (the trust file is real, in a temp directory): reconciliation, `check`, the count per kind, the rerun, watermarks, `--full`, `--dry-run`, `--unit`, `--root`, refusals, failures, privacy. `test/sources-run.test.ts`, `sources-config.test.ts`, `sources-identity-store.test.ts` and `az-exec.test.ts` cover the pieces.
+`test/ingest-source-e2e.test.ts` runs all six sources through `main()` against the acme world with injected fakes (the trust file is real, in a temp directory): reconciliation, `check`, the count per kind, the rerun, watermarks, `--full`, `--dry-run`, `--unit`, `--root`, refusals, failures, privacy. `test/ingest-source-units.test.ts` covers several units in one run, `test/ingest-source-lock.test.ts` the run lock (two runs in one process, and the command line against a lock another process holds); `test/sources-plan-only.test.ts` counts the requests and git processes of a plan for units named. `test/sources-run.test.ts`, `sources-config.test.ts`, `sources-identity-store.test.ts` and `az-exec.test.ts` cover the pieces.
