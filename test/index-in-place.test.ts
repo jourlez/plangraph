@@ -14,7 +14,8 @@ import { buildIndex, openIndex, stampContent, IndexHandle, INDEX_FILE, TABLES, A
 import { HISTORY_TABLES } from '../lib/history/tables.ts';
 import { listHistoryFiles, writeHistoryRows } from '../lib/history/shards.ts';
 import { SEEN, commit, workItem } from './helpers/history-gen.ts';
-import { writeProofs } from '../lib/proof.ts';
+import { PROOF_TYPE, proofId, writeProofs } from '../lib/proof.ts';
+import type { Proof } from '../lib/proof.ts';
 
 after(cleanupWorlds);
 const ALL = [...TABLES.keys(), ...ADVISORY_TABLES, 'index_meta', ...HISTORY_TABLES.keys()];
@@ -33,12 +34,12 @@ function world(): { dir: string; file: string } {
   return { dir: w.dir, file: path.join(w.dir, INDEX_FILE) };
 }
 /** Runs a build and asserts that it wrote no new index file: no temp file was created and the index is the same file as before. */
-function inPlace(w: { dir: string; file: string }): ReturnType<typeof buildIndex> {
+function inPlace(w: { dir: string; file: string }, opts: { patchMax?: number } = {}): ReturnType<typeof buildIndex> {
   rawCache.clear();
   const ino = fs.statSync(w.file).ino, real = fs.openSync, temps: string[] = [];
   (fs as { openSync: unknown }).openSync = (p: unknown, ...rest: unknown[]) => { if (typeof p === 'string' && p.startsWith(w.file + '.tmp-')) temps.push(p); return (real as (...a: unknown[]) => number)(p, ...rest); };
   let r: ReturnType<typeof buildIndex>;
-  try { r = buildIndex({ dir: w.dir }); } finally { (fs as { openSync: unknown }).openSync = real; }
+  try { r = buildIndex({ dir: w.dir }, opts); } finally { (fs as { openSync: unknown }).openSync = real; }
   assert.deepEqual(temps, [], 'no temp index file');
   assert.equal(fs.statSync(w.file).ino, ino, 'the index is the same file');
   assert.deepEqual(fs.readdirSync(w.dir).filter((f) => f.startsWith(INDEX_FILE) && f !== INDEX_FILE), [], 'no journal or temp file is left beside the index');
@@ -170,6 +171,20 @@ test('a reopening undone by a proof alone: the in-place update restores the done
   inPlace(w);
   assert.deepEqual(statusOf(w.file, 'T-1'), ['done', 'Done']);
   sameAsFull(w);
+});
+
+test('a reopening proof that disappears (a branch switch, a revert): the in-place update restores the done marker it had cleared', () => {
+  for (const opts of [{}, { patchMax: 0 }]) { // as row patches, and as whole tables (more changed files than the patch limit)
+    const w = world(), p: Proof = { task: 'T-1', kind: 'reopened', at: '2026-01-05T00:00:00.000Z', reason: 'not found' };
+    markDone(w.dir);
+    writeProofs(readStoreAt(w.dir), [p]);
+    inPlace(w);
+    assert.deepEqual(statusOf(w.file, 'T-1'), [null, 'To Do'], 'the reopening stands');
+    assert.equal(readStoreAt(w.dir).removeExtNode(PROOF_TYPE, proofId(p)), 1);
+    inPlace(w, opts);
+    assert.deepEqual(statusOf(w.file, 'T-1'), ['done', 'Done'], JSON.stringify(opts));
+    sameAsFull(w);
+  }
 });
 
 test('a reader that meets the journal of a running build waits for it; a journal with no build running is refused at once', async () => {

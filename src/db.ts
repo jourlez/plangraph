@@ -56,7 +56,7 @@ import { parseModuleFacts, MODULE_FILE } from '../lib/history/module-facts.ts';
 import { HISTORY_DDL, HISTORY_INDEXES, HISTORY_TABLES, historyKindOfRel, historyTableName, loadHistoryShard, HistoryLoadError } from '../lib/history/tables.ts';
 import { readIdentityMap, IDENTITY_FILE } from '../lib/identity.ts';
 import { deriveStatuses, newestObservations, reopenedMap, trackerStatusesOf, verifiedMap } from '../lib/status-derive.ts';
-import { readProofs } from '../lib/proof.ts';
+import { readProofs, reopenedTaskOf } from '../lib/proof.ts';
 import { closedStatuses } from '../lib/frozen.ts';
 import { readConfig } from '../lib/model.ts';
 import { PlangraphError } from './errors.ts';
@@ -548,7 +548,7 @@ function buildIndexUnlocked(ctx: { dir: string }, opts: { file?: string; now?: n
   // A usable old index is updated in place, in one transaction: the rows of a changed node, the tables of a changed file and the rows of a changed or gone history shard are replaced, every other
   // row stays where it is (a plan write never rewrites the history tables). A failure rolls back and keeps the old index. Only a first build, a full build and a rebuild after a refusal write a new file.
   if (prior) {
-    try { return patchInPlace(ctx.dir, file, { scan, fingerprint, patch, dirty, rows, advisory, histLoad, histDrop, store }); }
+    try { return patchInPlace(ctx.dir, file, { scan, prior: prior.rows, fingerprint, patch, dirty, rows, advisory, histLoad, histDrop, store }); }
     catch (e) { if (e instanceof IngestError) throw e; } // bad data is reported and the old index stays; anything else (a table of another shape, a reader that never lets go) is answered by a full build
     return buildIndexUnlocked(ctx, { ...opts, incremental: false });
   }
@@ -629,14 +629,14 @@ export function buildIndex(ctx: { dir: string }, opts: Parameters<typeof buildIn
 
 /** Format 6: the status of a ticket is not stored, so the `jira_status` column (and the `impl_status` a reopening clears) is derived here, inside the build transaction, from the tracker observations (cache and history tier),
  *  the owner's reopenings and the done markers (lib/status-derive.ts). The solver and every index reader get the same columns as before. */
-function applyDerivedStatus(h: IndexHandle, dir: string, store: PlanStore): void {
+function applyDerivedStatus(h: IndexHandle, dir: string, store: PlanStore, undone: readonly string[] = []): void {
   const rows = h.all('SELECT "key", jira_status, impl_status, extra FROM ticket') as Array<{ key: string; jira_status: unknown; impl_status: unknown; extra: unknown }>;
   if (!rows.length) return;
   const xrefs = h.all('SELECT "type", "id", sys, xid FROM xref ORDER BY "id", sys, xid') as Array<Record<string, unknown>>, updated = new Map<string, string>();
   const tracker = trackerStatusesOf(newestObservations(dir), xrefs, updated), text = new Map<string, unknown>();
   for (const r of rows) if (typeof r.extra === 'string' && r.extra.includes('"reopened"')) { try { text.set(r.key, (JSON.parse(r.extra) as Record<string, unknown>).reopened); } catch { /* an unreadable extra: no reopening text */ } }
-  // a row an in-place update kept may still hold the NULL of a reopening (current, or undone by a proof): derive from the marker the plan text says
-  const past = new Set(readProofs(store).filter((p) => p.kind.startsWith('reopen')).map((p) => p.task)), cleared = rows.filter((r) => r.impl_status === null && (text.has(r.key) || past.has(r.key)));
+  // a row an in-place update kept may still hold the NULL of a reopening (current, undone by a proof, or `undone`: its proof file is gone): derive from the marker the plan text says
+  const past = new Set([...undone, ...readProofs(store).filter((p) => p.kind.startsWith('reopen')).map((p) => p.task)]), cleared = rows.filter((r) => r.impl_status === null && (text.has(r.key) || past.has(r.key)));
   const held = new Map(rows.map((r) => [r.key, r.impl_status ?? null] as const));
   for (const r of cleared) { const raw = loadRaw(dir, nodePath(dir, 'ticket', r.key)); r.impl_status = 'node' in raw ? nodeRows('ticket', raw.node).ticket?.[0]?.impl_status ?? null : null; } // that ticket's file only, not every ticket
   let config = {}; try { config = readConfig(path.join(dir, 'config.json')); } catch { /* a bad config is reported by check; the default closed set applies */ }
@@ -681,7 +681,7 @@ function stampSources(h: IndexHandle, dir: string, scan: SrcMap, fingerprint: st
   for (const rel of [...scan.keys()].sort()) { const r = scan.get(rel) as SrcRow; if (r.node === null && dirOfNode(rel)) { const raw = loadRaw(dir, path.join(dir, rel)); r.node = 'node' in raw ? raw.node.id : null; } rec.run(rel, r.size, r.mtime, r.hash, r.ino, r.ctime, r.node); }
 }
 
-interface InPlace { scan: SrcMap; fingerprint: string; patch: PatchPlan | null; dirty: ReadonlySet<string>; rows: TableRows; advisory: ReadonlyMap<string, readonly Record<string, unknown>[]>; histLoad: readonly string[]; histDrop: readonly string[]; store: PlanStore }
+interface InPlace { scan: SrcMap; prior: SrcMap; fingerprint: string; patch: PatchPlan | null; dirty: ReadonlySet<string>; rows: TableRows; advisory: ReadonlyMap<string, readonly Record<string, unknown>[]>; histLoad: readonly string[]; histDrop: readonly string[]; store: PlanStore }
 /** The in-place update of buildIndex (see there): one transaction on the index file itself. Table and column names and the OWNED predicates are constants. */
 function patchInPlace(dir: string, file: string, p: InPlace): ReturnType<typeof buildIndexUnlocked> {
   const touched = p.patch?.touched ?? [];
@@ -717,7 +717,9 @@ function patchInPlace(dir: string, file: string, p: InPlace): ReturnType<typeof 
       recs.forEach((r, i) => { try { ins.run(...(rowOf(spec, r) as SQLInputValue[])); } catch (e) { throw recordError(`${spec.file}: patched record`, i, e); } });
     }
     stampSources(h, dir, p.scan, p.fingerprint);
-    applyDerivedStatus(h, dir, p.store);
+    // the reopenings the old index was built with and the text no longer holds as they were: their tasks may still hold the NULL
+    const undone = [...p.prior].filter(([rel, r]) => p.scan.get(rel)?.hash !== r.hash).map(([, r]) => reopenedTaskOf(r.node ?? '')).filter((k) => k !== null);
+    applyDerivedStatus(h, dir, p.store, undone);
     stampDigest(h);
     h.exec('COMMIT');
   } catch (e) {

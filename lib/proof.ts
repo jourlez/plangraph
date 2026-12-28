@@ -10,6 +10,8 @@ const KINDS: readonly string[] = ['reopened', 'reopen_undone', 'flow_done', 'cod
 
 /** The node id: the task, the kind and the time, so two proofs never share a node. */
 export const proofId = (p: Proof): string => `${p.task}~${p.kind}~${p.at}`;
+/** The task of a reopening proof, read from the id its node file holds (`pg:x-plangraph.proof/<task>~reopened~<at>`); null for any other node. It answers for a proof whose file is gone. */
+export const reopenedTaskOf = (nodeId: string): string | null => /^pg:x-plangraph\.proof\/(.+)~reopened~[^~]*$/.exec(nodeId)?.[1] ?? null;
 export const proofFields = (p: Proof): Record<string, string> => ({ task: p.task, kind: p.kind, at: p.at, reason: p.reason, ...(p.commit ? { commit: p.commit } : {}) });
 /** A proof from a node's fields, or null when the node is not a well-formed proof. */
 export function parseProof(_id: string, f: Record<string, unknown>): Proof {
