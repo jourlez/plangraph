@@ -86,8 +86,9 @@ export async function scheduleTracker(ctx: Ctx, args: Args<{ write?: boolean; 'o
     const entries: Array<{ kind: 'schedule' | 'ticket'; rows: Rec[]; old: Rec[] }> = [];
     if (rows.write.length) entries.push({ kind: 'schedule', rows: next, old: schedule });
     if (nTickets) entries.push({ kind: 'ticket', rows: nextTickets, old: tickets });
+    const slots = await import('./plan-slots.ts'), plans = slots.planOf(ctx); // before the write
     store.writeChangedWithDelta(entries, undefined, { validate: true });
-    if (rows.write.length) { const { planSlotsLine, syncPlanSlots } = await import('./plan-slots.ts'), line = planSlotsLine(syncPlanSlots(ctx, schedule, next)); if (line !== null) out(line); }
+    if (rows.write.length) { const line = slots.planSlotsLine(slots.syncPlanSlots(ctx, schedule, next, plans)); if (line !== null) out(line); }
     out(`wrote ${rows.write.length} schedule row(s)${nTickets ? ` and updated ${new Set([...rows.sized, ...rows.status]).size} ticket(s)` : ''}`);
   } catch (e) { spErrors(e); }
   return 0;

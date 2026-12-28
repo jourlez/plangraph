@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { openStore } from '../../lib/planstore.ts';
 import { checkRepoPath } from '../../lib/gitsafe.ts';
-import { writeAtomicSafe } from '../../lib/fsafe.ts';
+import { assertInside, writeAtomicSafe } from '../../lib/fsafe.ts';
 import { ident, oneLine } from '../../lib/sanitize.ts';
 import { setSlots, slotsOf } from '../../lib/plan-slots.ts';
 import type { Slot } from '../../lib/plan-slots.ts';
@@ -14,37 +14,40 @@ import type { Ctx } from '../context.ts';
 type Row = Record<string, unknown>;
 const MAX_PLAN = 8 << 20;
 const current = (rows: ReadonlyArray<Row>): Map<string, Slot> => new Map(rows.filter((r) => (r.version ?? 'current') === 'current' && typeof r.owner === 'string' && Number.isInteger(r.sprint)).map((r) => [String(r.key), { owner: r.owner as string, sprint: r.sprint as number }]));
-/** The plan document (repository-relative) of each plan task, from the ref rows. */
-function planOf(ctx: Ctx): Map<string, string> {
+/** The plan document (repository-relative) of each plan task, from the ref rows. Read before the schedule is written: records that cannot be read stop the command while nothing has changed. */
+export function planOf(ctx: Ctx): Map<string, string> {
   const out = new Map<string, string>();
-  for (const r of openStore(ctx).readKind('ref', { defaults: false }) as Row[]) { const p = Array.isArray(r.plans) ? (r.plans as Array<{ plan?: unknown }>)[0] : undefined; if (p !== undefined && typeof p.plan === 'string' && /^sp:[^/]+\/.+$/.test(String(r.key))) out.set(String(r.key), p.plan); }
+  for (const r of openStore(ctx).readKind('ref', { defaults: false }) as Row[]) { const p = Array.isArray(r.plans) ? (r.plans as Array<{ plan?: unknown } | null>)[0] : undefined; if (typeof p?.plan === 'string' && /^sp:[^/]+\/.+$/.test(String(r.key))) out.set(String(r.key), p.plan); }
   return out;
 }
-/** A plan document inside the repository as text, or null (gone, a link, not a file, too large): the caller says so and goes on. */
-function readPlan(ctx: Ctx, rel: string): { file: string; text: string } | null {
+/** A plan document inside the repository, or null (gone, a link, outside through a linked folder, not a file, too large): the caller says so and goes on. `exact`: the text holds every byte of the
+ *  file (valid UTF-8, a byte order mark included), so it can be written back; the text of another file is only good to read. */
+function readPlan(ctx: Ctx, rel: string): { file: string; text: string; exact: boolean; mode: number } | null {
   try {
-    const file = path.join(ctx.root, checkRepoPath(rel)), st = fs.lstatSync(file);
+    const file = path.join(ctx.root, checkRepoPath(rel)); assertInside(ctx.root, file);
+    const st = fs.lstatSync(file);
     if (!st.isFile() || st.size > MAX_PLAN) return null;
-    return { file, text: fs.readFileSync(file, 'utf8') };
+    const bytes = fs.readFileSync(file), at = { file, mode: st.mode & 0o777 };
+    try { return { ...at, text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes), exact: true }; } catch { return { ...at, text: bytes.toString('utf8'), exact: false }; }
   } catch { return null; }
 }
 const taskId = (key: string): string => key.slice(key.indexOf('/') + 1);
 
-/** Rewrites the plan documents for the tasks whose slot differs between two schedules (`before`, `after`: schedule rows of any version; only `current` counts). Returns the counts; a document
+/** Rewrites the plan documents for the tasks whose slot differs between two schedules (`before`, `after`: schedule rows of any version; only `current` counts; `plans`: planOf, read before the write). Returns the counts; a document
  *  that cannot be read or written is named in `skipped`, a task whose lines are left as they are in `refused`: neither stops the command (the schedule is already written). */
-export function syncPlanSlots(ctx: Ctx, before: ReadonlyArray<Row>, after: ReadonlyArray<Row>): { tasks: number; files: number; skipped: string[]; refused: string[] } {
+export function syncPlanSlots(ctx: Ctx, before: ReadonlyArray<Row>, after: ReadonlyArray<Row>, plans: ReadonlyMap<string, string>): { tasks: number; files: number; skipped: string[]; refused: string[] } {
   const was = current(before), now = current(after), keys = [...new Set([...was.keys(), ...now.keys()])].filter((k) => { const a = was.get(k), b = now.get(k); return a?.owner !== b?.owner || a?.sprint !== b?.sprint; });
   if (!keys.length) return { tasks: 0, files: 0, skipped: [], refused: [] };
-  const plans = planOf(ctx), byPlan = new Map<string, Map<string, Slot | null>>();
+  const byPlan = new Map<string, Map<string, Slot | null>>();
   for (const k of keys) { const p = plans.get(k); if (p !== undefined) (byPlan.get(p) ?? byPlan.set(p, new Map()).get(p) as Map<string, Slot | null>).set(taskId(k), now.get(k) ?? null); }
   let tasks = 0, files = 0; const skipped: string[] = [], refused: string[] = [];
   for (const [rel, slots] of byPlan) {
     const doc = readPlan(ctx, rel);
-    if (doc === null) { skipped.push(rel); continue; }
+    if (doc === null || !doc.exact) { skipped.push(rel); continue; }
     try {
       const held = new Set(slotsOf(doc.text, rel).keys()), mine = new Map([...slots].filter(([id]) => held.has(id))); // a task the document no longer holds has no lines to follow
       const r = setSlots(doc.text, rel, mine);
-      if (r.changed > 0) { writeAtomicSafe(doc.file, r.text, { root: ctx.root }); tasks += r.changed; files++; }
+      if (r.changed > 0) { writeAtomicSafe(doc.file, r.text, { root: ctx.root, mode: doc.mode, keepMode: true }); tasks += r.changed; files++; }
       for (const x of r.refused) refused.push(`${ident(keys.find((k) => plans.get(k) === rel && taskId(k) === x.id), 120)} (${x.why})`);
     } catch { skipped.push(rel); }
   }

@@ -3,10 +3,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { makeWorld } from './helpers/world.ts';
 import type { World } from './helpers/world.ts';
 import { setSlots, slotsOf, withoutSlotLines } from '../lib/plan-slots.ts';
+import { openStore, readStoreAt } from '../lib/planstore.ts';
 import { DEFAULT_HEADING, fingerprintTicket, planSection, normalizePlanText } from '../lib/stale.ts';
 
 const NAME = 'docs/superpowers/plans/w.md';
@@ -132,4 +134,78 @@ test('a move of a task whose slot lines are repeated leaves the document as it i
   assert.match(move.out.join('\n'), /^plan documents: nothing updated; 1 task to edit by hand: sp:w\/1 \(its Assignee or Sprint line is repeated\)$/m);
   assert.equal(fs.readFileSync(f, 'utf8'), text);
   assert.match(await w.text(['check']), /PLAN_SLOT_MISMATCH sp:w\/1/);
+});
+
+/** Three tasks of Ana (sprints 1 to 3), ingested; `move` puts task 2 in sprint 3 and gives back what the command printed. */
+async function ingested(text = plan(task(1, slot('Ana', 1)), task(2, slot('Ana', 2)), task(3, slot('Ana', 3)))): Promise<{ w: World; f: string; text: string; move: () => Promise<string> }> {
+  const w = await makeWorld({ tickets: [] }), f = put(w, text), r = await w.run(['ingest', 'plan', NAME]);
+  assert.equal(r.code, 0, [...r.out, ...r.err].join('\n'));
+  return { w, f, text, move: async () => { const m = await w.run(['record', 'repair', 'sp:w/2', '--sprint', '3', '--reason', 'waits']); assert.equal(m.code, 0, [...m.out, ...m.err].join('\n')); return m.out.join('\n'); } };
+}
+const sprintOf = (w: World, key: string): unknown => readStoreAt(w.dir).readKind('schedule', { defaults: false }).find((r) => (r.version ?? 'current') === 'current' && r.key === key)?.sprint;
+const LEFT = /^plan documents: nothing updated; 1 file left as it is \(gone, not UTF-8 text, or not safe to rewrite\): /m;
+
+test('a document that is not UTF-8 text is never written, and one with a byte order mark keeps it', async () => {
+  const a = await ingested(), latin = Buffer.concat([Buffer.from(a.text), Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a])]);
+  fs.writeFileSync(a.f, latin);
+  assert.match(await a.move(), LEFT);
+  assert.deepEqual(fs.readFileSync(a.f), latin, 'the same bytes');
+  assert.equal(sprintOf(a.w, 'sp:w/2'), 3, 'the move itself is made');
+  assert.match(await a.w.text(['check']), /PLAN_SLOT_MISMATCH sp:w\/2/, 'and check still reads the document');
+  const b = await ingested(`\uFEFF${a.text}`);
+  assert.match(await b.move(), /of 1 task updated in 1 file$/m);
+  assert.deepEqual(fs.readFileSync(b.f), Buffer.from(b.text.replace('**Sprint:** 2', '**Sprint:** 3')));
+});
+
+test('a rewritten document keeps its file mode', { skip: process.platform === 'win32' }, async () => {
+  for (const mode of [0o600, 0o664, 0o755]) {
+    const { f, move } = await ingested(); fs.chmodSync(f, mode);
+    await move();
+    assert.equal((fs.statSync(f).mode & 0o777).toString(8), mode.toString(8));
+  }
+});
+
+test('a document behind a link, or named by a path that leaves the repository, is not read and not written', { skip: process.platform === 'win32' }, async () => {
+  const away = fs.mkdtempSync(path.join(os.tmpdir(), 'away-')), target = path.join(away, 'w.md');
+  for (const how of ['file', 'folder', 'dots']) {
+    const { w, f, text, move } = await ingested();
+    fs.writeFileSync(target, text); fs.rmSync(f);
+    if (how === 'file') fs.symlinkSync(target, f);
+    if (how === 'folder') { fs.rmdirSync(path.dirname(f)); fs.symlinkSync(away, path.dirname(f)); }
+    if (how === 'dots') {
+      const store = openStore({ dir: w.dir, root: w.root }), rel = path.relative(w.root, target).split(path.sep).join('/');
+      store.writeKind('ref', (store.readKind('ref', { defaults: false }) as Array<{ plans?: object[] }>).map((r) => ({ ...r, ...(r.plans?.length ? { plans: r.plans.map((p) => ({ ...p, plan: rel })) } : {}) })) as never);
+      assert.equal((await w.run(['maintain', 'build'])).code, 0);
+    }
+    assert.match(await move(), LEFT, how);
+    assert.equal(fs.readFileSync(target, 'utf8'), text, how);
+    assert.doesNotMatch(await w.text(['check']), /PLAN_SLOT_MISMATCH/, `${how}: not read either`);
+  }
+  fs.rmSync(away, { recursive: true });
+});
+
+test('maintain schedule and record schedule tracker --write rewrite the documents too', async () => {
+  const { w, f, text } = await ingested();
+  fs.writeFileSync(path.join(w.root, 's.json'), JSON.stringify([[1, 1], [2, 1], [3, 2]].map(([id, sprint]) => ({ item: `sp:w/${id}`, owner: 'Ana', sprint }))));
+  const load = await w.run(['maintain', 'schedule', 's.json', 'old']);
+  assert.equal(load.code, 0, [...load.out, ...load.err].join('\n'));
+  assert.match(load.out.join('\n'), /^plan documents: owner and sprint lines of 2 tasks updated in 1 file$/m);
+  const loaded = text.replace('**Sprint:** 2', '**Sprint:** 1').replace('**Sprint:** 3', '**Sprint:** 2');
+  assert.equal(fs.readFileSync(f, 'utf8'), loaded);
+  assert.equal((await w.run(['record', 'link', 'plan', 'sp:w/3', '--track', 'ABC-3'])).code, 0);
+  assert.equal((await w.run(['record', 'link', 'person', 'jira:t:Ben B', 'ben', '--name', 'Ben B'])).code, 0);
+  fs.writeFileSync(path.join(w.dir, 'cache', 'jira.jsonl'), `${JSON.stringify({ sys: 'jira:t', xid: 'ABC-3', type: 'ticket', seen: '2026-12-01', fields: { status: 'To Do', assignee: 'Ben B', sprint_name: 'Sprint 5' }, links: [], fp: '0123456789abcdef' })}\n`);
+  const tr = await w.run(['record', 'schedule', 'tracker', '--write', '--overwrite-owner', '--overwrite-sprint']);
+  assert.equal(tr.code, 0, [...tr.out, ...tr.err].join('\n'));
+  assert.match(tr.out.join('\n'), /^plan documents: owner and sprint lines of 1 task updated in 1 file$/m);
+  assert.equal(fs.readFileSync(f, 'utf8'), loaded.replace(slot('Ana', 2), slot('ben', 5)));
+  assert.doesNotMatch(await w.text(['check']), /PLAN_SLOT_MISMATCH/);
+});
+
+test('a reference row that names no document never stops a move', async () => {
+  const { w, f, text, move } = await ingested(), store = openStore({ dir: w.dir, root: w.root });
+  store.writeKind('ref', (store.readKind('ref', { defaults: false }) as Array<{ key: string }>).map((r) => (r.key === 'sp:w/1' ? { ...r, plans: [null] } : r)) as never);
+  assert.equal((await w.run(['maintain', 'build'])).code, 0);
+  assert.match(await move(), /of 1 task updated in 1 file$/m);
+  assert.equal(fs.readFileSync(f, 'utf8'), text.replace('**Sprint:** 2', '**Sprint:** 3'));
 });

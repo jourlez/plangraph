@@ -75,7 +75,8 @@ function syncDir(dir: string, f: typeof fs = fs) {
 }
 
 // The temp file is created 0644 (minus the umask) and renamed over the target, so a rename resets the target's mode and owner to that;
-// fine for these shared data files, which are never meant to carry special modes. `mode` overrides 0644 for private outputs (Jira data: 0600). A leftover temp from a crash is never reused or removed.
+// fine for these shared data files, which are never meant to carry special modes. `mode` overrides 0644 for private outputs (Jira data: 0600); with
+// `keepMode` the umask does not narrow it (a rewrite of a file of the user's, whose own mode is passed). A leftover temp from a crash is never reused or removed.
 // Known behavior for the CLI wiring: a symlinked target (e.g. the repo .gitignore written by init) is refused with code SYMLINK, so
 // callers should catch it and print a clear message instead of a stack trace.
 // Races (docs/CONTRACT.md, "Symlink and swap races"), closed as far as Node allows without openat:
@@ -86,7 +87,7 @@ function syncDir(dir: string, f: typeof fs = fs) {
 // - after the rename the destination's lstat must be the fd we wrote (else SWAPPED: something replaced it in between; the bytes went into
 //   the confirmed directory only). rename(2) replaces a symlink at the destination itself, never its target.
 // fsImpl (default node:fs) is injectable so a test can swap files at an exact point.
-export function writeAtomicSafe(file: string, text: string, { root, fsImpl: f = fs, mode = 0o644 }: { root?: string | undefined; fsImpl?: typeof fs; mode?: number } = {}): void {
+export function writeAtomicSafe(file: string, text: string, { root, fsImpl: f = fs, mode = 0o644, keepMode = false }: { root?: string | undefined; fsImpl?: typeof fs; mode?: number; keepMode?: boolean } = {}): void {
   if (root) assertInside(root, file);
   refuseSymlink(file, f);
   const dir = path.dirname(file);
@@ -98,6 +99,7 @@ export function writeAtomicSafe(file: string, text: string, { root, fsImpl: f = 
     fd = f.openSync(tmp, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | NOFOLLOW, mode);
     const mine = f.fstatSync(fd);
     if (!same(f.statSync(dir), dst)) throw swapped('the directory');
+    if (keepMode) f.fchmodSync(fd, mode);
     f.writeFileSync(fd, text); f.fsyncSync(fd);
     // Re-validate right before the rename: the destination (no symlink), the directory and the temp file (still the fd we wrote).
     refuseSymlink(file, f);
