@@ -17,6 +17,8 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 - `check --json` holds the `PLAN_SLOT_MISMATCH`, `TICKET_RULE` and `CONFIG` lines (`slotMismatchList`, `ticketRuleList`, `configErrorList`) with their counts.
 - `ingest source`: `--unit` is repeatable, so several repositories (or projects, subscriptions, tenants) load in one run. A unit named that no source has is reported beside the ones that loaded (exit 1, `missing_units` in `--json`); when none is found the run is still exit 2 and writes nothing.
 - `ingest source --no-wait`: stop with exit 4 when another run is writing the graph.
+- `ingest source jira --saved FILE...`: load a saved Jira result (the answer of the Atlassian connector, or of a REST search, written to a file) through the same loader as a read with a token. Given the same issues with every field, their comments and their change history, it writes the same work item, detail, sprint, link and person rows. It sends no request and needs no credential. A field an issue does not carry keeps its stored value, nothing is marked gone, and what the file cannot say is listed as `gap CODE` lines, as `gaps` in the `--json` data and as open items.
+- `ingest saved --sys jira`: the output and the `--json` data list what the file did not carry as gaps (`summary`, `status`, `assignee`, `updated`, `resolved`, `links`, `sprint`, `story_points`, `history`).
 
 ### Changed
 
@@ -39,6 +41,8 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 - `try` and `record repair` (with `--find` and `--relieve`) refused or never offered a sprint the schedule already used when `end_sprint` in `config.json` was lower (`OUT_OF_RANGE`). The range now ends at the later of `end_sprint` and the last placed sprint, as `forecast` already did.
 - `record link needs A B --remove` refused a stored link when one of its ends had been dropped (`no such ticket`).
 - `record rename`, `ingest plan --was` and `ingest plan --renumber` left a dropped task on its old key, with the links other plans hold on it (`--renumber` of a dropped task was refused). It is renamed with the others.
+- `ingest saved --sys jira`: an issue whose `fields` left `summary`, `updated`, `resolutiondate` or `issuelinks` out (a slimmed connector result) blanked those values in the cache. A field the file does not carry now keeps its cached value. A row that was blanked is restored by the next result that carries the field.
+- An issue held by both the fetch cache and the history tier was chosen by two different rules: `check --drift`, `flow` and `status --identities` always took the cache row, the other readers the row seen later. Every reader now uses one rule: the row seen later, the history row on the same day, and an empty summary, status or updated is filled from the other row. The history row now carries the issue's `blocks` links as the cache row does.
 
 ## [4.6.2] - 2026-12-24
 

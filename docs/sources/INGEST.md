@@ -1,7 +1,7 @@
 # `plangraph ingest source`
 
 ```text
-plangraph ingest source SRC [--unit ID]... [--full] [--dry-run] [--no-wait] [--root PATH]... [--json] [-v]
+plangraph ingest source SRC [--unit ID]... [--full] [--dry-run] [--no-wait] [--root PATH]... [--saved FILE]... [--json] [-v]
 SRC: jira | git | docs | ado | azure | entra | all
 ```
 
@@ -15,6 +15,7 @@ The one command that runs the six source adapters (`docs/sources/JIRA.md`, `GIT.
 | `--dry-run` | list the units each source would load and write nothing, not even the cache. Planning reads the source's catalogue (the project list, the repositories), never a row of data |
 | `--no-wait` | when another `ingest source` run is writing this graph, stop at once with exit 4 instead of waiting for it (see "One run at a time") |
 | `--root PATH` | for `git`, `docs` and `all`: read the clones under this folder instead of the configured roots; repeatable |
+| `--saved FILE` | for `jira` only: load a saved Jira result (the answer of the Atlassian connector, or of a REST search, written to a file) through the same loader, with no request, no credential and no trust decision; repeatable. Needs `jira.tenant` in `config.json`; not with `--full`. What the file cannot say is printed as `gap CODE` lines and is `gaps` in the `--json` data (`docs/sources/JIRA.md`, "A saved result") |
 
 It is a writing command (`writes: text`, `guard: strict`): in a workspace graph it ends with the usual single local commit. Nothing is pushed.
 

@@ -48,6 +48,34 @@ Rows keep metadata only: id, file name, size, mime type, author, time, content a
 - Delta: pass `since` (an ISO time or a function of the unit id). Only issues with `updated >=` the watermark, minus `overlapMinutes` (default 10), are read; the time is written in the user's time zone with minute precision. Nothing is marked gone unless `reconcile: true`, which adds one key-only pass over the project first. `source.watermark(unitId)` returns the newest `updated` of the last clean load.
 - A load with any error never marks anything gone, so a partial read cannot remove rows.
 
+## A saved result
+
+`plangraph ingest source jira --saved FILE...` loads issues another tool already fetched (the answer of the Atlassian connector, or of a REST search, written to a file) through this same adapter and the same mappers: `lib/sources/jira/saved.ts` stands where the client is and answers the adapter's reads from the file. It sends nothing, reads no credential and needs no trusted site. The rows are filed under the alias `jira.tenant` names, the site address comes from an issue's `webUrl` (else `sources.jira.site_url`), and `sources.jira.projects` still limits the projects.
+
+Accepted shapes: `{issues: {nodes: [..]}}` (the connector), `{issues: [..]}`, `{nodes: [..]}`, a bare array, one issue. The connector nests custom fields under `fields.customFields` by display name, each `{id, value}`: they are put back under their ids, and the names are the field catalog of the run (the Sprint field is the entry named `Sprint`, story points `Story Points` or `Story point estimate`, the epic `Epic Link`). An issue's `changelog.histories`, `fields.comment.comments` and `fields.worklog.worklogs` are taken as the whole list.
+
+An issue needs a summary, a status, a created and an updated time to become a row. Given the same issues with every field, their comments and their change history, the work item, detail, sprint, edge and person rows are the ones a read with a token writes (`test/jira-saved-loader.test.ts` compares them row for row).
+
+Three rules keep a partial file from damaging what is stored:
+
+- A field an issue does not carry keeps its stored value (`HistorySink.put` `keep`). A field that is present, even `null` or an empty list, replaces it.
+- Every unit is a delta: nothing is marked gone, no watermark is stored, no open item of an earlier run is closed.
+- The catalog unit is not planned, and no project, release, board, field or workflow row is written: a saved result would only make them poorer.
+
+What the file cannot say is listed, never left out silently: one `gap CODE` line each in the output, `gaps` (`{code, count, text}`) in the `--json` data, and one open item per project (`jira-saved-<code>:<KEY>`, class `gap`) that the next read with a token closes.
+
+| Code | Meaning |
+|---|---|
+| `incomplete` | issues without a summary, a status, a created or an updated time: no history row (`plangraph ingest saved --sys jira FILE` still puts what they say in the cache) |
+| `changelog`, `changelog_cut` | issues with no change history in the file, or with fewer entries than Jira reports: the stored history, time in status and cycle time stay |
+| `comments`, `comments_cut` | the same for comments |
+| `status_category` | a status without its category: a new row is stored as not started, a stored category stays |
+| `sprint_field` | no custom field the result names as `Sprint`: the stored sprints stay |
+| `remote_links` | always: a saved result carries no remote links, so no `references` edge comes from it |
+| `fields` | the other fields some issue does not carry, with a count per field: the stored value of each stays |
+| `catalog` | always: the field catalog, workflows, the project row, releases, boards, and sprints none of the issues is in |
+| `removed` | always: an issue deleted or moved in Jira is not detected |
+
 ## Paging
 
 Search pages with `nextPageToken` only. If a token is refused, repeats, or a page that is not the last has no token, paging restarts from the last key read with a lower bound only (`key > "<last>"`, `ORDER BY key ASC`). Moved and deleted keys leave gaps, so the adapter never uses a key range and never relies on a total. `pageSize` is at most 100; `maxPages` bounds each pass.

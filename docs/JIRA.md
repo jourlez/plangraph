@@ -92,6 +92,23 @@ an empty list, replaces it. With no previous snapshot nothing is invented (empty
 
 Bulk rule: for more than about 20 tickets use `plangraph ingest jira pull` (token, no model tokens spent). Otherwise a subagent pages `searchJiraIssuesUsingJql` into files and runs `plangraph ingest jira import` on them, returning one line (the import summary), so ticket content never enters the main context.
 
+### One loader, two doors for a saved result
+
+A saved connector result goes in through one of two commands, and both use the mapping of the token path they stand beside:
+
+| command | writes | same mapping as | what it needs from each issue |
+|---|---|---|---|
+| `plangraph ingest source jira --saved FILE...` | the history tier: work items, details (comments, change history), sprints, links, people | `plangraph ingest source jira` (`lib/sources/jira`) | a summary, a status, a created and an updated time; ask the connector for every field and the changelog |
+| `plangraph ingest saved --sys jira FILE --tenant ALIAS` | the git-ignored cache (`cache/jira.jsonl`) | `plangraph ingest fetch` (`lib/graph/provider.ts`) | a key; the slim field list above is enough |
+
+Neither blanks a known value. A field an issue does not carry (not an own property of `fields`) keeps the stored value; a field that is present, even `null` or an empty list, replaces it. With no stored value nothing is invented: the field stays empty and is counted in a gap. Both print what the file could not say as `gap CODE` lines and put the list in the `--json` data as `gaps` (`{code, count, text}`). The codes of `ingest saved`: `summary`, `status`, `assignee`, `updated`, `resolved`, `links` and `sprint` (issues that do not carry the field), `story_points` (the input names no story point field), and `history`, always: change history, comments, parent, issue type and sprint dates are not read into the cache. The codes of `ingest source jira --saved` are in `docs/sources/JIRA.md`, "A saved result".
+
+A cache row that already holds an empty `summary`, `updated` or `resolved` (a slim result once replaced the whole row) is restored by the next result that carries the field (`ingest fetch`, or a saved result with it). Until then the readers fill it from the history tier when that holds the issue (next section).
+
+### One precedence rule between the cache and the history tier
+
+An issue can be in both tiers. Every reader chooses with one rule (`standingObs`, `lib/status-derive.ts`): the row seen later stands; on the same day the history row stands (it is the whole read); a `summary`, `status` or `updated` the standing row holds empty comes from the other one (a Jira issue always has them, so empty means the input did not carry it). The history row of an issue carries the same `x-jira/blocks` links the cache row does.
+
 ## What each path exposes
 
 | path | credential held by plangraph | where the credential goes | what it can read |
