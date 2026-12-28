@@ -168,6 +168,31 @@ test('several units: the ones named load in one run, across sources, in the orde
   assert.deepEqual(whole.missing, []);
 });
 
+test('--unit: a source whose plan failed is not a source without the unit: its error is reported, and the units it may have are not called missing', async () => {
+  const r = rig();
+  const alone = await r.go([fake('bad', { planThrows: true }).step], { units: ['u1'] });
+  assert.equal(alone.noUnit, false);
+  assert.deepEqual(alone.missing, []);
+  assert.equal(alone.failed, 1);
+  assert.deepEqual(alone.sources[0]?.errors, ['plan: 403 on the project list']);
+  const ok = fake('ok', { units: ['u2'] }), beside = await r.go([fake('bad', { planThrows: true }).step, ok.step], { units: ['u1', 'u2'] });
+  assert.deepEqual([beside.noUnit, beside.missing, beside.failed, ok.loads], [false, [], 1, ['u2']]);
+  const refused = await r.go([skip('ado', { skipped: 'not trusted', kind: 'refused' })], { units: ['u1'] });
+  assert.equal(refused.noUnit, false, 'a source that was not allowed to answer does not prove that the unit is not there');
+  assert.equal((await r.go([skip('ado', { skipped: 'no settings', kind: 'unconfigured' })], { units: ['u1'] })).noUnit, true);
+});
+
+test('a unit the plan could not look up is not loaded: its error is a failure of that unit alone, also in a dry run', async () => {
+  const r = rig(), s = fake('s', { units: ['u1', 'u2'] }), plan = s.source.plan.bind(s.source);
+  s.source.plan = async (ctx, only) => (await plan(ctx, only)).map((u) => (u.id === 'u1' ? { ...u, error: 'forbidden 403' } : u));
+  const res = await r.go([s.step], { units: ['u1', 'u2', 'nope'] });
+  assert.deepEqual(s.loads, ['u2']);
+  assert.deepEqual([res.failed, res.missing, res.sources[0]?.errors], [1, ['nope'], ['u1: forbidden 403']]);
+  const dry = await r.go([s.step], { units: ['u1', 'u2'], dryRun: true });
+  assert.deepEqual([dry.failed, dry.noUnit, dry.planned.map((p) => p.units.map((u) => u.id))], [1, false, [['u2']]]);
+  assert.match(r.lines.join('\n'), /s: could not plan u1: forbidden 403/);
+});
+
 test('a dry run plans and loads nothing', async () => {
   const r = rig(), a = fake('s', { units: ['u1', 'u2'] });
   const res = await r.go([a.step], { dryRun: true });

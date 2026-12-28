@@ -52,6 +52,8 @@ const addPut = (a: PutResult, b: PutResult): PutResult => ({ added: a.added + b.
 const DAY = 86_400_000;
 const NO_RUNS: RunStats = { windows: [{ window_days: 30, total: 0, succeeded: 0, failed: 0 }, { window_days: 90, total: 0, succeeded: 0, failed: 0 }], recent: [] };
 
+const failText = (e: unknown): string => `${e instanceof AzError ? `${e.code}${e.status !== undefined ? ` ${e.status}` : ''}` : 'unexpected error'}: ${(e as Error)?.message ?? ''}`;
+
 type Reposet = { ok: true; repos: J[] } | { ok: false; err: unknown };
 
 export function adoSource(o: AdoOptions): AdoSource {
@@ -84,7 +86,7 @@ export function adoSource(o: AdoOptions): AdoSource {
             openItems.push({ class: 'limit', subject, text: `Azure DevOps ${what} for ${subject} is larger than the answer size that is read; the rows that need it are left out.`, needs });
           } else if (e instanceof AzError && e.code === 'not_found' && soft) { /* a disabled repository answers 404: expected */ } else {
             st.partial = true;
-            errors.push(`${unitId}: ${what}: ${e instanceof AzError ? `${e.code}${e.status !== undefined ? ` ${e.status}` : ''}` : 'unexpected error'}: ${(e as Error)?.message ?? ''}`.slice(0, 300));
+            errors.push(`${unitId}: ${what}: ${failText(e)}`.slice(0, 300));
           }
           return undefined;
         }
@@ -243,7 +245,7 @@ export function adoSource(o: AdoOptions): AdoSource {
 
   /** The units of `only` that exist, in the order of a whole plan, from one request per project named: the project itself for a `project:` unit, its repository list (the one the
    *  load reads anyway) for a `prs:` unit. A name is taken only in the spelling the organization answers with, since the row ids are built from it; a project that is not there
-   *  (404) has no unit, any other failure is the plan's. */
+   *  (404) has no unit; any other failure is the `error` of the units it was asked for, and the other projects are planned as usual. */
   async function planOnly(only: readonly string[]): Promise<SourceUnit[]> {
     const allow = o.projects === undefined ? undefined : new Set(o.projects);
     const want = new Map<string, { project: boolean; repos: Set<string> }>();
@@ -256,19 +258,21 @@ export function adoSource(o: AdoOptions): AdoSource {
       if (pulls) w.repos.add(repo); else w.project = true;
     }
     const missing = (e: unknown): boolean => e instanceof AzError && e.code === 'not_found';
+    const failure = (what: string, e: unknown): string => `${what}: ${failText(e)}`.slice(0, 300);
     const units: SourceUnit[] = [];
     for (const [name, w] of [...want].sort((a, b) => a[0].localeCompare(b[0]))) {
       if (w.project) {
-        let p: J | undefined;
-        try { p = await api.project(name); } catch (e) { if (!missing(e)) throw e; }
-        if (str(p?.name) === name) units.push({ id: `project:${name}`, label: `${org}/${name}` });
+        const unit: SourceUnit = { id: `project:${name}`, label: `${org}/${name}` };
+        try { if (str((await api.project(name)).name) === name) units.push(unit); } catch (e) { if (!missing(e)) units.push({ ...unit, error: failure('the project', e) }); }
       }
       if (w.repos.size === 0) continue;
       const rs = await reposOf(name);
-      if (!rs.ok) { if (missing(rs.err)) continue; throw rs.err; }
+      if (!rs.ok && missing(rs.err)) continue;
       for (const rn of [...w.repos].sort((a, b) => a.localeCompare(b))) {
+        const unit: SourceUnit = { id: `prs:${name}/${rn}`, label: `${org}/${name}/${rn} pull requests` };
+        if (!rs.ok) { units.push({ ...unit, error: failure('the repository list', rs.err) }); continue; }
         const r = rs.repos.find((x) => str(x.name) === rn);
-        if (r !== undefined && r.isDisabled !== true && (str(obj(r.project).name) ?? name) === name) units.push({ id: `prs:${name}/${rn}`, label: `${org}/${name}/${rn} pull requests` });
+        if (r !== undefined && r.isDisabled !== true && (str(obj(r.project).name) ?? name) === name) units.push(unit);
       }
     }
     return units;

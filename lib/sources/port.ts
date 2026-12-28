@@ -28,7 +28,12 @@ export interface HistorySink {
 export interface OpenItemDraft { class: 'access' | 'unverified' | 'conflict' | 'gap' | 'limit'; subject: string; text: string; needs?: string }
 
 /** One loadable piece of a source: a project, a repository, a subscription, a tenant. */
-export interface SourceUnit { id: string; label: string }
+export interface SourceUnit {
+  id: string;
+  label: string;
+  /** Set when a plan for units named could not look this one up: it is not loaded, and this is reported as its error. The other units of the plan are not affected. */
+  error?: string;
+}
 
 /** What one load did, for reconciliation and the coverage report. `expected` is the source's own count when the source can say it. */
 export interface SourceRun {

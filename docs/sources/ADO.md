@@ -20,7 +20,7 @@ A disabled repository has no `prs:` unit (its pull request endpoints answer 404)
 
 An empty repository (nobody has pushed to it: the list gives it no `defaultBranch`) is a warning, not an error. Its `repo` row is written without branch statistics, which are not asked for (the service answers 400 `VS403403` there), and the project load adds one open item `{class: 'gap', subject: <repo id>}`. The load stays complete, `run.errors` stays empty and the command exits 0. The open item closes on the first full load after a push.
 
-`plan(ctx, only)` with unit ids (`ingest source --unit`) returns those of them that exist, in the same order, from one request per project named: `GET _apis/projects/NAME` for a `project:` unit and the project's repository list for its `prs:` units. It never reads the project list, so there is no `denied:` unit: a project that answers 404 has no unit, and any other failure (401, 403, a network error) fails the plan and is the error of the source run. A project or repository typed in another case than the organization's has no unit.
+`plan(ctx, only)` with unit ids (`ingest source --unit`) returns those of them that exist, in the same order, from one request per project named: `GET _apis/projects/NAME` for a `project:` unit and the project's repository list for its `prs:` units. It never reads the project list, so there is no `denied:` unit: a project that answers 404 has no unit, and any other failure (401, 403, a network error) is the `error` of the units it was asked for: they are not loaded, the source run names the error and the command exits 1, and the units of the other projects load. A project or repository typed in another case than the organization's has no unit.
 
 ## Ids
 

@@ -286,6 +286,28 @@ test('several --unit across sources in one run: one repository from the clone an
   assert.deepEqual([...new Set(r.live('commit_ref').map((c) => c.repo))], ['azure-devops/acme/platform/acme-api']);
 });
 
+test('--unit: a refused repository list is the error of the run (exit 1), never "no unit"; the other project named still loads', async () => {
+  const r = rig();
+  await ready(r);
+  r.worlds.ado.fail(/\/platform\/_apis\/git\/repositories(\?|$)/, 403);
+  const text = await r.run(['ingest', 'source', 'ado', '--unit', 'prs:platform/acme-api']);
+  assert.equal(text.code, 1, text.err.join('\n'));
+  assert.match(text.out.join('\n'), /prs:platform\/acme-api: the repository list: forbidden 403/);
+  assert.doesNotMatch([...text.out, ...text.err].join('\n'), /no unit/);
+  const res = await r.run(['ingest', 'source', 'ado', '--unit', 'prs:platform/acme-api', '--unit', 'project:platform', '--unit', 'project:nope', '--json']);
+  assert.equal(res.code, 1);
+  assert.deepEqual(res.data.missing_units, ['project:nope']);
+  assert.deepEqual((res.data.sources as Json[])[0]?.units.map((u: Json) => [u.id, u.errors]), [['project:platform', 0], ['prs:platform/acme-api', 1]]);
+  assert.equal(r.live('project').length, 1);
+  const dry = await r.run(['ingest', 'source', 'ado', '--unit', 'prs:platform/acme-api', '--dry-run']);
+  assert.equal(dry.code, 1);
+  assert.match(dry.out.join('\n'), /ado: could not plan prs:platform\/acme-api: the repository list: forbidden 403/);
+  const closed = rig({ trustAll: false });
+  await ready(closed);
+  const untrusted = await closed.run(['ingest', 'source', 'ado', '--unit', 'prs:platform/acme-api']);
+  assert.equal(untrusted.code, 4, 'a target that is not trusted says so, not that the unit is not there');
+});
+
 test('--root names the folder git and docs read instead of the workspace', async () => {
   const r = rig();
   await ready(r);

@@ -5,7 +5,6 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { AzError } from '../lib/fetch/az.ts';
 import { adoSource } from '../lib/sources/ado/index.ts';
 import type { AdoOptions } from '../lib/sources/ado/index.ts';
 import { createDocsSource } from '../lib/sources/docs/source.ts';
@@ -85,14 +84,13 @@ test('ado: what is not there has no unit: an unknown project or repository, a di
   assert.equal(w.calls.length, 0);
 });
 
-test('ado: a failure that is not "not there" fails the plan, and an empty list of units is the whole plan', async () => {
+test('ado: a project that cannot be looked up fails its own units and no other; an empty list of units is the whole plan', async () => {
   const w = bigOrg();
   w.fail(/\/p07\/_apis\/git\/repositories/, 403);
-  await assert.rejects(make(w).plan(ctxFor(), ['prs:p07/r1']), (e: unknown) => e instanceof AzError && e.code === 'forbidden');
-  w.clear();
-  const again = bigOrg();
-  again.fail(/\/_apis\/projects\/p07/, 500);
-  await assert.rejects(make(again).plan(ctxFor(), ['project:p07']), AzError);
+  w.fail(/\/_apis\/projects\/p05/, 500);
+  const got = await make(w).plan(ctxFor(), ['prs:p07/r1', 'project:p07', 'project:p05', 'prs:p05/r1', 'prs:p03/r1', 'project:nope']);
+  assert.deepEqual(got.map((u) => [u.id, u.error?.replace(/:.*/, '')]), [['prs:p03/r1', undefined], ['project:p05', 'the project'], ['prs:p05/r1', undefined], ['project:p07', undefined], ['prs:p07/r1', 'the repository list']]);
+  assert.match(got.at(-1)?.error ?? '', /^the repository list: forbidden 403: /);
   const whole = bigOrg();
   assert.equal((await make(whole).plan(ctxFor(), [])).length, PROJECTS * 3 - 1);
 });

@@ -74,9 +74,9 @@ export interface IngestResult {
   unchanged: boolean;
   /** units that threw or reported errors, and sources whose count does not match what the source reports */
   failed: number;
-  /** no unit of any source matched `units` */
+  /** no unit of any source matched `units`, and every source could say so (none failed to plan, was refused or was not usable) */
   noUnit: boolean;
-  /** the ids of `units` that no source has, when another of them was found and loaded */
+  /** the ids of `units` that no source has, when another of them was found and loaded; empty when a source failed to plan, since it may have them */
   missing: string[];
 }
 
@@ -100,7 +100,7 @@ export async function runIngest(input: IngestInput): Promise<IngestResult> {
   const result: IngestResult = { dryRun: input.dryRun, sources: [], planned: [], skipped: [], refusals: [], identity: null, coverage: null, unchanged: true, failed: 0, noUnit: false, missing: [] };
   const found: Found[] = [], covered = new Map<string, { full: boolean; units: Set<string> }>();
   const only = input.units === undefined ? undefined : new Set(input.units), hit = new Set<string>();
-  let dataChanged = false;
+  let dataChanged = false, planFailed = false;
 
   for (const step of input.steps) {
     const prepared = await step.prepare();
@@ -110,7 +110,7 @@ export async function runIngest(input: IngestInput): Promise<IngestResult> {
     const started = now().toISOString();
     let units: SourceUnit[];
     try { units = await prepared.source.plan(sctx, input.units); } catch (e) {
-      result.failed++;
+      result.failed++; planFailed = true;
       if (!input.dryRun) {
         const a = aggregate([{ unit: 'plan', run: null, delta: false, error: msg(e) }], new Map());
         await replace.put('source_run', [sourceRunRow(step.id, started, now().toISOString(), input.version, a)], { seen: started, source: 'plangraph', unit: step.id, complete: false });
@@ -121,13 +121,18 @@ export async function runIngest(input: IngestInput): Promise<IngestResult> {
     }
     const wanted = only === undefined ? units : units.filter((u) => only.has(u.id));
     for (const u of wanted) hit.add(u.id);
-    if (input.dryRun) { result.planned.push({ source: step.id, units: wanted }); continue; }
+    if (input.dryRun) {
+      for (const u of wanted) if (u.error !== undefined) { result.failed++; say(`${step.id}: could not plan ${u.id}: ${u.error}`); }
+      result.planned.push({ source: step.id, units: wanted.filter((u) => u.error === undefined) });
+      continue;
+    }
     if (wanted.length === 0) continue;
 
     const runs: UnitRun[] = [], summaries: UnitSummary[] = [], gone = new Map<string, number>(), loadedUnits = new Set<string>();
     let failedUnits = 0;
     // loaded together when the source allows it, then recorded in the order of the plan, so the outcome does not depend on which finished first
     const loads = await pool(wanted, prepared.source.concurrency ?? 1, async (unit) => {
+      if (unit.error !== undefined) return { error: new Error(unit.error) };
       try { return { run: await prepared.source.load(unit, countingSink(sink, gone, unit.id), sctx) }; } catch (error) { return { error }; }
     });
     for (const [i, unit] of wanted.entries()) {
@@ -157,8 +162,8 @@ export async function runIngest(input: IngestInput): Promise<IngestResult> {
     result.sources.push({ source: step.id, mode: agg.mode, units: summaries, fetched: agg.fetched, written: agg.written, errors: agg.errors, openItems: runs.reduce((n, r) => n + (r.run?.openItems.length ?? 0), 0), reconcile: rec === null ? null : { ok: rec.ok, expected: rec.expected, actual: rec.actual, messages: rec.messages } });
   }
 
-  if (only !== undefined && hit.size === 0) { result.noUnit = true; return result; }
-  if (only !== undefined) result.missing = [...only].filter((id) => !hit.has(id));
+  if (only !== undefined && hit.size === 0 && !planFailed && result.skipped.every((s) => s.kind === 'unconfigured')) { result.noUnit = true; return result; }
+  if (only !== undefined && !planFailed) result.missing = [...only].filter((id) => !hit.has(id));
   if (input.dryRun || result.sources.length === 0) return result;
 
   // ---- the identity pass: people, and the person ids that changed
