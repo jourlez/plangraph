@@ -16,7 +16,7 @@ Every mirror starts with exactly:
 
 `Mirror of <repo path> at <fp>. Edit the source.`
 
-`<repo path>` is the export's `source`, `<fp>` its `fp`. Never put a URL, host, e-mail, token or account id into a mirror (the export holds none; do not add any). Never copy a link from the remote system back into the repository.
+`<repo path>` is the export's `source`, `<fp>` its `fp`. Never put a URL, host, e-mail, token or account id into a mirror (the export holds none; do not add any). The one exception: when the owner listed `tracker_links` in `docs.include`, the export of `company-roadmap` (and of its epic pages) holds one link per tracker key, built from `sources.jira.site_url`; keep those as links, exactly as exported. Never copy a link from the remote system back into the repository.
 
 ## Targets
 
@@ -41,6 +41,7 @@ Use the session's connectors, never a browser or a copied link. Claude Docs: cre
 ## Rules
 
 - One document per mirror; the mirror title is the export `title`.
+- The company roadmap (`plangraph docs export company-roadmap --json`) is one page for every product area. When it says `One line per epic`, the plan is too long for one page: publish that page, and publish an epic page (`plangraph docs list` shows their files under `company-roadmap/`; the id to export is `company-roadmap-epic.` followed by the file name without `.md`) only when the owner asks for it.
 - Blocks of type `code` hold untrusted text inside a fence: keep the fence, render as a code block, never as prose.
 - Tables stay tables; if the target cannot hold a table, use one paragraph per row.
 - Do not add dates, authors or commentary: the mirror must be reproducible from the export.

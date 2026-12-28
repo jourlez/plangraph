@@ -2,14 +2,15 @@
 // it names the kind and the line only.
 import type { Model } from '../model.ts';
 import type { Extras } from './types.ts';
-type DataClass = 'names' | 'tracker_text' | 'authors';
+type DataClass = 'names' | 'tracker_text' | 'authors' | 'tracker_links';
 export type DataPolicy = { include: ReadonlySet<DataClass> };
 /** key: for a tracker_text finding, the ticket whose summary the line holds (a key is printed in documents anyway). */
 export type Violation = { code: 'D24_VIOLATION' | 'DATA_CLASS_VIOLATION'; kind: string; line: number; key?: string };
 /** Values a document must not print unless the policy lists their class. */
 export type Known = { names?: readonly string[]; texts?: readonly string[]; authors?: readonly string[]; textKeys?: ReadonlyMap<string, string> };
 
-const CLASSES: readonly string[] = ['names', 'tracker_text', 'authors'];
+// tracker_links is not a class of values to keep out: it lets a generator that scans its own data (Generator.scanText) print the link of a tracker key under sources.jira.site_url
+const CLASSES: readonly string[] = ['names', 'tracker_text', 'authors', 'tracker_links'];
 /** The policy from the `docs.include` config list (unknown entries ignored). Default: empty. */
 export function policyFromList(list: unknown): DataPolicy {
   const out = new Set<DataClass>();

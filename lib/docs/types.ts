@@ -1,6 +1,7 @@
 // Shapes shared by the document generators. Extras are fed by the caller from node kinds that lib/model.ts does not carry yet.
 import type { Model, PlanConfig } from '../model.ts';
 import type { DataPolicy } from './policy.ts';
+import type { ActualRow, HistoryRecord } from '../forecast.ts';
 import type { ImpactInput } from '../impact.ts';
 import type { ModuleForecastInput } from '../module-forecast.ts';
 import type { ProgressTicket } from '../progress.ts';
@@ -19,7 +20,11 @@ export type Extras = { people?: readonly { id: string; name?: string }[]; requir
   /** what the live documents' fingerprints cover besides the text they print (sha16 each): the tracker observations, the module map, the files the modules cover */
   inputs?: { tracker: string; moduleMap: string; covered: string };
   /** the numbers of progress.md that need the tracker cache and the index: one row per ticket and what the per-module forecast resamples (src/commands/docs-live.ts) */
-  progress?: { rows: readonly ProgressTicket[]; problem: 'no-modules' | 'old-links' | null; forecast: ModuleForecastInput } };
+  progress?: { rows: readonly ProgressTicket[]; problem: 'no-modules' | 'old-links' | null; forecast: ModuleForecastInput };
+  /** the tracker tickets of the plan's tickets (the `ticket` rows of the xref kind: `id` is the plan ticket, `xid` the tracker key); absent when there is none */
+  trackers?: readonly { id: string; sys: string; xid: string }[];
+  /** what `plangraph forecast` reads besides the plan: the finished sprints (history.jsonl) and the measured tickets (actuals.jsonl); absent when neither file has a row */
+  forecast?: { history: readonly HistoryRecord[]; actuals: readonly ActualRow[] } };
 
 export type Ctx = { extras: Extras; cfg: PlanConfig; policy: DataPolicy; key?: string };
 export type Generator = {
@@ -29,7 +34,9 @@ export type Generator = {
   /** relative output path under the docs out directory */
   out(cfg: PlanConfig, key?: string): string;
   /** one file per key (repo-page); absent for a single-file generator */
-  keys?(model: Model, extras: Extras): string[];
+  keys?(model: Model, extras: Extras, cfg?: PlanConfig): string[];
+  /** false: the generator writes no document for this configuration (the company roadmap without `docs.areas`); absent: always on */
+  enabled?(cfg: PlanConfig): boolean;
   inputs(model: Model, c: Ctx): string[];
   render(model: Model, policy: DataPolicy, c: Ctx): string;
   /** what the data-class scan reads instead of the whole document: the values the document prints from the data, one per line. A generator

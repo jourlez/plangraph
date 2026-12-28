@@ -498,7 +498,7 @@ What the session hook does when `card` is `auto`: if the project has a plangraph
 | Command | Purpose | Key arguments and flags | Writes |
 |---|---|---|---|
 | `plangraph docs` | generated documents: `list`, `check` (one line per generator, exit 1 when a region is stale, edited or missing), `export ID` (neutral blocks for a remote mirror) | `list\|check\|export ID` | none |
-| `plangraph docs build` | write the generated documents to `docs.out` (default `docs/plangraph/`, git-ignored by `setup init` unless `docs.commit` is true); `rtm.md` lists every stored requirement with its state and satisfying tickets (the text of the first 500); `impact.md` lists the requirements changed since the tickets were stamped, the tickets to review by epic and the downstream tickets; a hand edit inside a region is refused unless forced | `[ID...]`, `--force`, `--commit-ready` | text |
+| `plangraph docs build` | write the generated documents to `docs.out` (default `docs/plangraph/`, git-ignored by `setup init` unless `docs.commit` is true); `rtm.md` lists every stored requirement with its state and satisfying tickets (the text of the first 500); `impact.md` lists the requirements changed since the tickets were stamped, the tickets to review by epic and the downstream tickets; `company-roadmap.md` (written only when `docs.areas` names product areas) lists per area the epics and their tickets by sprint, status, owner and forecast finish, and the work with no tracker ticket as gaps; a hand edit inside a region is refused unless forced | `[ID...]`, `--force`, `--commit-ready` | text |
 | `plangraph docs report` | write `report.md` and `report.html` (deterministic); with `--audience client` one page `client-report.md` (summary, timeline, done, next, scope changes, decisions needed) with no ticket keys; publishing is separate | `--out DIR`, `--jira SNAPSHOT --as-of YYYY-MM-DD`, `--audience client` | text |
 
 **Set up.**
@@ -605,6 +605,8 @@ Every skill pre-approves only read-only `plangraph` commands. The one exception 
 | `spec` | `documents` (profiles: `id`, `path`, `lang`, `strip`, `modules`, `statements`), `lexicons.extra`, `stages` (`[{id, doc?, deadline}]`, written by the owner), `link` (`top_k`, `min_score`, `bands`, `synonyms`, `bridge`, `prior`, `history`); every pattern passes the regex safety check, a bad one is skipped and named by position | not set |
 | `owner_of_decisions`, `open_items` | owner and rules for open items ([docs/OPENITEMS.md](docs/OPENITEMS.md)) | not set |
 | `regime_changes` | sprints where the team changed, for the forecast ([docs/FORECAST.md](docs/FORECAST.md)) | not set |
+| `docs.areas` | the product areas of the company roadmap (`docs build` writes `company-roadmap.md` only when this is set): a list of `{"name": "Area", "projects": ["ABC"], "epics": ["sp:billing"]}`. An epic belongs to the first area whose `epics` lists its id or its tracker key, else to the area whose `projects` hold the tracker project of most of its tickets, else to `No product area` | not set |
+| `docs.include` | what a generated document may print: `names`, `tracker_text`, `authors`, and `tracker_links` (each tracker key of the company roadmap becomes a link under `sources.jira.site_url`; without it the key is plain text and no address is printed) | `["names","tracker_text"]`, or `[]` when `docs.commit` is true |
 
 `config.json` is committed and treated as untrusted: it can never make plangraph run a command, and it cannot aim a Jira credential at an arbitrary host: no credential is read for a site you did not trust yourself.
 

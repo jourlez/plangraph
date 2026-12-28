@@ -32,7 +32,7 @@ test('rtm gives a table block with one row per requirement', () => {
 
 test('blocks have only the four types, source is a repo path, fp is the region fingerprint', () => {
   for (const g of GENERATORS) {
-    if (g.keys) continue;
+    if (g.keys || g.enabled?.({}) === false) continue; // a generator that is off without its configuration (company-roadmap) has no document to export
     const d = exportDoc(g.id, model(), {}, extras());
     for (const b of d.blocks) { assert.ok(TYPES.has(b.type), b.type); assert.equal(typeof b.text, 'string'); }
     assert.equal(d.source, `docs/plangraph/${g.out({})}`);
@@ -48,7 +48,7 @@ test('requirement text arrives as a code block (fenced untrusted data)', () => {
 
 test('no URL, host or email in any export, even with a source that smuggles one is an error', () => {
   for (const g of GENERATORS) {
-    if (g.keys) continue;
+    if (g.keys || g.enabled?.({}) === false) continue; // a generator that is off without its configuration (company-roadmap) has no document to export
     const s = JSON.stringify(exportDoc(g.id, model(), {}, extras()));
     assert.doesNotMatch(s, /[a-z]+:\/\//i);
     assert.doesNotMatch(s, /@\w+\.\w+/);

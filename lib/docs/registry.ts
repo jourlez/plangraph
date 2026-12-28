@@ -7,6 +7,7 @@ import { checkRegions, fingerprint, injectRegions, type Region, type RefusalReas
 import type { Ctx, Extras, Generator } from './types.ts';
 import { docsOut } from './generators/common.ts';
 import { roadmap, roadmapEpic } from './generators/roadmap.ts';
+import { companyRoadmap, companyRoadmapEpic } from './generators/company-roadmap.ts';
 import { rtm, rtmEpic } from './generators/rtm.ts';
 import { adrIndex } from './generators/adr-index.ts';
 import { status } from './generators/status.ts';
@@ -26,7 +27,7 @@ export type { Generator, Extras } from './types.ts';
 /** The file operations a build needs. read is only called for a path that exists. */
 export type FsLike = { read(path: string): string; write(path: string, text: string): void; exists(path: string): boolean; mkdirp(dir: string): void };
 
-export const GENERATORS: readonly Generator[] = [roadmap, roadmapEpic, rtm, rtmEpic, adrIndex, status, architecture, repoPage, onboarding, releaseNotes, impact, modules, progress, scopeChanges];
+export const GENERATORS: readonly Generator[] = [roadmap, roadmapEpic, rtm, rtmEpic, adrIndex, status, architecture, repoPage, onboarding, releaseNotes, impact, modules, progress, scopeChanges, companyRoadmap, companyRoadmapEpic];
 
 /** docs.include as written; absent means names and tracker text, except for committed documents (docs.commit true), which keep the private default. */
 export const policyOf = (cfg: PlanConfig): DataPolicy => {
@@ -51,7 +52,8 @@ export function planDocs(model: Model, cfg: PlanConfig, extras: Extras = {}, gen
   const policy = policyOf(cfg);
   const units: Unit[] = [];
   for (const g of generators) {
-    const keys = g.keys ? g.keys(model, extras) : [undefined];
+    if (g.enabled && !g.enabled(cfg)) continue;
+    const keys = g.keys ? g.keys(model, extras, cfg) : [undefined];
     for (const key of keys) {
       const c: Ctx = key === undefined ? { extras, cfg, policy } : { extras, cfg, policy, key };
       const fp = fingerprint([...g.inputs(model, c), `policy:${policyKey(policy)}`], g.v);

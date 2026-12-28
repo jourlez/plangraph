@@ -9,6 +9,7 @@ import { requirementsOf } from '../extras.ts';
 import { specSourced } from '../spec/source.ts';
 import { CACHE_FILES, obsProblem } from '../graph/obs.ts';
 import { globRe } from '../graph/repo.ts';
+import { parseActuals, parseHistory } from '../forecast.ts';
 import { parseJsonl, presentDataFile, readDataCapped } from '../jsonl.ts';
 import { readModules } from '../modules/store.ts';
 import { readScope } from '../scope.ts';
@@ -61,6 +62,8 @@ function liveExtras(dir: string, refs: readonly Record<string, unknown>[]): Extr
   const linksText = textOf(path.join(dir, 'cache', 'module-links.jsonl'));
   if (linksText !== '') { try { out.moduleLinks = parseJsonl(linksText, 'module-links.jsonl').filter((r) => typeof r.key === 'string' && typeof r.module === 'string').map((r) => ({ key: r.key as string, module: r.module as string, conf: String(r.conf ?? '') })); } catch { /* damaged links: none */ } }
   try { const scope = readScope(dir); if (scope.length) out.scope = scope.map(({ at, open_pts, done_pts, total_pts, open_n, done_n }) => ({ at, open_pts, done_pts, total_pts, open_n, done_n })); } catch { /* damaged snapshots: none */ }
+  const history = parseHistory(textOf(path.join(dir, 'history.jsonl'))).records, actuals = parseActuals(textOf(path.join(dir, 'actuals.jsonl'))).rows; // what `plangraph forecast` reads; a damaged line is that command's to report
+  if (history.length || actuals.length) out.forecast = { history, actuals };
   const globs = mods.flatMap((m) => m.paths.map((g) => globRe(g))), covered = new Set<string>();
   for (const r of refs) if (r.files !== null && typeof r.files === 'object' && !Array.isArray(r.files)) for (const f of Object.keys(r.files as object)) if (globs.some((g) => g.test(f))) covered.add(f);
   out.inputs = { tracker: sha16(trackerLines(dir).join('\n')), moduleMap: sha16(`${textOf(path.join(dir, 'modules.jsonl'))}\n${linksText}`), covered: sha16([...covered].sort().join('\n')) };
@@ -75,6 +78,8 @@ export function loadExtras(store: ExtrasStore): Extras {
   if (repos.length > 0) out.repos = repos;
   const people = rows(store, 'person').filter((r) => typeof r.id === 'string' && r.id !== '').map((r) => ({ id: r.id as string, ...(typeof r.name === 'string' && r.name !== '' ? { name: r.name } : {}) })).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   if (people.length > 0) out.people = people;
+  const trackers = rows(store, 'xref').filter((x) => x.type === 'ticket' && typeof x.id === 'string' && typeof x.sys === 'string' && typeof x.xid === 'string' && x.xid !== '').map((x) => ({ id: x.id as string, sys: x.sys as string, xid: x.xid as string })).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : a.xid < b.xid ? -1 : a.xid > b.xid ? 1 : 0));
+  if (trackers.length > 0) out.trackers = trackers;
   const reqs = rows(store, 'requirement').filter((r) => typeof r.id === 'string' && r.id !== '' && !specSourced(r));
   if (reqs.length > 0) {
     const root = (store as { describe?: () => { root: string } }).describe?.().root; // the graph directory of a PlanStore: the verdicts live in its node files
