@@ -23,7 +23,7 @@ test('plan: one unit per project and one per readable repository; the disabled r
   assert.deepEqual(units.map((u) => u.id), ['project:platform', 'prs:platform/acme-api', 'prs:platform/acme-batch', 'prs:platform/acme-web']);
   assert.deepEqual((await make(w, { projects: ['nothing'] }).plan(ctxFor())).map((u) => u.id), []);
   assert.equal(make(w).id, 'ado');
-  assert.deepEqual([...make(w).kinds], ['project', 'repo', 'pipeline', 'pull_request', 'edge']);
+  assert.deepEqual([...make(w).kinds], ['project', 'repo', 'pipeline', 'pipeline_run', 'pull_request', 'edge']);
 });
 
 test('project load: project, repositories (disabled flag, branches, policies, pipelines), pipelines (repo, yaml, triggers, runs); every draft validates; the count reconciles', async () => {
@@ -33,7 +33,7 @@ test('project load: project, repositories (disabled flag, branches, policies, pi
   assert.equal(run.complete, true);
   assert.equal(run.expected, 9);
   assert.equal(run.fetched, 9);
-  assert.deepEqual(sink.kinds(), ['pipeline', 'project', 'repo']);
+  assert.deepEqual(sink.kinds(), ['pipeline', 'pipeline_run', 'project', 'repo']);
   allValid(sink);
   assert.deepEqual(sink.rows('project').map((r) => r.id), ['azure-devops:acme/platform']);
   const repos = sink.rows('repo');

@@ -1,5 +1,5 @@
 // The Azure DevOps source (docs/sources/ADO.md): projects, repositories (with branch policies), pipelines (with 30 and 90 day run summaries
-// aggregated from builds) and pull requests (with threads, commits and work item links), as drafts of the history kinds. Read-only, through an
+// aggregated from builds), one row per finished build of those 90 days, and pull requests (with threads, commits and work item links), as drafts of the history kinds. Read-only, through an
 // injected client; nothing here starts a process, reads a file or holds a secret. Units: one per project and one per repository for pull requests.
 // A plan that is told which units will load (`only`) asks for those alone: one request per project named, never the list of every project.
 import { limiter, pool } from '../../pool.ts';
@@ -8,7 +8,7 @@ import { validateRow } from '../../history/validate.ts';
 import type { HistoryRowDraft, HistorySink, OpenItemDraft, PutResult, Source, SourceContext, SourceRun, SourceUnit } from '../port.ts';
 import { makeAdoApi } from './api.ts';
 import type { AdoApi } from './api.ts';
-import { DEFAULT_CAPS, DEFAULT_KEYS, SYSTEM, aggregateRuns, mapPipeline, mapProject, mapPullRequest, mapRepo, obj, pipelineIdOf, policiesFor, prIdOf, projectIdOf, repoIdOf, str } from './map.ts';
+import { DEFAULT_CAPS, DEFAULT_KEYS, SYSTEM, aggregateRuns, mapPipeline, mapProject, mapPullRequest, mapRepo, mapRun, obj, pipelineIdOf, policiesFor, prIdOf, projectIdOf, repoIdOf, str } from './map.ts';
 import type { Caps, J, KeyRules, RunStats } from './map.ts';
 
 export { DEFAULT_CAPS, DEFAULT_KEYS };
@@ -161,12 +161,15 @@ export function adoSource(o: AdoOptions): AdoSource {
 
     const projectRows = accept('project', [proj === undefined ? mapProject(org, { name: project }) : mapProject(org, proj)], excluded);
     const pRows = accept('pipeline', pipelineRows, excluded), rRows = accept('repo', repoRows, excluded);
+    // one row per finished build of the window: a run that leaves the window is still a fact, so these rows are never marked gone
+    const runRows = accept('pipeline_run', (builds ?? []).map((b) => mapRun(org, project, b, ctx.person)).filter((r) => r !== undefined), excluded);
     const expected = 1 + repos.length + defs.length;
     const fetched = projectRows.length + pRows.length + rRows.length;
     const complete = !t.st.partial && !t.st.truncated && excluded.length === 0;
     await put('project', projectRows, false);
     await put('repo', rRows, complete);
     await put('pipeline', pRows, complete);
+    await put('pipeline_run', runRows, false);
     if (complete) {
       await reconcileGone(sink, 'repo', `${SYSTEM}/${org}/${project}/`, new Set(rRows.map((r) => r.id)), at);
       await reconcileGone(sink, 'pipeline', `${SYSTEM}:${org}/${project}/pipeline/`, new Set(pRows.map((r) => r.id)), at);
@@ -281,7 +284,7 @@ export function adoSource(o: AdoOptions): AdoSource {
   return {
     concurrency: o.unitConcurrency ?? 4,
     id: 'ado',
-    kinds: Object.freeze(['project', 'repo', 'pipeline', 'pull_request', 'edge']),
+    kinds: Object.freeze(['project', 'repo', 'pipeline', 'pipeline_run', 'pull_request', 'edge']),
     async plan(_ctx, only): Promise<SourceUnit[]> {
       repoMemo = new Map();
       denied.clear();
