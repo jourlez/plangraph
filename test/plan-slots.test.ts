@@ -209,3 +209,33 @@ test('a reference row that names no document never stops a move', async () => {
   assert.match(await move(), /of 1 task updated in 1 file$/m);
   assert.equal(fs.readFileSync(f, 'utf8'), text.replace('**Sprint:** 2', '**Sprint:** 3'));
 });
+
+test('check judges only what the document states: nothing is reported after a clean ingest, whichever line or flag gave the owner and the sprint', async () => {
+  const header = (sprint: number, ...tasks: string[]): string => plan(...tasks).replace('**Goal:** g\n', `**Goal:** g\n**Sprint:** ${sprint}\n`);
+  const cases: Array<[string, string, string[]]> = [
+    ['the sprint of the plan header', header(2, task(1, '**Assignee:** Ana\n'), task(2, slot('Ana', 1))), []],
+    ['owner and sprint from flags', plan(task(1, ''), task(2, slot('Ana', 1))), ['--owner', 'Ben', '--sprint', '2']],
+    ['the sprint from a flag', plan(task(1, '**Assignee:** Ana\n'), task(2, slot('Ana', 1))), ['--owner', 'Ben', '--sprint', '2']],
+    ['the owner from a flag', plan(task(1, '**Sprint:** 2\n'), task(2, slot('Ana', 1))), ['--owner', 'Ben', '--sprint', '1']],
+    ['the plan header and flags', header(2, task(1, ''), task(2, slot('Ana', 1))), ['--owner', 'Ben', '--sprint', '1']],
+    ['an owner with no sprint', plan(task(1, '**Assignee:** Ana\n'), task(2, slot('Ana', 1))), []],
+    ['a sprint with no owner', plan(task(1, '**Sprint:** 2\n'), task(2, slot('Ana', 1))), []],
+  ];
+  for (const [name, text, flags] of cases) {
+    const w = await makeWorld({ tickets: [] }), f = put(w, text), r = await w.run(['ingest', 'plan', NAME, ...flags]);
+    assert.equal(r.code, 0, [...r.out, ...r.err].join('\n'));
+    assert.doesNotMatch(await w.text(['check']), /PLAN_SLOT_MISMATCH/, name);
+    assert.equal(fs.readFileSync(f, 'utf8'), text, `${name}: ingest writes nothing into the document`);
+  }
+  const w = await makeWorld({ tickets: [] }), text = header(2, task(1, '**Assignee:** Ana\n'), task(2, slot('Ana', 1)));
+  put(w, text);
+  assert.equal((await w.run(['ingest', 'plan', NAME])).code, 0);
+  put(w, text.replace('**Sprint:** 2', '**Sprint:** 3'));
+  assert.match(await w.text(['check']), /PLAN_SLOT_MISMATCH sp:w\/1: the plan document says Ana, sprint 3, the schedule says Ana, sprint 2/, 'a header that changed is reported');
+  put(w, text.replace('### Task 1: t1\n\n**Assignee:** Ana', '### Task 1: t1\n\n**Assignee:** Ben'));
+  assert.match(await w.text(['check']), /PLAN_SLOT_MISMATCH sp:w\/1: the plan document says Ben, sprint 2, the schedule says Ana, sprint 2/);
+  put(w, plan(task(1, '**Assignee:** Ben\n'), task(2, '**Sprint:** 3\n')));
+  const out = await w.text(['check']);
+  assert.match(out, /PLAN_SLOT_MISMATCH sp:w\/1: the plan document says Ben, the schedule says Ana, sprint 2/);
+  assert.match(out, /PLAN_SLOT_MISMATCH sp:w\/2: the plan document says sprint 3, the schedule says Ana, sprint 1/);
+});

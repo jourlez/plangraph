@@ -62,7 +62,8 @@ export function planSlotsLine(r: ReturnType<typeof syncPlanSlots>): string | nul
     ...(r.refused.length ? [`${n(r.refused.length, 'task')} to edit by hand: ${some(r.refused)}`] : [])].join('; ');
 }
 
-/** Every plan task whose document states an owner or a sprint that the current schedule does not hold: one line each. A task whose document states neither is not judged. */
+/** Every plan task whose document states an owner or a sprint that the current schedule does not hold: one line each. Only what a line of the document states is judged: an owner or a sprint that
+ *  came from `ingest plan --owner --sprint` has no line, and a task that states only one of the two and is not scheduled is what a clean ingest leaves. */
 export function planSlotMismatches(ctx: Ctx): string[] {
   const store = openStore(ctx), now = current(store.readKind('schedule', { defaults: false }) as Row[]), live = new Set((store.readKind('ticket', { defaults: false }) as Row[]).map((t) => String(t.key)));
   const byPlan = new Map<string, string[]>(); for (const [k, p] of planOf(ctx)) if (live.has(k)) (byPlan.get(p) ?? byPlan.set(p, []).get(p) as string[]).push(k);
@@ -71,11 +72,10 @@ export function planSlotMismatches(ctx: Ctx): string[] {
     const doc = readPlan(ctx, rel); if (doc === null) continue; // a missing document is reported by check --stale
     let stated: ReturnType<typeof slotsOf>; try { stated = slotsOf(doc.text, rel); } catch { continue; } // a document that no longer parses is reported when it is read
     for (const k of keys.sort()) {
-      const d = stated.get(taskId(k)), s = now.get(k);
-      if (d === undefined || (d.owner === null && d.sprint === null)) continue;
-      const says = `${d.owner ?? 'no owner'}, ${d.sprint === null ? 'no sprint' : `sprint ${d.sprint}`}`;
-      if (s === undefined) out.push(`PLAN_SLOT_MISMATCH ${ident(k, 120)}: the plan document says ${oneLine(says, 100)}, the schedule does not hold the task; read the document again (plangraph ingest plan ${oneLine(rel, 160)})`);
-      else if (d.owner === null || d.sprint === null || d.owner.toLowerCase() !== s.owner.toLowerCase() || d.sprint !== s.sprint) out.push(`PLAN_SLOT_MISMATCH ${ident(k, 120)}: the plan document says ${oneLine(says, 100)}, the schedule says ${oneLine(s.owner, 80)}, sprint ${s.sprint}; read the document again to follow it (plangraph ingest plan ${oneLine(rel, 160)} --reassign) or record a move to rewrite it (plangraph record repair)`);
+      const { owner, sprint } = stated.get(taskId(k)) ?? { owner: null, sprint: null }, s = now.get(k);
+      const says = oneLine([...(owner === null ? [] : [owner]), ...(sprint === null ? [] : [`sprint ${sprint}`])].join(', '), 100);
+      if (s === undefined) { if (owner !== null && sprint !== null) out.push(`PLAN_SLOT_MISMATCH ${ident(k, 120)}: the plan document says ${says}, the schedule does not hold the task; read the document again (plangraph ingest plan ${oneLine(rel, 160)})`); }
+      else if ((owner !== null && owner.toLowerCase() !== s.owner.toLowerCase()) || (sprint !== null && sprint !== s.sprint)) out.push(`PLAN_SLOT_MISMATCH ${ident(k, 120)}: the plan document says ${says}, the schedule says ${oneLine(s.owner, 80)}, sprint ${s.sprint}; read the document again to follow it (plangraph ingest plan ${oneLine(rel, 160)} --reassign) or record a move to rewrite it (plangraph record repair)`);
     }
   }
   return out;
