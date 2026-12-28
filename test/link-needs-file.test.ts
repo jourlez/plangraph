@@ -117,3 +117,15 @@ test('restating a link that is there and also marked as removed clears the mark,
   assert.match(r.out.join('\n'), /0 to add, 0 to remove, 0 lag changes, 1 already recorded; written/);
   assert.equal((readStoreAt(w.dir).readKind('ticket', { defaults: false }).find((x) => x.key === 'sp:w/2') as { unlinked?: string[] }).unlinked, undefined);
 });
+
+test('a file that changes nothing says so and reports written false: every link already recorded, or no entry', async () => {
+  const w = await W();
+  await w.run(['record', 'link', 'needs', 'sp:w/2', 'sp:w/1']);
+  for (const [rows, head] of [[[{ consumer: 'sp:w/2', producer: 'sp:w/1' }], '1 entries: 0 to add, 0 to remove, 0 lag changes, 1 already recorded'], [[], '0 entries: 0 to add, 0 to remove, 0 lag changes, 0 already recorded']] as const) {
+    const f = links(w.root, rows), r = await w.run(['record', 'link', 'needs', '--from', f]);
+    assert.equal(r.code, 0, r.err.join('\n'));
+    assert.equal(r.out.join('\n'), `links file: ${head}; nothing to write`);
+    const j = await w.run(['record', 'link', 'needs', '--from', f, '--json']);
+    assert.match(j.out.join('\n'), /"written": ?false/);
+  }
+});

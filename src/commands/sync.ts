@@ -249,7 +249,8 @@ function manyNeeds(ctx: Ctx, file: string, dry: boolean): number {
   if (breaks.length > MAX_BREAKS) ctx.io.out(`breaks: ... and ${breaks.length - MAX_BREAKS} more`);
   const data = { entries: input.length, add: fresh.length, remove: removes.size, lag: regap.length, same, breaks: breaks.length };
   if (dry) { ctx.io.out(`${head}; ${breaks.length} ordering rule${breaks.length === 1 ? '' : 's'} broken in the current schedule; dry run, nothing written`); ctx.io.data?.({ ...data, written: false }, { next: [] }); return 0; }
-  if (fresh.length || removes.size || regap.length || nextTickets.some((t, i) => t !== tickets[i])) store.writeChangedWithDelta([{ kind: 'ticket', rows: nextTickets as never, old: tickets as never }], { kind: 'edge', old: edges as never, next: next as never }, { validate: true }); // edges as a delta: they were read before the store lock, and a link another process added since stays
+  if (!fresh.length && !removes.size && !regap.length && nextTickets.every((t, i) => t === tickets[i])) { ctx.io.out(`${head}; nothing to write`); ctx.io.data?.({ ...data, written: false }, { next: [] }); return 0; }
+  store.writeChangedWithDelta([{ kind: 'ticket', rows: nextTickets as never, old: tickets as never }], { kind: 'edge', old: edges as never, next: next as never }, { validate: true }); // edges as a delta: they were read before the store lock, and a link another process added since stays
   ctx.io.out(`${head}; written${breaks.length ? `; ${breaks.length} ordering rule${breaks.length === 1 ? '' : 's'} broken in the current schedule: run plangraph check` : '; run plangraph check'}`);
   ctx.io.data?.({ ...data, written: true }, { next: ['plangraph check'] });
   return 0;
