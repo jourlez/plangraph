@@ -72,7 +72,9 @@ Each line says when, by which tool and by whom: the author the record names, els
 
 `manual` therefore means: nothing in the graph says a pipeline did it. A deployment made by a pipeline that the graph cannot connect to the app (a script that calls the command line, in a pipeline whose text does not name the app) reads as `manual` until the app carries a repository tag or a deployment source.
 
-An app whose history could not be read, or that could not be read at all, is listed as a gap: the open item the load wrote is printed as `deployment history gap [access]: ...; needs ...`, and an app with no record prints `deployments of <app>: none recorded`. `find` reaches a `deployment` and a `pipeline_run` by the commit they name.
+A slot swap is in the list as a deployment of the slot it swapped into, told apart by its tool and the slot the content came from: `2026-06-03T09:09Z SlotSwap from staging by principal <object id>: manual (...) [Succeeded]`. Its caller is the person the activity log names, or `principal <object id>` for a service principal; when a run explains it, the person of the run follows (`by principal <object id>, person:ana (run)`). A swap names no build and no commit, so rule 3 decides whether it is `pipeline` or `manual`. To know what a swap put there, read the deployments of the slot it came from (`trace <app>/<slot>`).
+
+An app whose history could not be read, or that could not be read at all, is listed as a gap: the open item the load wrote is printed as `deployment history gap [access]: ...; needs ...` (the deployment history of the app, its slot swaps, or the activity log of its whole subscription), and an app with no record prints `deployments of <app>: none recorded`. `find` reaches a `deployment` and a `pipeline_run` by the commit they name.
 
 ### impact
 

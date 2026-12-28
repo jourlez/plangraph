@@ -11,6 +11,7 @@
 //   3. Else: `pipeline` when a run of a pipeline of the same app was running at that time (from 5 minutes before it started to 5 minutes after it
 //      finished). A pipeline is of the app when its repository has a live `deployed_as` edge to the app (or, for a slot, to its app), its `deploys_to`
 //      lists it, or its definition text names the app (in any letter case). Else `manual`.
+// A slot swap (a `deployment` row the Azure source wrote from the activity log, tool `SlotSwap`) names no build and no commit, so rule 3 decides it.
 import { HARD, clamp, edgesAt, nodeInfo, parseRow, rowOf, tableOf } from './query-core.ts';
 import type { Db } from './query-core.ts';
 import type { Row } from './kinds.ts';
@@ -56,6 +57,10 @@ export interface DeploymentItem {
   run: { id: string; build: string; number: string | null; result: string | null; pipeline: string; pipelineName: string | null } | null;
   /** a person id: the author the record names, else who the matched run was requested for; null when neither says */
   who: string | null; whoFrom: 'record' | 'run' | null;
+  /** a slot swap: the slot whose content was swapped in (`production` for the app itself); null for any other deployment */
+  swapFrom: string | null;
+  /** the caller of a slot swap that is not a person: the object id of a service principal or managed identity */
+  caller: string | null;
 }
 export interface DeploymentsView {
   found: boolean;
@@ -74,8 +79,8 @@ export interface DeploymentsView {
 const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
 const runOf = (json: unknown): RunFact => { const r = parseRow(json, 'pipeline_run'); return { id: String(r.id), pipeline: String(r.pipeline), org: str(r.org), build: String(r.build), number: str(r.number), result: str(r.result), started: str(r.started), finished: String(r.finished), commit: str(r.commit), requested_for: str(r.requested_for) }; };
 const RUNS = 200;
-/** The open items of an app (lib/sources/azure) that explain a missing history: its list was refused or unusable, or the app itself could not be read, so its history was never asked. */
-const UNREADABLE = /^(?:deployment history of |app \S+ could not be read: )/;
+/** The open items of an app or of its account (lib/sources/azure) that explain a missing history: its list was refused or unusable, the app itself could not be read, so its history was never asked, or its slot swaps (or the activity log of its whole account) could not be read. */
+const UNREADABLE = /^(?:deployment history of |slot swaps of |app \S+ could not be read: )/;
 
 /** The pipelines of an app: those whose repository is deployed as the app (or, for a slot, as its app), those whose `deploys_to` lists either, and those whose definition text names the app (its whole name in any letter case, not a part of a longer one). An edge marked gone links nothing. */
 function pipelinesOf(db: Db, ids: readonly string[], appName: string | null): string[] {
@@ -123,14 +128,14 @@ export function deployments(db: Db, idOrName: string, opts: { limit?: number } =
     const v = deployOrigin({ at, commit, build }, { byBuild, byCommit, ofApp });
     byOrigin[v.origin]++;
     if (v.run !== null && !names.has(v.run.pipeline)) names.set(v.run.pipeline, nodeInfo(db, v.run.pipeline).label);
-    const author = str(d.author), who = author ?? v.run?.requested_for ?? null;
+    const author = str(d.author), who = author ?? v.run?.requested_for ?? null, x = (d.x ?? {}) as Record<string, unknown>;
     return {
       id: String(d.id), at, finished: str(d.finished), tool: str(d.tool), state: str(d.state), active: d.active === true, commit, branch: str(d.branch), message: str(d.message), origin: v.origin, basis: v.basis,
       run: v.run === null ? null : { id: v.run.id, build: v.run.build, number: v.run.number, result: v.run.result, pipeline: v.run.pipeline, pipelineName: names.get(v.run.pipeline) ?? null },
-      who, whoFrom: who === null ? null : author !== null ? 'record' : 'run',
+      who, whoFrom: who === null ? null : author !== null ? 'record' : 'run', swapFrom: str(x['azure.swap_source']), caller: str(x['azure.caller_id']),
     };
   });
-  const unreadable = (db.all(`SELECT json FROM ${tableOf('open_item')} WHERE subject = ? AND status = 'open' AND gone IS NULL ORDER BY id LIMIT 20`, id) as Array<{ json: unknown }>).map((r) => parseRow(r.json, 'open_item'))
+  const unreadable = (db.all(`SELECT json FROM ${tableOf('open_item')} WHERE subject IN (?, ?) AND status = 'open' AND gone IS NULL ORDER BY id LIMIT 200`, id, `${String(row.provider)}:${String(row.account)}`) as Array<{ json: unknown }>).map((r) => parseRow(r.json, 'open_item'))
     .filter((o) => UNREADABLE.test(String(o.text))).map((o) => ({ class: String(o.class), text: String(o.text), needs: str(o.needs) }));
   return { found: true, resource: id, candidates: [], name: str(row.name), app: /^microsoft\.web\/sites(\/slots)?$/i.test(String(row.type)), total, items, byOrigin, unreadable };
 }
