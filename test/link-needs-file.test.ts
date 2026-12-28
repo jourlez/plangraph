@@ -106,3 +106,14 @@ test('a link added by another process between the read and the write of a links 
   assert.ok(added);
   assert.deepEqual(edges(w.dir), ['sp:w/2>sp:w/1:manual:added by hand:', 'sp:w/4>sp:w/1:manual:other process:']);
 });
+
+test('restating a link that is there and also marked as removed clears the mark, as the one-link form does', async () => {
+  const w = await W();
+  await w.run(['record', 'link', 'needs', 'sp:w/2', 'sp:w/1']);
+  const store = openStore({ dir: w.dir, root: w.root });
+  store.writeKind('ticket', store.readValidated('ticket', {}).map((t) => (t.key === 'sp:w/2' ? { ...t, unlinked: ['sp:w/1'] } : t)));
+  const r = await w.run(['record', 'link', 'needs', '--from', links(w.root, [{ consumer: 'sp:w/2', producer: 'sp:w/1' }])]);
+  assert.equal(r.code, 0, r.err.join('\n'));
+  assert.match(r.out.join('\n'), /0 to add, 0 to remove, 0 lag changes, 1 already recorded; written/);
+  assert.equal((readStoreAt(w.dir).readKind('ticket', { defaults: false }).find((x) => x.key === 'sp:w/2') as { unlinked?: string[] }).unlinked, undefined);
+});
