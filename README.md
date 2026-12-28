@@ -825,7 +825,7 @@ What was verified, and how, is in [docs/LAUNCH.md](docs/LAUNCH.md). The honest s
 - Claude Code releases after 2.1.329 and the interactive `/plugin` menu flow are not tested.
 - Solver: an inactive person who owns a started open ticket makes the model infeasible; reactivate the person or reassign the ticket before the re-solve (deferred).
 - `check --impact` does not run a git `filter.*.clean` filter on the files it fingerprints, so a repository that uses one can show a difference that is not real (deferred).
-- Re-adding a dropped task through `ingest plan` is not supported; a dropped ticket stays dropped until `record drop --undo` (deferred).
+- Re-adding a task dropped by hand (`record drop`) through `ingest plan` is not supported; it stays dropped until `record drop --undo` (deferred). A task its plan document marks `**Removed:**`, `**Cancelled:**` or `**Backlog:**` comes back when the mark is taken out and the plan is read again.
 - Every schedule version holds a full copy of the schedule, not a difference, so a plan with many re-solves grows in `schedules/` (deferred).
 - Story-point capacity is the only resource model. Holidays, partial progress and hiring are not modelled; the forecast is a low-confidence range with fewer than five finished sprints and refuses with none.
 - Stale-verdict fingerprints (`record fingerprints`, `check --stale`) expect markdown plans with one heading per task (`ref_heading`).
