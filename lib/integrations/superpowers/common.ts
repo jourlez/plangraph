@@ -19,6 +19,7 @@ export interface SpTask {
   noteRefs?: string[]; // set only when refs appear on coverage lines only inside balanced `( ... )`: not coverage (sorted, unique, none of them in coverage)
   coverageSpecs?: Record<string, string[]>; // set only in a plan whose header names 2+ specs: a bare coverage ref -> the lowercase file stems of the specs that label every occurrence of it (rule R-b1, labelRefs)
   coverageWords?: Record<string, string[]>; // set only when a coverage ref follows a hyphenated word (`widget-ledger CA36`): ref -> the lowercase words before its mentions, '' for a mention without one (sorted); ingest trace uses a word that is a spec file stem
+  /** the lines (index, from 0) the Assignee and Sprint of the task were read from, empty ones included, a value that was not recorded left out; `nested`: one of them is under a nested task heading (`#### Task 7a`) */ slotLines: { assignee: number[]; sprint: number[]; nested?: true };
   assignee?: string; sprint?: number; lag?: number; due?: string; ticket?: string; repo?: string; requirements?: string[]; // set only when the plan names them
   extends?: string[]; // set only by an `**Extends:** sp:SLUG/N, ABC-12` line: the other plans' tasks and tracker keys this task builds on (valid tokens only)
 }

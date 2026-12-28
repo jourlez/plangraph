@@ -6,7 +6,7 @@ export type { SpTask, PlanHeader, PlanLinks, TableCoverage, ParsedPlan, LedgerEn
 export { PLAN_KINDS, LEDGER_KINDS, EDGE_KIND, LIMITS, ledgerNamesPlan, IMPL_STATUSES } from './superpowers/common.ts';
 export { idPatternUsable, expandCoverage } from './superpowers/coverage.ts';
 export { COVERAGE_LABELS_MAX, DEFAULT_COVERAGE_LABELS, coverageLabels } from './superpowers/labels.ts';
-export { parsePlan, planSlugOf } from './superpowers/plan.ts';
+export { PERSON_ID, SPRINT_NO, parsePlan, planSlugOf } from './superpowers/plan.ts';
 export { parseCoverageTables } from './superpowers/tables.ts';
 export { ledgerIdentity, firstLineNamesPlan, parseLedger, mergeLedgers } from './superpowers/ledger.ts';
 export { suggestExtends, ingestPlan, findRenamedPlan } from './superpowers/ingest.ts';

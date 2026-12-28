@@ -113,11 +113,12 @@ export function normalizePlanText(t: unknown): string {
 }
 
 // The section of a plan file for task `id` (suffix .pN stripped), from its heading to the next heading of the same shape.
-export function planSection(text: string, id: unknown, heading: string = DEFAULT_HEADING): string | null {
+export function planSection(text: string, id: unknown, heading: string = DEFAULT_HEADING): string | null { const at = sectionSpan(text, id, heading); return at && text.slice(...at); }
+function sectionSpan(text: string, id: unknown, heading: string): [number, number] | null {
   const base = String(id).replace(/\.p\d+$/, '');
   const h = compileHeading(heading); const hit = h.find(text, base); if (!hit) return null;
   const rest = text.slice(hit.end); const n = h.nextIndex(rest);
-  return text.slice(hit.start, hit.end + (n < 0 ? rest.length : n));
+  return [hit.start, hit.end + (n < 0 ? rest.length : n)];
 }
 
 export const resolveRef = (config: { default_ref?: unknown } | null | undefined, flag?: string | null): string => checkRef(flag || (config && config.default_ref) || 'HEAD');
@@ -135,8 +136,8 @@ export function fingerprintTicket(row: RefsRow, deps: StaleDeps, opts: StaleOpts
     // before this rule (over the whole section) stays valid for as long as the section is the same.
     if (raw == null) fp = 'nofile';
     else {
-      const sec = planSection(raw, p.task, heading), whole = sec == null ? null : sha(heading + '\0' + normalizePlanText(sec));
-      fp = sec == null || whole == null ? 'nosection' : whole === p.fp ? whole : sha(heading + '\0' + normalizePlanText(withoutSlotLines(sec)));
+      const at = sectionSpan(raw, p.task, heading), whole = at && sha(heading + '\0' + normalizePlanText(raw.slice(...at)));
+      fp = at === null ? 'nosection' : whole === p.fp ? whole as string : sha(heading + '\0' + normalizePlanText(withoutSlotLines(raw, ...at))); // whole is set with at
     }
     return { ...p, fp };
   });

@@ -1,62 +1,91 @@
 // lib/plan-slots.ts: the two lines of a plan task that say where it is placed (`**Assignee:** NAME`, `**Sprint:** N`), read and rewritten inside the text of a plan document. Pure.
 // The schedule is the placement; these lines are its copy in the document. They are not part of what a task is, so the fingerprint of a task's section leaves them out (lib/stale.ts).
-import { parsePlan } from './integrations/superpowers.ts';
+// The document is the user's: which lines are a task's slot is what the plan reader says (SpTask.slotLines), a rewrite adds, changes or removes those lines only (never a blank line, never a
+// line ending), and a task whose lines cannot be rewritten without a loss is refused with the reason.
+import { PERSON_ID, SPRINT_NO, parsePlan } from './integrations/superpowers.ts';
+import type { ParsedPlan, SpTask } from './integrations/superpowers.ts';
 
 export interface Slot { owner: string; sprint: number }
-const SLOT = /^(\s*(?:[-*]\s+)?)\*\*(Assignee|Sprint):\*\*\s*(.*)$/i, FENCE = /^ {0,3}(`{3,}|~{3,})/, LABEL = /^\s*(?:[-*]\s+)?\*\*[A-Za-z]/;
+/** `changed`: the tasks whose text changed. `refused`: the tasks left as they are, and why. */
+export interface SlotEdit { text: string; changed: number; refused: Array<{ id: string; why: string }> }
+const SLOT = /^\s*(?:[-*]\s+)?\*\*(?:Assignee|Sprint):\*\*/i, BULLET = /^\s*(?:[-*]\s+)?/, LABEL = /^\s*(?:[-*]\s+)?\*\*[A-Za-z][\w ]{0,30}:\*\*/;
 
-/** The indexes of the Assignee and Sprint lines of `lines` that are outside code fences. */
-function slotLines(lines: readonly string[]): { assignee: number[]; sprint: number[] } {
-  const out = { assignee: [] as number[], sprint: [] as number[] }; let fence: string | null = null;
-  lines.forEach((l, i) => {
-    const f = FENCE.exec(l);
-    if (fence !== null) { if (f && (f[1] as string)[0] === fence[0] && (f[1] as string).length >= fence.length && l.trim() === f[1]) fence = null; return; } // group 1 is not optional
-    if (f) { fence = f[1] as string; return; }
-    const m = SLOT.exec(l);
-    if (m) out[(m[2] as string).toLowerCase() as 'assignee' | 'sprint'].push(i); // group 2 is not optional
-  });
-  return out;
+/** A slot line with another value: its indent, its bullet, its label and the blanks at its end stay. */
+function restate(raw: string, value: string): string {
+  const label = (SLOT.exec(raw) as RegExpExecArray)[0], rest = raw.slice(label.length), held = rest.trimEnd(); // raw is a line the plan reader took as a slot line
+  return `${label}${rest.slice(0, rest.length - rest.trimStart().length) || ' '}${value}${held === '' ? '' : rest.slice(held.length)}`;
 }
 
-/** The lines of one task (its heading first) with its slot set, or with both lines taken out for `null`. */
-function withSlot(section: readonly string[], slot: Slot | null): string[] {
-  const at = slotLines(section), drop = new Set<number>(slot === null ? [...at.assignee, ...at.sprint] : [...at.assignee.slice(1), ...at.sprint.slice(1)]); // a repeated line goes
-  const a = at.assignee[0], s = at.sprint[0], out: string[] = [];
-  const line = (i: number, label: string, value: string): string => `${(SLOT.exec(section[i] as string) as RegExpExecArray)[1] as string}**${label}:** ${value}`; // i is the index of a line SLOT matched; group 1 always matches
-  let body = 1; while (body < section.length && (section[body] as string).trim() === '') body++; // the first line of the body (index 0 is the heading)
-  section.forEach((l, i) => {
-    if (slot !== null && a === undefined && s === undefined && i === body) out.push(`**Assignee:** ${slot.owner}`, `**Sprint:** ${slot.sprint}`, ...(LABEL.test(l) ? [] : [''])); // beside the other labels, or a block of its own
-    if (slot !== null && a === undefined && i === s) out.push(`**Assignee:** ${slot.owner}`);
-    if (drop.has(i)) return;
-    out.push(slot !== null && i === a ? line(i, 'Assignee', slot.owner) : slot !== null && i === s ? line(i, 'Sprint', String(slot.sprint)) : l);
-    if (slot !== null && s === undefined && i === a) out.push(`**Sprint:** ${slot.sprint}`);
-  });
-  if (slot !== null && a === undefined && s === undefined && body >= section.length) out.push('', `**Assignee:** ${slot.owner}`, `**Sprint:** ${slot.sprint}`); // a task with a heading and nothing else
-  return out;
+/** What the text of a task states: the sprint of the plan header counts for a task that names its owner, as `ingest plan` reads it. */
+const statedBy = (plan: ParsedPlan, t: SpTask): { owner: string | null; sprint: number | null } => ({ owner: t.assignee ?? null, sprint: t.sprint ?? (t.assignee === undefined ? undefined : plan.links?.sprint) ?? null });
+
+/** Why the slot lines of a task cannot be rewritten, or null. */
+function refusal(t: SpTask, lines: readonly string[], slot: Slot | null): string | null {
+  const at = t.slotLines;
+  if (slot !== null && (!PERSON_ID.test(slot.owner) || slot.owner.trim() !== slot.owner)) return 'its owner is not a name the plan reader accepts';
+  if (slot !== null && !SPRINT_NO.test(String(slot.sprint))) return 'its sprint is not a number the plan reader accepts';
+  if (at.assignee.length > 1 || at.sprint.length > 1) return 'its Assignee or Sprint line is repeated';
+  if (at.nested) return 'its Assignee or Sprint line is under a nested task heading';
+  return [...at.assignee, ...at.sprint].some((i) => /<!--|-->/.test(lines[i] as string)) ? 'its Assignee or Sprint line holds a comment' : null; // the indexes are lines of this text
 }
 
 /** `text` with the Assignee and Sprint lines of the given tasks set (`slots`: task id -> its slot, or null for a task that is not placed: both lines are taken out).
- *  Every other line is kept as it is, in the line endings the document uses. `changed` counts the tasks whose text changed. @throws Error for a task the document does not hold. */
-export function setSlots(text: string, name: string, slots: ReadonlyMap<string, Slot | null>): { text: string; changed: number } {
-  const tasks = [...parsePlan(text, name).tasks].sort((x, y) => x.line - y.line), eol = text.includes('\r\n') ? '\r\n' : '\n', lines = text.split(/\r?\n/);
-  for (const id of slots.keys()) if (!tasks.some((t) => t.id === id)) throw new Error(`task ${id} is not in ${name}`);
+ *  Every other line is kept byte for byte, its line ending included. @throws Error for a task the document does not hold, and when the new text would not read as asked. */
+export function setSlots(text: string, name: string, slots: ReadonlyMap<string, Slot | null>): SlotEdit {
+  const plan = parsePlan(text, name), parts = text.split(/(\r?\n)/), lines = parts.filter((_, i) => i % 2 === 0), eols = parts.filter((_, i) => i % 2 === 1); // the last line has no ending
+  for (const id of slots.keys()) if (!plan.tasks.some((t) => t.id === id)) throw new Error(`task ${id} is not in ${name}`);
+  const edits = new Map<number, string | null>(), above = new Map<number, string[]>(), below = new Map<number, string[]>(), refused: SlotEdit['refused'] = [], want = new Map(plan.tasks.map((t) => [t.id, statedBy(plan, t)]));
   let changed = 0;
-  for (let k = tasks.length - 1; k >= 0; k--) { // from the last task up: a section that grows or shrinks never moves one not yet handled
-    const t = tasks[k] as (typeof tasks)[number], slot = slots.get(t.id); // k is an index of tasks
+  for (const t of plan.tasks) {
+    const slot = slots.get(t.id), at = t.slotLines, a = at.assignee[0], s = at.sprint[0];
     if (slot === undefined) continue;
-    const from = t.line - 1, to = k + 1 < tasks.length ? (tasks[k + 1] as (typeof tasks)[number]).line - 1 : lines.length, was = lines.slice(from, to), now = withSlot(was, slot);
-    if (now.length !== was.length || now.some((l, i) => l !== was[i])) { lines.splice(from, to - from, ...now); changed++; }
+    const sameOwner = slot === null ? a === undefined : t.assignee === slot.owner, sameSprint = slot === null ? s === undefined : (t.sprint ?? plan.links?.sprint) === slot.sprint;
+    if (sameOwner && sameSprint) continue;
+    const why = refusal(t, lines, slot);
+    if (why !== null) { refused.push({ id: t.id, why }); continue; }
+    changed++; want.set(t.id, slot ?? { owner: null, sprint: null });
+    if (slot === null) { for (const i of [...at.assignee, ...at.sprint]) edits.set(i, null); continue; }
+    if (a !== undefined && !sameOwner) edits.set(a, restate(lines[a] as string, slot.owner));
+    if (s !== undefined && !sameSprint) edits.set(s, restate(lines[s] as string, String(slot.sprint)));
+    const owner = a === undefined ? [`**Assignee:** ${slot.owner}`] : [], sprint = s === undefined && !sameSprint ? [`**Sprint:** ${slot.sprint}`] : [];
+    const beside = (i: number, add: string[]): string[] => add.map((l) => (BULLET.exec(lines[i] as string) as RegExpExecArray)[0] + l); // in the same list as the line it goes with; BULLET matches every line
+    if (a !== undefined) below.set(a, beside(a, sprint));
+    else if (s !== undefined) above.set(s, beside(s, owner));
+    else { // neither line: with the other labels when the task starts with them, else right under the heading (no blank line is added: the text without the two lines is the text as it was)
+      let body = t.line; while (body < lines.length && (lines[body] as string).trim() === '') body++; // t.line counts from 1: the index of the line under the heading
+      if (LABEL.test(lines[body] ?? '')) above.set(body, beside(body, [...owner, ...sprint])); else below.set(t.line - 1, [...owner, ...sprint]);
+    }
   }
-  return { text: lines.join(eol), changed };
+  if (!changed) return { text, changed, refused };
+  const out: Array<{ line: string; eol: string }> = [];
+  lines.forEach((l, i) => {
+    const eol = eols[i] ?? '', put = (line: string): void => { out.push({ line, eol }); }, now = edits.get(i);
+    above.get(i)?.forEach(put); if (now !== null) put(now ?? l); below.get(i)?.forEach(put);
+  });
+  out.forEach((l, i) => { if (i === out.length - 1) l.eol = ''; else if (l.eol === '') l.eol = out[i - 1]?.eol ?? '\n'; }); // a line put after the last one: the ending moves, the file still ends as it did
+  const next = out.map((l) => l.line + l.eol).join(''), got = slotsOf(next, name);
+  for (const [id, w] of want) { const g = got.get(id); if (g?.owner !== w.owner || g.sprint !== w.sprint) throw new Error(`the slot lines of task ${id} cannot be rewritten safely in ${name}`); } // such as lines that would land inside a comment
+  return { text: next, changed, refused };
 }
 
 /** The slot each task's text states: its owner and its sprint, each null when the document has no such line (or a value the plan reader does not accept). */
 export function slotsOf(text: string, name: string): Map<string, { owner: string | null; sprint: number | null }> {
-  return new Map(parsePlan(text, name).tasks.map((t) => [t.id, { owner: (t as { assignee?: string }).assignee ?? null, sprint: (t as { sprint?: number }).sprint ?? null }]));
+  const plan = parsePlan(text, name);
+  return new Map(plan.tasks.map((t) => [t.id, statedBy(plan, t)]));
 }
 
-/** A task's section without its Assignee and Sprint lines: what the section fingerprint is taken over. */
-export function withoutSlotLines(section: string): string {
-  const lines = section.split('\n'), at = slotLines(lines), drop = new Set([...at.assignee, ...at.sprint]);
-  return drop.size ? lines.filter((_, i) => !drop.has(i)).join('\n') : section;
+/** The indexes of every slot line of a document, or null when it does not parse. The last document is kept: a plan is fingerprinted one task after the other. */
+let last: { text: string; at: Set<number> | null } | null = null;
+function slotIndexes(text: string): Set<number> | null {
+  if (last?.text !== text) { let at: Set<number> | null = null; try { at = new Set(parsePlan(text, 'plan.md').tasks.flatMap((t) => [...t.slotLines.assignee, ...t.slotLines.sprint])); } catch { /* an unclosed fence, a repeated task id, no task */ } last = { text, at }; }
+  return last.at;
+}
+
+/** A section of a document (`start` to `end`, the whole of it by default) without the Assignee and Sprint lines of its tasks: what the section fingerprint is taken over.
+ *  In a document that does not parse the section is read by itself; one that does not parse either is given back whole. */
+export function withoutSlotLines(doc: string, start = 0, end: number = doc.length): string {
+  const section = doc.slice(start, end);
+  if (!/\*\*(?:Assignee|Sprint):\*\*/i.test(section)) return section;
+  const whole = slotIndexes(doc), first = whole === null ? 0 : doc.slice(0, start).split('\n').length - 1, at = whole ?? slotIndexes(section);
+  return at === null ? section : section.split('\n').filter((_, i) => !at.has(first + i)).join('\n');
 }

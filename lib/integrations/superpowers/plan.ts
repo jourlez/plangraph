@@ -74,7 +74,8 @@ export const consumedSymbols = (texts: string[]): Set<string> => new Set(texts.f
 const REQ_ID = /^R-[0-9a-f]{6}(?:[0-9a-f]{2}){0,29}$/;
 const JIRA_KEY = /^[A-Z][A-Z0-9_]{0,23}-\d{1,9}$/;
 const REPO_ID = /^(?:repo:)?[a-z0-9][a-z0-9._-]{0,59}$/;
-const PERSON_ID = /^[\p{L}\p{N}][\p{L}\p{N}._ -]{0,79}$/u; // letters of any script (Josué, Zoë), digits, space, . _ -
+export const PERSON_ID = /^[\p{L}\p{N}][\p{L}\p{N}._ -]{0,79}$/u; // letters of any script (Josué, Zoë), digits, space, . _ -
+export const SPRINT_NO = /^\d{1,4}$/;
 const STATE_KIND: Readonly<Record<string, PlanState['kind']>> = { removed: 'removed', cancelled: 'cancelled', canceled: 'cancelled', backlog: 'parked', parked: 'parked' };
 /** A reason without the brackets, code marks, emphasis, quotes and stops around it: `(none)`, `_none_.`. Two scans, no backtracking. */
 const unwrap = (s: string): string => { const out = (c: string | undefined): boolean => c !== undefined && '()[]`*_"\'. '.includes(c); let a = 0, b = s.length; while (a < b && out(s[a])) a++; while (b > a && out(s[b - 1])) b--; return s.slice(a, b); };
@@ -94,7 +95,7 @@ function setMeta(into: Partial<SpTask> & Partial<PlanLinks>, label: string, raw:
   const bad = () => warnings.push(`${where}: ${label} value not recorded (not a valid ${label.toLowerCase()}: ${oneLine(v, 40)})`);
   if (!v) return;
   if (k === 'assignee') { if (where === 'plan') warnings.push('plan: Assignee on the plan header is ignored (give it on a task)'); else if (PERSON_ID.test(v)) into.assignee = v; else bad(); }
-  else if (k === 'sprint') { if (/^\d{1,4}$/.test(v)) into.sprint = +v; else bad(); }
+  else if (k === 'sprint') { if (SPRINT_NO.test(v)) into.sprint = +v; else bad(); }
   else if (k === 'due') { const d = new Date(`${v}T00:00:00Z`); if (/^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(d.getTime()) && d.toISOString().startsWith(v)) (into as Partial<SpTask>).due = v; else bad(); }
   else if (k === 'lag') { if (/^[1-9]\d?$/.test(v)) (into as Partial<SpTask>).lag = +v; else bad(); }
   else if (k === 'ticket') { if (JIRA_KEY.test(v)) into.ticket = v; else bad(); }
@@ -149,6 +150,7 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
   const covLines = new Map<SpTask, Array<{ text: string; refs: string[]; capped: boolean; words?: Record<string, string[]> }>>(); // the non-enabling coverage lines of each task, for rule R-b1 and coverageWords
   let inFileGroup = false; // inside a `- Create:` group of a Files section
   let inMeta = false; // between a task's heading and its Files, Interfaces, first step, sub-heading or rule: the only place a mark is read
+  let nested = 0; // the level of the nested task heading the line is under, or 0
   const closeTask = () => { if (task) tasks.push(task); task = null; mode = null; item = null; };
   for (let i = 0; i < lines.length; i++) {
     if (skip[i]) continue;
@@ -160,16 +162,16 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
     if (t && !hasDigit(t.id) && /^[ \t]*:/.test(t.rest)) warnings.push(`heading "Task ${oneLine(t.id, LIMITS.idChars)}" is not a task id (an id needs a digit); the task is not ingested`);
     if (t && hasDigit(t.id)) {
       const { level, id } = t;
-      if (task && level > task.level && id.startsWith(task.id) && id !== task.id) { inMeta = false; continue; } // `#### Task 7a` stays inside `### Task 7`
+      if (task && level > task.level && id.startsWith(task.id) && id !== task.id) { inMeta = false; nested = level; continue; } // `#### Task 7a` stays inside `### Task 7`
       if (id.length > LIMITS.idChars) throw fail(`${oneLine(base, 80)}: task ${tasks.length + (task ? 2 : 1)} (line ${i + 1}): id longer than ${LIMITS.idChars} characters`);
-      closeTask(); section = null; inMeta = true;
+      closeTask(); section = null; inMeta = true; nested = 0;
       const tm = taskTitle(t.rest);
-      task = { id, alias: tm.alias ? oneLine(tm.alias, 20) : null, title: oneLine(tm.title, LIMITS.summary), level, line: i + 1, files: [], consumes: [], produces: [], steps: 0, ticked: 0, refs: [], points: null, coverage: [], enabling: false };
+      task = { id, alias: tm.alias ? oneLine(tm.alias, 20) : null, title: oneLine(tm.title, LIMITS.summary), level, line: i + 1, files: [], consumes: [], produces: [], steps: 0, ticked: 0, refs: [], points: null, coverage: [], enabling: false, slotLines: { assignee: [], sprint: [] } };
       continue;
     }
     const h = RX.heading.exec(l);
     if (h) {
-      inMeta = false;
+      inMeta = false; if ((h[1] as string).length <= nested) nested = 0;
       if (RX.taskShaped.test(l)) shaped.push(i + 1);
       if (task && (h[1] as string).length <= task.level) closeTask(); // group 1 of RX.heading is not optional
       const s = RX.section.exec(l); section = s ? (/^global/i.test(s[1] as string) ? globalConstraints : reviewFocus) : null; item = null; // group 1 of RX.section is not optional
@@ -210,7 +212,11 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
     const shape = RX.stateShaped.exec(l);
     if (shape) warnings.push(`${where}: the **${shape[1] as string}:** line (line ${i + 1}) is not a mark: a mark is a line of its own, not indented and not in a list, before the task's Files, Interfaces and first step`); // group 1 is not optional; the line is read as any other
     const tm2 = RX.meta.exec(l);
-    if (tm2) { mode = null; setMeta(task, tm2[1] as string, tm2[2] as string, where, warnings); continue; }
+    if (tm2) {
+      const said = warnings.length, label = (tm2[1] as string).toLowerCase(); mode = null; setMeta(task, tm2[1] as string, tm2[2] as string, where, warnings);
+      if ((label === 'assignee' || label === 'sprint') && warnings.length === said) { task.slotLines[label].push(i); if (nested) task.slotLines.nested = true; } // a value that was not recorded is a warning: the line is not the task's slot
+      continue;
+    }
     const pts = RX.points.exec(l); if (pts) { task.points = Number(pts[1]); continue; }
     const ptsBad = RX.pointsAny.exec(l); if (ptsBad) { warnings.push(`${where}: Points value not recorded (not a number: ${oneLine(ptsBad[1] as string, 40)})`); continue; }
     const fh = RX.filesHdr.exec(l);

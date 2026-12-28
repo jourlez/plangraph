@@ -31,13 +31,13 @@ function readPlan(ctx: Ctx, rel: string): { file: string; text: string } | null 
 const taskId = (key: string): string => key.slice(key.indexOf('/') + 1);
 
 /** Rewrites the plan documents for the tasks whose slot differs between two schedules (`before`, `after`: schedule rows of any version; only `current` counts). Returns the counts; a document
- *  that cannot be read or written is named in `skipped` and never stops the command (the schedule is already written). */
-export function syncPlanSlots(ctx: Ctx, before: ReadonlyArray<Row>, after: ReadonlyArray<Row>): { tasks: number; files: number; skipped: string[] } {
+ *  that cannot be read or written is named in `skipped`, a task whose lines are left as they are in `refused`: neither stops the command (the schedule is already written). */
+export function syncPlanSlots(ctx: Ctx, before: ReadonlyArray<Row>, after: ReadonlyArray<Row>): { tasks: number; files: number; skipped: string[]; refused: string[] } {
   const was = current(before), now = current(after), keys = [...new Set([...was.keys(), ...now.keys()])].filter((k) => { const a = was.get(k), b = now.get(k); return a?.owner !== b?.owner || a?.sprint !== b?.sprint; });
-  if (!keys.length) return { tasks: 0, files: 0, skipped: [] };
+  if (!keys.length) return { tasks: 0, files: 0, skipped: [], refused: [] };
   const plans = planOf(ctx), byPlan = new Map<string, Map<string, Slot | null>>();
   for (const k of keys) { const p = plans.get(k); if (p !== undefined) (byPlan.get(p) ?? byPlan.set(p, new Map()).get(p) as Map<string, Slot | null>).set(taskId(k), now.get(k) ?? null); }
-  let tasks = 0, files = 0; const skipped: string[] = [];
+  let tasks = 0, files = 0; const skipped: string[] = [], refused: string[] = [];
   for (const [rel, slots] of byPlan) {
     const doc = readPlan(ctx, rel);
     if (doc === null) { skipped.push(rel); continue; }
@@ -45,13 +45,19 @@ export function syncPlanSlots(ctx: Ctx, before: ReadonlyArray<Row>, after: Reado
       const held = new Set(slotsOf(doc.text, rel).keys()), mine = new Map([...slots].filter(([id]) => held.has(id))); // a task the document no longer holds has no lines to follow
       const r = setSlots(doc.text, rel, mine);
       if (r.changed > 0) { writeAtomicSafe(doc.file, r.text, { root: ctx.root }); tasks += r.changed; files++; }
+      for (const x of r.refused) refused.push(`${ident(keys.find((k) => plans.get(k) === rel && taskId(k) === x.id), 120)} (${x.why})`);
     } catch { skipped.push(rel); }
   }
-  return { tasks, files, skipped };
+  return { tasks, files, skipped, refused };
 }
-/** The line a schedule-changing command prints about the documents, or null when none changed. */
-export const planSlotsLine = (r: ReturnType<typeof syncPlanSlots>): string | null => (r.tasks || r.skipped.length
-  ? `${r.tasks ? `plan documents: owner and sprint lines of ${r.tasks} task${r.tasks === 1 ? '' : 's'} updated in ${r.files} file${r.files === 1 ? '' : 's'}` : 'plan documents: nothing updated'}${r.skipped.length ? `; ${r.skipped.length} could not be read or written: ${r.skipped.slice(0, 3).map((p) => oneLine(p, 120)).join(', ')}${r.skipped.length > 3 ? ', ...' : ''}` : ''}` : null);
+/** The line a schedule-changing command prints about the documents, or null when there is nothing to say. */
+export function planSlotsLine(r: ReturnType<typeof syncPlanSlots>): string | null {
+  if (!r.tasks && !r.skipped.length && !r.refused.length) return null;
+  const n = (k: number, w: string): string => `${k} ${w}${k === 1 ? '' : 's'}`, some = (l: readonly string[]): string => `${l.slice(0, 3).join(', ')}${l.length > 3 ? ', ...' : ''}`;
+  return [r.tasks ? `plan documents: owner and sprint lines of ${n(r.tasks, 'task')} updated in ${n(r.files, 'file')}` : 'plan documents: nothing updated',
+    ...(r.skipped.length ? [`${n(r.skipped.length, 'file')} left as ${r.skipped.length === 1 ? 'it is' : 'they are'} (gone, not UTF-8 text, or not safe to rewrite): ${some(r.skipped.map((p) => oneLine(p, 120)))}`] : []),
+    ...(r.refused.length ? [`${n(r.refused.length, 'task')} to edit by hand: ${some(r.refused)}`] : [])].join('; ');
+}
 
 /** Every plan task whose document states an owner or a sprint that the current schedule does not hold: one line each. A task whose document states neither is not judged. */
 export function planSlotMismatches(ctx: Ctx): string[] {
