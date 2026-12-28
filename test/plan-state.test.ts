@@ -125,3 +125,23 @@ test('a stated link that cannot move to the merged task is read again as the lin
     assert.match([...c.out, ...c.err].join('\n'), /error: NEEDS_DROPPED sp:w\/3 -> sp:w\/2/);
   }
 });
+
+test('a link to a removed task stays on it when the task it was merged into is later taken out too', async () => {
+  for (const mark of ['**Cancelled:** The client cut it.\n', '**Backlog:** Not now.\n']) {
+    const w = await makeWorld({ tickets: [] });
+    const body = (first: string, second: string): string => plan(task(1, first), task(2, second), task(3).replace('Consumes: none', 'Consumes: Task 2'));
+    const f = put(w, 'w', body('', ''));
+    await ingest(w, f);
+    put(w, 'w', body('', '**Removed:** Same work as sp:w/1\n'));
+    await ingest(w, f);
+    put(w, 'w', body(mark, '**Removed:** Same work as sp:w/1\n'));
+    await ingest(w, f); // takes Task 1 out; the link moved to it is still there
+    for (let i = 0; i < 2; i++) {
+      await ingest(w, f);
+      assert.deepEqual(edges(w), ['sp:w/3 > sp:w/2'], `load ${i + 1}: ${mark}`);
+      const c = await w.run(['check']);
+      assert.equal(c.code, 1, `load ${i + 1}: ${mark}`);
+      assert.match([...c.out, ...c.err].join('\n'), /error: NEEDS_DROPPED sp:w\/3 -> sp:w\/2/);
+    }
+  }
+});

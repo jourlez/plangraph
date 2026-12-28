@@ -168,10 +168,12 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
   for (const e of crossEdges) if (live(e)) link(e.consumer, e.producer);
   for (const m of merged) {
     const consumer = keyOf(m.id);
-    if (!known.has(m.to) || m.to === consumer || crossEdges.some((e) => e.consumer === consumer && e.producer === m.to)) continue;
-    // a link that would close a loop is not made: it stays on the removed task, as a link that could not move (src/commands/plan-state.ts), so `check` reports it
-    const loops = (p: string): boolean => live({ consumer, producer: p }) && reaches(p, consumer), producer = loops(m.to) ? m.from : m.to;
-    if (producer !== m.to) warnings.push(`task ${m.id}: Consumes names ${m.note}, merged into ${oneLine(m.to, 80)}, which already needs Task ${m.id} (the link is not moved: it would close a loop)`);
+    const gone = !known.has(m.to); // cancelled or parked since: the link has no live task to move to
+    if (m.to === consumer || crossEdges.some((e) => e.consumer === consumer && e.producer === m.to)) continue;
+    // a link that would close a loop, or whose target is gone, is not made: it stays on the removed task, as a link that could not move (src/commands/plan-state.ts), so `check` reports it
+    const loops = (p: string): boolean => live({ consumer, producer: p }) && reaches(p, consumer), producer = gone || loops(m.to) ? m.from : m.to;
+    if (gone) warnings.push(`task ${m.id}: Consumes names ${m.note}, merged into ${oneLine(m.to, 80)}, which is out of the plan too (plangraph check reports the link)`);
+    else if (producer !== m.to) warnings.push(`task ${m.id}: Consumes names ${m.note}, merged into ${oneLine(m.to, 80)}, which already needs Task ${m.id} (the link is not moved: it would close a loop)`);
     if (loops(producer)) continue;
     link(consumer, producer);
     crossEdges.push({ consumer, producer, kind: EDGE_KIND, note: oneLine(m.note, LIMITS.note), ...(m.lag ? { lag: m.lag } : {}) });
