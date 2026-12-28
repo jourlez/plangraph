@@ -140,6 +140,32 @@ The plan graph and the history tier share one database, and a tracker issue has 
 - **Parametrized.** Every value is a bound parameter. The SQL text is built only from constants: table names come from the kind registry (`lib/history/kinds.ts`), column names from its index columns, edge types from its edge enum. A kind, edge type, column or direction that is not in those lists raises `QueryError` naming the allowed values.
 - **Read-only.** A handle opened read-only is enough.
 
+#### The deployments alone, and how old the data is
+
+`plangraph trace ID --deployments` prints the same lines without the edges, for a caller that asks only what was deployed and when. `ID` is the resource id or the name of one app; a name that several resources have is answered with their ids (exit 1). An app with no record prints `none recorded` (exit 0). When more records exist than are shown, one line says so (`... 5 more deployments: use -v for the newest 100`). The last line is `refreshed:`, the last run of the two sources the answer reads:
+
+```
+refreshed: azure 2026-06-10T04:05Z (delta run, 2 errors); ado never refreshed
+```
+
+`lastRuns(db, sources)` (`lib/history/query-changes.ts`) reads it from the newest `source_run` row of each source: the finish time, `full` or `delta`, and how many errors that run reported; `never refreshed` when the source has no run. A run limited with `--unit` is a run of its source too, so the line says when the source last ran, not that every unit was read then. `--json` carries it as `refreshed`.
+
+#### Changes of a repository over a period
+
+`plangraph trace ID --changes --since DATE [--until DATE]` answers what changed in one repository: the commits whose date lies in the period and the pull requests that were opened or closed in it (`changes(db, idOrName, { from, to, limit })` in `lib/history/query-changes.ts`). `ID` is the repo id or the name of one repository (case ignored). The period runs from the first instant of `--since` to the last of `--until`, both `YYYY-MM-DD` in UTC; `--until` defaults to today.
+
+```
+changes of acme-api (azure-devops/acme/platform/acme-api) 2026-03-01 to 2026-03-31: 22 commits by 9 people, 3 pull requests
+by person:ben 6, person:ana 4, person:ci-bot 2
+  commit 2026-03-31 82813399 person:ci-bot: chore: bump build number to 1002 (2 files)
+  commit 2026-03-30 267bee61 person:cy: Bump Encryption to 2.2.0 (2 files) [jira:ACME-5]
+... 7 more commits: use -v for the newest 100, or ask for a shorter period
+  pr #2 completed opened 2026-03-19 closed 2026-03-23 person:ben: ACME-12: export files at rest -> main [jira:ACME-12]
+refreshed: git 2026-06-10T04:05Z (full run); ado 2026-06-09T03:20Z (full run)
+```
+
+The counts of the first line are exact. The second line names the people with the most commits (at most 10). Then the newest 15 commits and the 15 pull requests with the newest activity (100 each with `-v`), each with its author as a person id and the tracker keys it names (at most 3). Commits come from the git source and pull requests from the source of the repository's host, so `refreshed:` names `git` and `ado` or `github`. A repository with no change in the period is an answer (exit 0); an unknown one is exit 1. A commit that is no longer reachable is still listed, marked `[gone ...]`. What the answer cannot say: which lines changed (no diff is stored), and anything about a branch that was never pushed to the remote the git source reads.
+
 ## 4. Cost
 
 Measured on the generated acceptance dataset (8,000 tickets with 10 KB detail rows, 130,000 commits, 10,000 edges, 171 repos, 250 resources: about 156,000 rows, a 283 MB index), worst of four calls including the first, on a laptop with a local SSD:
@@ -153,6 +179,8 @@ Measured on the generated acceptance dataset (8,000 tickets with 10 KB detail ro
 | `impact` depth 4 around a repo | 15 ms |
 | `repoView`, `ticket` | 1 ms |
 | `coverage` | 50 ms |
+| `changes` of a repo, every commit (760) in the period | 1 ms |
+| `lastRuns` of four sources | under 1 ms |
 
 The tests assert one second for `find`, `trace` and `impact` under `CI_SLOW=1`. The index columns of the registry carry every lookup: edges by `from`, `to` and `type`, commits by repo and date, work items by key, repos and resources by name. No query needed another index. A text search reads the stored rows once per kind (`LIKE` over the row), which is why `find` is the slowest call and why it stops as soon as better ranks fill the page.
 

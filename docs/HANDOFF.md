@@ -433,7 +433,7 @@ They sit in `~/.claude/plugins/cache/plangraph-marketplace/plangraph/<version>/d
 | FORMAT.md | The file layout and record shapes of `.plangraph/` |
 | STABILITY.md | What is promised about files and command names |
 | DESIGN.md | Why the surface is 15 commands, 5 skills and 7 read-only MCP tools, with the evidence it rests on |
-| MCP.md | The seven MCP tools, safety, protocol notes, token cost |
+| MCP.md | The nine MCP tools, safety, protocol notes, token cost |
 | FORECAST.md, SOLVER.md, STALE.md, OPENITEMS.md | How forecasts, the schedule solver, staleness and open items work |
 | TEAM.md | Using it with a second teammate (merge conflicts, `maintain resolve`) |
 | TOKENS.md, BENCHMARK.md | Measured token costs and the benchmark behind the opt-in defaults |
