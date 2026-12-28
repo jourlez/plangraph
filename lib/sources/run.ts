@@ -43,6 +43,8 @@ export interface IngestInput {
   steps: readonly Step[];
   /** only the units with these ids (of any source) */
   units?: readonly string[];
+  /** true when `steps` holds every source plangraph has: only such a run can have seen everybody */
+  allSources?: boolean;
   dryRun: boolean;
   identity: IdentityStore;
   policy: IdentityPolicy;
@@ -174,11 +176,16 @@ export async function runIngest(input: IngestInput): Promise<IngestResult> {
   if (pass.unattributed) persons.push(unattributedRow(UNATTRIBUTED));
   const before = new Set(await replace.existingIds('person', 'person:'));
   const put = await replace.put('person', persons, { seen: at, source: 'plangraph', unit: 'identity', complete: true });
-  const keep = new Set(persons.map((p) => p.id)), vanished = [...before].filter((id) => !keep.has(id));
+  // a graph with people and no observations (the cache was deleted, or the repository was just cloned) knows only whom this run saw: until a run reads every source in full, a
+  // person is gone only when the pass says who they became, and no identity item is closed
+  const whole = input.allSources === true && only === undefined && result.failed === 0 && result.refusals.length === 0 && result.skipped.every((s) => s.kind === 'unconfigured') && [...covered.values()].every((c) => c.full);
+  const partial = input.identity.incomplete(before.size > 0, whole);
+  if (partial) say('identity: the people seen before are not all in the local cache, so nobody is marked gone for not being seen; `plangraph ingest source all --full` reads everybody again');
+  const keep = new Set(persons.map((p) => p.id)), vanished = [...before].filter((id) => !keep.has(id) && (!partial || pass.renames.has(id)));
   const gone = vanished.length > 0 ? await replace.markGone('person', vanished, at) : 0;
   const rewritten = await applyRenames(ctx, replace, pass.renames, at);
   if (put.added + put.changed + gone + rewritten.rows > 0) dataChanged = true;
-  covered.set('identity', { full: true, units: new Set() });
+  covered.set('identity', { full: !partial, units: new Set() });
   for (const d of pass.result.openItems) found.push({ draft: { class: d.class, subject: scrub(d.subject), text: scrub(d.text), needs: d.needs }, origin: { source: 'identity', unit: '' } });
   for (const old of pass.split) found.push({ draft: { class: 'gap', subject: `identity-split:${old}`, text: `rows that name ${old} may belong to more than one person, because identities that were one person are now kept apart`, needs: 'a full reload of the sources (plangraph ingest source all --full)' }, origin: { source: 'identity', unit: '' } });
   result.identity = { people: pass.persons.size, identities: Object.keys(state.resolved).length, renames: pass.renames.size, rows: rewritten.rows, split: pass.split.length };

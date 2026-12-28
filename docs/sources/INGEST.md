@@ -78,6 +78,8 @@ A failure while looking up the units named belongs to those units: a project of 
 
 Adapters get a person id from `ctx.person` while they map a row, before the final grouping is known (`lib/sources/identity-store.ts`). An identity that the last pass already grouped gets its final id at once. A new identity gets an id of its own (the slug of its name, `-2` for a second person of the same name). After the last source the pass (`lib/insight/identity.ts`, rules in docs/INSIGHT.md) groups every identity ever observed; a person id that changed because two identities turned out to be one is **renamed in every row** that names it (typed fields and `x` extensions alike; an edge is rewritten under its new id and the old one marked gone; lists that now name one person twice are folded). If an identity that was one person is split by a human override, the rows that name the shared id cannot be told apart: they are left as they are and a `gap` open item says to reload with `--full`. People who vanished are marked gone.
 
+When the graph holds people and the cache holds no observations (the cache folder was deleted, or the repository was just cloned), a run knows only whom it saw itself. Until a run reads everything, with `--unit` or for one source alike, nobody is marked gone for not being seen (only a person who became another one is) and no identity open item is closed; the run says so. `plangraph ingest source all --full` without an error ends that state.
+
 `identity.store_identifiers` (default false) decides what a `person` row holds. False: names and aliases only, and every email, login or id that would appear in a name, an alias or an open item is replaced by a hash (`#` and 8 hex). The observations the pass needs (names, emails, logins, ids) are kept in the git-ignored cache `cache/source-identities.json` (mode 0600), never in a row; delete the file to forget them.
 
 ## Caches
@@ -89,7 +91,7 @@ Both files live in `cache/`, which the graph's `.gitignore` excludes, mode 0600:
 | `source-watermarks.json` | what each adapter read last: Jira `updated` per project (`jira:TENANT:UNIT`), the refs of a clone (`git:REPO`, `docs:REPO`), the Azure DevOps pull request mark (`ado:ORG:UNIT`) |
 | `source-identities.json` | the identity observations and the last grouping |
 
-They are derived: deleting them costs a full read, never a wrong row. A run that finds a watermark reads only what is new; `--full` ignores them.
+They are derived: deleting them costs a full read (`plangraph ingest source all --full`; see "People" for the runs before it), never a wrong row. A run that finds a watermark reads only what is new; `--full` ignores them.
 
 A clone whose refs (names, tips, default branch) did not change since its mark is not read at all: its `git:REPO` mark ends in `#DIGEST.TIME`, and the clone is read again after 7 days so branch ages stay current. A history write that finds the store lock held by another process (a hook rebuilding the index) is retried.
 

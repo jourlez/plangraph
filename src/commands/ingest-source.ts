@@ -135,7 +135,7 @@ async function ingestSource(ctx: Ctx, args: Args<Opts>): Promise<number> {
   let result: IngestResult;
   try {
     result = await runIngest({
-      dir: ctx.dir, now: () => ctx.now(), steps, ...(units.length > 0 ? { units } : {}), dryRun: dry, identity, policy: parsed.identity, version: SERVER_VERSION, say: (l) => ctx.io.out(oneLine(l, 400)),
+      dir: ctx.dir, now: () => ctx.now(), steps, ...(units.length > 0 ? { units } : {}), allSources: src === 'all', dryRun: dry, identity, policy: parsed.identity, version: SERVER_VERSION, say: (l) => ctx.io.out(oneLine(l, 400)),
       writeCoverage(markdown) {
         const rel = `${coverageDir}/coverage.md`;
         fsx.mkdirp(coverageDir); fsx.write(rel, markdown);

@@ -17,7 +17,7 @@ const JUNK = new Set(['', 'undefined', 'null', 'unknown', 'n/a', 'none']);
 /** One stored observation: the fields resolveIdentities reads, without a commit count. */
 export interface StoredObservation { system: IdentityObservation['system']; name?: string; email?: string; login?: string; id?: string }
 /** What the caller keeps between runs. `resolved`: identity key -> person slug from the last pass (a person id is `person:<slug>`). */
-export interface IdentityState { v: 1; observations: StoredObservation[]; resolved: Record<string, string>; unattributed?: true }
+export interface IdentityState { v: 1; observations: StoredObservation[]; resolved: Record<string, string>; unattributed?: true; /** these observations are not everybody the graph names (see `incomplete`) */ partial?: true }
 export const emptyIdentityState = (): IdentityState => ({ v: 1, observations: [], resolved: {} });
 
 const text = (v: unknown, max = 300): string | undefined => (typeof v === 'string' && v.trim() !== '' && v.length <= max ? v : undefined);
@@ -32,7 +32,7 @@ export function readIdentityState(raw: unknown): IdentityState {
   }
   const resolved: Record<string, string> = Object.create(null) as Record<string, string>;
   if (r.resolved !== null && typeof r.resolved === 'object') for (const [k, v] of Object.entries(r.resolved)) if (typeof v === 'string' && /^[a-z0-9][a-z0-9._-]*$/.test(v)) resolved[k] = v;
-  return { v: 1, observations, resolved, ...(r.unattributed === true ? { unattributed: true as const } : {}) };
+  return { v: 1, observations, resolved, ...(r.unattributed === true ? { unattributed: true as const } : {}), ...(r.partial === true ? { partial: true as const } : {}) };
 }
 
 interface IdentityPass {
@@ -60,6 +60,9 @@ export interface IdentityStore {
   state(): IdentityState;
   /** Resolve every observation ever recorded into people and say which ids changed. Call once, after the last source. */
   pass(policy: IdentityPolicy): IdentityPass;
+  /** Whether the observations are fewer than what the graph was built from: the store started with none though the graph has people (`known`). Kept in the state, so later runs
+   *  that read only a part know it too, until a run that read everything (`whole`) settles it. */
+  incomplete(known: boolean, whole: boolean): boolean;
 }
 
 export function identityStore(initial: IdentityState = emptyIdentityState()): IdentityStore {
@@ -67,7 +70,7 @@ export function identityStore(initial: IdentityState = emptyIdentityState()): Id
   const resolved = new Map<string, string>(Object.entries(initial.resolved)); // identity key -> slug
   const assigned = new Map<string, string>(); // identity key -> id handed out in this run before any pass (a slug)
   const used = new Set<string>([...resolved.values()]);
-  let unattributed = initial.unattributed === true;
+  let unattributed = initial.unattributed === true, partial = initial.partial === true;
 
   const record = (o: IdentityObservation): StoredObservation => {
     const name = text(o.name), email = text(o.email), login = text(o.login), id = text(o.id);
@@ -93,7 +96,11 @@ export function identityStore(initial: IdentityState = emptyIdentityState()): Id
       const observations = [...seen.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, o]) => o);
       const out: Record<string, string> = {};
       for (const k of [...resolved.keys()].sort()) out[k] = resolved.get(k) as string;
-      return { v: 1, observations, resolved: out, ...(unattributed ? { unattributed: true as const } : {}) };
+      return { v: 1, observations, resolved: out, ...(unattributed ? { unattributed: true as const } : {}), ...(partial ? { partial: true as const } : {}) };
+    },
+    incomplete(known, whole): boolean {
+      partial = !whole && (partial || (known && initial.observations.length === 0));
+      return partial;
     },
     pass(policy): IdentityPass {
       const result = resolveIdentities([...seen.values()].map((o) => ({ system: o.system, name: o.name ?? '', ...(o.email !== undefined ? { email: o.email } : {}), ...(o.login !== undefined ? { login: o.login } : {}), ...(o.id !== undefined ? { id: o.id } : {}) })), policy.overrides, policy.config);

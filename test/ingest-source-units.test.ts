@@ -2,6 +2,7 @@
 // Git clones on disk are the only source (test/ingest-source-kit.ts).
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import { cleanup, idOf, reposOf, space } from './ingest-source-kit.ts';
 import type { Json } from './ingest-source-kit.ts';
@@ -48,4 +49,21 @@ test('a unit that is not there beside one that is: the one found loads, the othe
   assert.equal(none.code, 2);
   assert.match(none.err.join('\n'), /no unit local\/nope, local\/also in git: run with --dry-run to list the units/);
   assert.equal((await s.run(['ingest', 'source', 'git', '--unit', idOf(0), '--unit', 'bad\tid'])).code, 2);
+});
+
+test('without the cache folder a run of one unit keeps the people of the others, and so does the next one', async () => {
+  const s = await space(3), names = (): string[] => s.live('person').map((p) => p.display_name).sort(), everyone = ['Ana Torres', 'Ben Okafor', 'Cy Lindqvist', 'Test Author'];
+  assert.equal((await s.run(['ingest', 'source', 'git'])).code, 0);
+  assert.deepEqual(names(), everyone);
+  fs.rmSync(path.join(s.dir, 'cache'), { recursive: true, force: true });
+  const r = await s.run(['ingest', 'source', 'git', '--unit', idOf(0)]);
+  assert.equal(r.code, 0, r.err.join('\n'));
+  assert.deepEqual(names(), everyone);
+  assert.match(r.out.join('\n'), /plangraph ingest source all --full/);
+  assert.equal((await s.run(['ingest', 'source', 'git', '--unit', idOf(1)])).code, 0);
+  assert.deepEqual(names(), everyone);
+  const full = await s.run(['ingest', 'source', 'all', '--full']);
+  assert.equal(full.code, 0, full.err.join('\n'));
+  assert.doesNotMatch(full.out.join('\n'), /ingest source all --full/);
+  assert.deepEqual(names(), everyone);
 });

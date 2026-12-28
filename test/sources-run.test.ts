@@ -9,7 +9,7 @@ import { readHistory } from '../lib/history/index.ts';
 import { validateRow } from '../lib/history/validate.ts';
 import type { IdentityObservation, OpenItemDraft, Source, SourceRun, SourceUnit } from '../lib/sources/port.ts';
 import { historySink } from '../lib/sources/history-sink.ts';
-import { identityStore } from '../lib/sources/identity-store.ts';
+import { identityStore, readIdentityState } from '../lib/sources/identity-store.ts';
 import { aggregate, openItemRow, readOpenItems, reconcileOf, scrubber, sourceRunInput, sourceRunRow } from '../lib/sources/insight-rows.ts';
 import { runIngest } from '../lib/sources/run.ts';
 import type { IngestInput, Prepared, Skipped, Step } from '../lib/sources/run.ts';
@@ -301,6 +301,36 @@ test('a person who stops existing after two identities merge is marked gone, nev
   assert.equal(res.identity?.people, 1);
   assert.equal(res.identity?.renames, 2);
   assert.equal(res.unchanged, false);
+});
+
+test('without the identity cache a partial run keeps the people and the identity items it did not see, and so do the runs after it, until everything is read again', async () => {
+  const r = rig(), ana: IdentityObservation = { system: 'git', name: 'Ana Torres', email: 'ana@acme.example' }, ben: IdentityObservation = { system: 'git', name: 'Ben Okafor', email: 'ben@acme.example' };
+  const names = (): string[] => r.rows('person').filter((p) => p.gone === undefined).map((p) => p.display_name).sort();
+  const item = (): string => r.rows('open_item').find((i) => i.subject === 'identity-split:person:x')?.status;
+  await r.go([namers('n', { a: [ana], b: [ben] })]);
+  await historySink(r.dir, { mergeKinds: [] }).put('open_item', [openItemRow({ id: 'oi-gap-1', class: 'gap', text: 't', needs: 'n', subject: 'identity-split:person:x', opened: T(0), owner: null, status: 'open', closed_reason: null, closed_at: null }, { source: 'identity', unit: '' })], { seen: T(0), source: 'plangraph', unit: 'seed', complete: false });
+  // the cache is gone; what the runs keep in it is read back as the command does
+  let cache: unknown = null;
+  const go = async (people: Record<string, IdentityObservation[]>, over: Partial<IngestInput>): Promise<void> => { const identity = identityStore(readIdentityState(cache)); await r.go([namers('n', people)], { identity, ...over }); cache = JSON.parse(JSON.stringify(identity.state())); };
+  await go({ a: [ana], b: [ben] }, { units: ['a'], allSources: true });
+  assert.deepEqual([names(), item()], [['Ana Torres', 'Ben Okafor'], 'open'], 'a run of one unit');
+  assert.match(r.lines.join('\n'), /plangraph ingest source all --full/);
+  await go({ a: [ana] }, { units: ['a'], allSources: true });
+  assert.deepEqual([names(), item()], [['Ana Torres', 'Ben Okafor'], 'open'], 'the cache is there again, but holds only what one unit named');
+  await go({ a: [ana] }, {});
+  assert.deepEqual([names(), item()], [['Ana Torres', 'Ben Okafor'], 'open'], 'a run of one source of several');
+  await go({ a: [ana] }, { allSources: true });
+  assert.deepEqual([names(), item()], [['Ana Torres'], 'closed'], 'every source was read in full: who is not there is gone');
+  assert.equal('partial' in (cache as object), false);
+});
+
+test('an incomplete identity cache still marks a person gone who became another one', async () => {
+  const r = rig(), policy = { ...POLICY, config: { domains: ['acme.example'] } };
+  await r.go([namers('n', { u: [{ system: 'git', name: 'A. Torres', email: 'atorres@acme.example' }, { system: 'git', name: 'Ben Okafor', email: 'ben@acme.example' }] })], { policy });
+  const identity = identityStore();
+  await r.go([namers('n', { u: [{ system: 'git', name: 'A. Torres', email: 'atorres@acme.example' }, { system: 'tracker', name: 'Zed Other', id: 'z' }] })], { policy, identity });
+  await r.go([namers('n', { u: [{ system: 'directory', name: 'Zed Other', email: 'atorres@acme.example', id: 'z' }] })], { policy, identity });
+  assert.deepEqual(r.rows('person').filter((p) => p.gone === undefined).map((p) => p.id).sort(), ['person:ben-okafor', 'person:zed-other']);
 });
 
 test('an observation with nothing to tell people apart is the unattributed person, written once', async () => {
