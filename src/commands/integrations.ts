@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { openStore } from '../../lib/planstore.ts';
 import type { Kind } from '../../lib/planstore.ts';
-import { oneLine } from '../../lib/sanitize.ts';
+import { ident, oneLine } from '../../lib/sanitize.ts';
 import { assertInside } from '../../lib/fsafe.ts';
 import { readCapped } from '../../lib/jsonl.ts';
 import { regexSafe } from '../../lib/regexsafe.ts';
@@ -215,8 +215,9 @@ async function spIngestOne(ctx: Ctx, args: IngestArgs, again?: Set<string>): Pro
     spWrite(ctx, Object.entries(names).map(([k, kind]) => [kind, r[k as keyof typeof names], existing[k]] as [Kind, Rec[], Rec[]])); // k is a key of names; ingestPlan returns one record list per name
     const p = r.report, n = (k: number, w: string) => `${k} ${w}${k === 1 ? '' : 's'}`, extra: string[] = [];
     const marks = (await import('./plan-state.ts')).applyPlanStates(ctx, p.states, p.restored); // after the write: the marked tasks leave the plan as record drop would take them out
-    if (marks.dropped) extra.push(`took ${n(marks.dropped, 'task')} out of the plan (the text marks ${marks.dropped === 1 ? 'it' : 'them'} removed, cancelled or parked)`);
-    if (marks.restored) extra.push(`restored ${n(marks.restored, 'task')} whose mark is gone (run the same command again to read ${marks.restored === 1 ? 'its' : 'their'} links)`);
+    const out1 = marks.dropped.length, back1 = marks.restored.length, keysOf = (ks: readonly string[]): string => ks.map((k) => ident(k, 120)).join(', ');
+    if (out1) extra.push(`took ${n(out1, 'task')} out of the plan (the text marks ${out1 === 1 ? 'it' : 'them'} removed, cancelled or parked)`);
+    if (back1) extra.push(`restored ${n(back1, 'task')} whose mark is gone (run the same command again to read ${back1 === 1 ? 'its' : 'their'} links)`);
     if (marks.moved) extra.push(`moved ${n(marks.moved, 'link')} to the task a removed one was merged into`);
     if (marks.unmoved) extra.push(`${n(marks.unmoved, 'link')} could not move (plangraph check lists ${marks.unmoved === 1 ? 'it' : 'them'})`);
     if (p.unclassified) extra.push(`${n(p.unclassified, 'unclassified ledger line')} (first: line ${p.firstUnclassified})`);
@@ -228,6 +229,13 @@ async function spIngestOne(ctx: Ctx, args: IngestArgs, again?: Set<string>): Pro
     if (p.xrefs) extra.push(`${n(p.xrefs, 'xref')} (tracked_by)`);
     if (p.warnings.length) extra.push(n(p.warnings.length, 'warning') + (V ? '' : ' (-v lists them)'));
     out(`ingested ${oneLine(p.key, 120)}: ${p.tasks} tasks, ${p.edges} edges, ${p.findings} findings${p.ledger || lo !== undefined || V ? `, ${p.statuses} statuses from ledger` : ''}${p.ledger || (lo === undefined && !V) ? '' : ` (${lo === 'none' ? '--ledger none' : 'no ledger found'}: ${p.kept ? `kept the previous impl_status of ${n(p.kept, 'task')}` : 'no impl_status set'}; plan checkboxes are never read as progress)`}${extra.length ? `; ${extra.join('; ')}` : ''}`);
+    if (out1) out(`out of the plan: ${keysOf(marks.dropped)}`);
+    if (back1) out(`restored: ${keysOf(marks.restored)}`);
+    for (const x of marks.ignored) out(`mark ignored: ${ident(x.key, 120)} stays in the plan (${x.why})`);
+    for (const x of marks.left) { // not moved back by itself: a link of the text is read again from its plan, one recorded by hand is the owner's to move
+      const [c, pr] = x.producer === x.now ? [x.consumer, x.was] : [x.was, x.producer];
+      out(`link not moved back: ${ident(x.consumer, 120)} needs ${ident(x.producer, 120)} (it was a link of ${ident(x.was, 120)}${x.stated ? '; its plan states it: ingest that plan again' : x.now === null ? '' : `; to move it: plangraph record link needs ${ident(c, 120)} ${ident(pr, 120)}, then plangraph record link needs ${ident(x.consumer, 120)} ${ident(x.producer, 120)} --remove`})`);
+    }
     for (const x of p.problems) out(`${x.code} ${oneLine(x.key, 120)}: ${oneLine(x.detail, 300)}`);
     for (const w of discovery) out(`warning: ${oneLine(w, 300)}`);
     if (p.seededWithPoints && owner !== undefined && sprintArg !== undefined) out(`warning: seeded ${n(p.seeded, 'task')} for ${oneLine(owner, 80)} in sprint ${+(sprintArg as string)}: ${n(p.seededPoints, 'story point')} (capacity is not checked here)`); // seeded only when --sprint was given

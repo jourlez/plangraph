@@ -7,7 +7,8 @@ import path from 'node:path';
 import { makeWorld } from './helpers/world.ts';
 import type { World } from './helpers/world.ts';
 import { parsePlan } from '../lib/integrations/superpowers.ts';
-import { readStoreAt } from '../lib/planstore.ts';
+import { marksOf } from '../lib/plan-marks.ts';
+import { openStore, readStoreAt } from '../lib/planstore.ts';
 
 const task = (n: number, body = '', sprint = n): string => `### Task ${n}: t${n}\n\n**Assignee:** Ana\n**Sprint:** ${sprint}\n${body}Points: 1\n\n**Interfaces:**\n- Consumes: none\n- Produces: nothing\n\n- [ ] **Step 1: x**\n\n`;
 const plan = (...tasks: string[]): string => `# P Plan\n\n**Goal:** g\n\n${tasks.join('')}`;
@@ -115,6 +116,7 @@ test('a finished task is never taken out, so a link to it is never reported', as
   const f = put(w, 'w', plan(task(1, '**Removed:** Done in the tracker.\n'), task(2).replace('Consumes: none', 'Consumes: Task 1')));
   const out = await ingest(w, f);
   assert.doesNotMatch(out, /took 1 task out/);
+  assert.match(out, /^mark ignored: sp:w\/1 stays in the plan \(the task is finished\)$/m);
   assert.deepEqual(keys(w), ['sp:w/1', 'sp:w/2']);
   const c = await w.run(['check']);
   assert.doesNotMatch([...c.out, ...c.err].join('\n'), /NEEDS_DROPPED/);
@@ -212,4 +214,75 @@ test('a merge that would close a loop through another plan leaves the link on th
     put(w, 'w', plan(task(1), task(2, SAME)));
     for (let i = 0; i < 2; i++) { await ingest(w, f); await ingest(w, g); assert.deepEqual(edges(w), ['sp:w/1 > sp:x/1', 'sp:x/1 > sp:w/2']); assert.equal(await failing(w), true); }
   }
+});
+
+const marked = (w: World): string[] => [...marksOf(readStoreAt(w.dir).readKind('meta', { defaults: false })).keys()];
+
+test('a chain of merges is followed to its last task in one load; the keys taken out are named', async () => {
+  const w = await makeWorld({ tickets: [] });
+  const body = (first: string, second: string): string => plan(text(1, { body: first }), text(2, { body: second }), text(3, { consumes: 'Task 2' }), task(4), task(5));
+  const f = put(w, 'w', body('', ''));
+  await ingest(w, f);
+  assert.equal((await w.run(['record', 'link', 'needs', 'sp:w/5', 'sp:w/2'])).code, 0);
+  put(w, 'w', body('**Removed:** Same work as Task 4\n', SAME));
+  assert.match(await ingest(w, f), /^out of the plan: sp:w\/1, sp:w\/2$/m);
+  for (let i = 0; i < 3; i++) { assert.deepEqual(edges(w), ['sp:w/3 > sp:w/4', 'sp:w/5 > sp:w/4'], `load ${i + 1}`); assert.equal(await failing(w), false); await ingest(w, f); }
+  assert.match(await w.text(['ticket', 'sp:w/2']), /its links moved to sp:w\/4/);
+});
+
+test('two tasks merged into each other keep their links, and the check fails', async () => {
+  const w = await makeWorld({ tickets: [] });
+  const body = (a: string, b: string): string => plan(text(1, { body: a }), text(2, { body: b }), text(3, { consumes: 'Task 2' }));
+  const f = put(w, 'w', body('', ''));
+  await ingest(w, f);
+  put(w, 'w', body('**Removed:** Same work as Task 2\n', SAME));
+  for (let i = 0; i < 3; i++) { await ingest(w, f); assert.deepEqual(edges(w), ['sp:w/3 > sp:w/2']); assert.equal(await failing(w), true); }
+});
+
+test('record drop and its undo forget the mark, so a task dropped by hand never comes back', async () => {
+  for (const step of ['undo', 'drop', 'ingest']) {
+    const w = await makeWorld({ tickets: [] });
+    const f = put(w, 'w', plan(task(1), task(2, CUT)));
+    await ingest(w, f);
+    assert.deepEqual(marked(w), ['sp:w/2']);
+    const stale = readStoreAt(w.dir).readKind('meta', { defaults: false }) as Array<Record<string, unknown>>;
+    assert.equal((await w.run(['record', 'drop', 'sp:w/2', '--undo'])).code, 0);
+    assert.deepEqual(marked(w), [], 'the undo deletes the row');
+    put(w, 'w', plan(task(1), task(2)));
+    if (step !== 'undo') openStore({ dir: w.dir, root: w.root }).writeKind('meta', stale as never); // a row left by an older version
+    if (step === 'ingest') { await ingest(w, f); assert.deepEqual(marked(w), [], 'a live task with no mark in the text keeps no row'); assert.deepEqual(keys(w), ['sp:w/1', 'sp:w/2']); }
+    assert.equal((await w.run(['record', 'drop', 'sp:w/2', '--reason', 'by hand'])).code, 0);
+    assert.deepEqual(marked(w), [], step);
+    for (let i = 0; i < 2; i++) { await ingest(w, f); assert.deepEqual(keys(w), ['sp:w/1'], step); }
+  }
+});
+
+test('taking a merge mark out lists every link that stays on the merge target', async () => {
+  const w = await makeWorld({ tickets: [] });
+  const body = (m: string): string => plan(task(1), text(2, { body: m }), task(3), text(4, { consumes: 'Task 2' }), task(5));
+  const f = put(w, 'w', body(''));
+  await ingest(w, f);
+  assert.equal((await w.run(['record', 'link', 'needs', 'sp:w/3', 'sp:w/2', '--why', 'x'.repeat(118)])).code, 0);
+  assert.equal((await w.run(['record', 'link', 'needs', 'sp:w/2', 'sp:w/5'])).code, 0);
+  put(w, 'w', body(SAME));
+  await ingest(w, f);
+  assert.deepEqual(edges(w), ['sp:w/1 > sp:w/5', 'sp:w/3 > sp:w/1', 'sp:w/4 > sp:w/1']);
+  put(w, 'w', body(''));
+  const out = await ingest(w, f);
+  assert.match(out, /^restored: sp:w\/2$/m);
+  assert.deepEqual(out.split('\n').filter((l) => l.startsWith('link not moved back')).sort(), [
+    'link not moved back: sp:w/1 needs sp:w/5 (it was a link of sp:w/2; to move it: plangraph record link needs sp:w/2 sp:w/5, then plangraph record link needs sp:w/1 sp:w/5 --remove)',
+    'link not moved back: sp:w/3 needs sp:w/1 (it was a link of sp:w/2; to move it: plangraph record link needs sp:w/3 sp:w/2, then plangraph record link needs sp:w/3 sp:w/1 --remove)']);
+  assert.deepEqual(edges(w), ['sp:w/1 > sp:w/5', 'sp:w/3 > sp:w/1', 'sp:w/4 > sp:w/2'], 'the link of the text is read again in the same load');
+});
+
+test('a marked task whose row is too large for a tombstone stays, and the line says so', async () => {
+  const w = await makeWorld({ tickets: [] });
+  const f = put(w, 'w', plan(task(1), task(2)));
+  await ingest(w, f);
+  const store = openStore({ dir: w.dir, root: w.root }), rows = store.readKind('ticket', { defaults: false }) as Array<Record<string, unknown>>;
+  store.writeKind('ticket', rows.map((r) => (r.key === 'sp:w/2' ? { ...r, unlinked: Array.from({ length: 330 }, (_, i) => `sp:other/${1000 + i}-long`) } : r)) as never);
+  put(w, 'w', plan(task(1), task(2, CUT)));
+  assert.match(await ingest(w, f), /^mark ignored: sp:w\/2 stays in the plan \(its row is too large to keep as a tombstone \(over 6000 characters\)\)$/m);
+  assert.deepEqual(keys(w), ['sp:w/1', 'sp:w/2']);
 });

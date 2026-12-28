@@ -53,9 +53,9 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
   // a task dropped with `record drop` has a tombstone (a refs row in state dropped) and no ticket: the document may still hold its section, and re-reading the document must not bring it back
   const tombstoned = new Set(ex.refs.filter((r) => (r as { state?: unknown }).state === 'dropped').map((r) => String(r.key)));
   const inDocument = new Set(plan.tasks.map((t) => t.id)); // the ledger may still name a dropped task
-  // the marks of the text (src/commands/plan-state.ts applies them after this ingest is written): the marked tasks, and the tombstones made from a mark that the text no longer carries
-  const marks = (existing as { marks?: PlanMarks }).marks ?? new Map(), byPlan = new Set([...tombstoned].filter((k) => marks.has(k)));
-  const states = plan.tasks.flatMap((t) => (t.state ? [{ key: keyOf(t.id), ...t.state }] : [])), restored = plan.tasks.filter((t) => !t.state && byPlan.has(keyOf(t.id))).map((t) => keyOf(t.id));
+  // the marks of the text (src/commands/plan-state.ts applies them after this ingest is written): the marked tasks, and the tasks with a stored mark that the text no longer carries
+  const marks: PlanMarks = (existing as { marks?: PlanMarks }).marks ?? new Map();
+  const states = plan.tasks.flatMap((t) => (t.state ? [{ key: keyOf(t.id), ...t.state }] : [])), restored = plan.tasks.filter((t) => !t.state && marks.has(keyOf(t.id))).map((t) => keyOf(t.id));
   const inText = plan.tasks; // with the dropped tasks: what they produce is still named by the text of others
   if (tombstoned.size) plan = { ...plan, tasks: plan.tasks.filter((t) => !tombstoned.has(keyOf(t.id))) };
   const ids = new Set(plan.tasks.map((t) => t.id)), order = new Map(inText.map((t, i) => [t.id, i]));

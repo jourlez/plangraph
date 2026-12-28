@@ -7,7 +7,7 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 ### Added
 
 - `record link needs --from FILE [--dry-run]`: add or remove many plan links with one command and one index update. FILE is a JSON array of `{"consumer","producer","why","lag","remove"}`. When one entry is wrong (an unknown ticket, a repeated pair, a link that would close a loop, a removal of a link that is not there) nothing is written and every wrong entry is listed. The ordering rules the new links break in the current schedule are listed, also by `--dry-run`.
-- `ingest plan` reads `**Removed:**`, `**Cancelled:**` and `**Backlog:**` on a task: the task leaves the plan and its schedule slot as `record drop` would take it out. A task removed as the same work as another (`Same work as KEY`, `Merged into sp:SLUG/ID`) hands its links to that task. Taking the line out restores the task.
+- `ingest plan` reads `**Removed:**`, `**Cancelled:**` and `**Backlog:**` on a task: the task leaves the plan and its schedule slot as `record drop` would take it out, and its key is printed. The mark is one unindented line before the task's Files, Interfaces and first step, with a reason; the same words elsewhere are a warning. A task removed as the same work as another (`Same work as Task 1`, `Same work as KEY`, `Merged into sp:SLUG/ID`) hands its links to that task, through a chain of merges too. Taking the line out restores the task and lists the links that stay on the other one.
 
 ### Changed
 
@@ -17,7 +17,7 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 - `ingest plan`: a task's Consumes text is read in full. A later task of the same plan is a dependency like an earlier one (before, it made no link); a task of another plan (`sp:SLUG/ID`) and a tracker key written there become links, as on an `**Extends:**` line; `Tasks 1, 2 and 4 to 6` names every task of the list, and a number that may be a task or a count (`Task 2, 3 helpers`) is a warning; the text in brackets after a reference is the reason of the link, and references inside brackets are read only where the text around them names none; words that say there is no dependency (`independent of Task 4`, `Task 4 is not needed`) drop the references they govern. A reference or a backticked name that would close a loop, also with a stored link the plan did not write, makes no link; it is printed, like a reference that names nothing known, when the plan is read, without `-v`.
 - `ingest plan DIR` reads a second time the plans that named a task of a plan read after them, so a reference to another plan of the folder is linked whichever file is read first. A link read from a backticked name can still be left out, with a warning, when a stored link of a plan updated later in the same run would close a loop with it; a second run links it.
 - A plan named by its full file name (`sp:LONG-FILE-NAME/ID`) resolves to its shortened key, in Consumes and in `**Extends:**`.
-- `check`: `NEEDS_DROPPED` is an error (exit 1) while the task that needs a dropped one is scheduled and open. It was a note. A link the plan text states on a dropped task is kept, so the check keeps failing until the text changes.
+- `check`: `NEEDS_DROPPED` is an error (exit 1) while the task that needs a dropped one is scheduled and open. It was a note. A link the plan text states on a dropped task, in any form (a task number, a key, a tracker key, a backticked name, `**Extends:**`), is kept, so the check keeps failing until the text changes.
 
 ### Fixed
 
