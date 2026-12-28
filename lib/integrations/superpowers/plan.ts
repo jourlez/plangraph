@@ -76,6 +76,8 @@ const JIRA_KEY = /^[A-Z][A-Z0-9_]{0,23}-\d{1,9}$/;
 const REPO_ID = /^(?:repo:)?[a-z0-9][a-z0-9._-]{0,59}$/;
 const PERSON_ID = /^[\p{L}\p{N}][\p{L}\p{N}._ -]{0,79}$/u; // letters of any script (Josué, Zoë), digits, space, . _ -
 const STATE_KIND: Readonly<Record<string, PlanState['kind']>> = { removed: 'removed', cancelled: 'cancelled', canceled: 'cancelled', backlog: 'parked', parked: 'parked' };
+/** A reason without the brackets, code marks, emphasis, quotes and stops around it: `(none)`, `_none_.`. Two scans, no backtracking. */
+const unwrap = (s: string): string => { const out = (c: string | undefined): boolean => c !== undefined && '()[]`*_"\'. '.includes(c); let a = 0, b = s.length; while (a < b && out(s[a])) a++; while (b > a && out(s[b - 1])) b--; return s.slice(a, b); };
 const MERGED = new RegExp(`^(same work as|merged into|duplicate of|replaced by|moved to)\\s+(?:\`?Task\\s+(${ID})|\`?([^\\s\`,;()]+))`, 'i');
 /** The task a mark's reason hands the links to: a reason that starts with `Same work as KEY` (or one of the other four forms) names it as a task of this plan (`Task 1`, or its bare id when it has a letter),
  *  a task of another plan or a tracker key. Read once every task id is known. A form that names nothing usable is a warning: the links of the task stay on it. */
@@ -201,7 +203,7 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
     const sm = inMeta ? RX.state.exec(l) : null;
     if (sm) { // both groups are not optional, and the label is one of the five STATE_KIND holds
       const label = sm[1] as string, reason = oneLine((sm[2] as string).trim(), 200); mode = null;
-      if (RX.noState.test(reason)) warnings.push(`${where}: the **${label}:** line (line ${i + 1}) is not a mark: it gives no reason (the task stays in the plan)`);
+      if (RX.noState.test(unwrap(reason))) warnings.push(`${where}: the **${label}:** line (line ${i + 1}) is not a mark: it gives no reason (the task stays in the plan)`);
       else task.state = { kind: STATE_KIND[label.toLowerCase()] as PlanState['kind'], reason };
       continue;
     }

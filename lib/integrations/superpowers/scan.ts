@@ -78,7 +78,7 @@ export const RX = {
   coverage: /^\s*(?:[-*]\s+)?\*\*Spec coverage(?:[ \t]*\([^)]{0,40}\))?:\*\*\s*(.*)$/i, // an optional `(...)` suffix: `**Spec coverage (this part):**`
   state: /^\*\*(Removed|Cancelled|Canceled|Backlog|Parked):\*\*\s*(.*)$/i, // a task the plan text takes out of the plan, its reason after the label: read only in the task's metadata (parsePlan)
   stateShaped: /^\s*(?:(?:[-*+>]|\d+[.)])\s+)?\*\*(Removed|Cancelled|Canceled|Backlog|Parked):\*\*/i, // the same label anywhere else (indented, in a list, in a step): a warning, never a mark
-  noState: /^(?:(?:none|no|n\/a)(?:\s*[-.,;:(–—].*)?|[-–—.]*)$/i, // `**Removed:** none`: nothing was removed (`No longer needed` is a reason)
+  noState: /^(?:(?:none|nothing|no|n\/a|not applicable|tbd)(?: yet)?(?:\s*[-.,;:(–—].*)?|[-–—.]*)$/i, // `**Removed:** none`: nothing was removed (`No longer needed` is a reason); tested on the reason without the marks of unwrap
   workStart: /^\s*(?:[-*+]\s+)?(?:\[[ xX]\]\s|(?:\*\*)?Step\s+\d)/, // the first step or checkbox of a task: its metadata ends here
   label: /^\*\*[A-Za-z][\w ]{0,30}:\*\*/,
   taskShaped: /^#{2,4}\s+\S+\s+[A-Za-z]?\d/,
