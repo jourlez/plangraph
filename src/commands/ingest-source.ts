@@ -1,10 +1,12 @@
-// plangraph ingest source SRC [--unit ID] [--full] [--dry-run] [--root PATH]...: read a configured source (jira, git, docs, openapi, catalog, symbols, confluence, sharepoint, ado, azure, entra, or all of them) read-only into the history
+// plangraph ingest source SRC [--unit ID]... [--full] [--dry-run] [--root PATH]...: read a configured source (jira, git, docs, openapi, catalog, symbols, confluence, sharepoint, ado, azure, entra, or all of them) read-only into the history
 // tier (docs/sources/INGEST.md). Settings are the `sources` and `identity` keys of config.json (docs/sources/CONFIG.md); a service is read only for a target `plangraph setup connect`
 // trusted (the Jira site, `ado:ORG`, `azure:GUID`, `entra:GUID`), with the user's own credentials; git and docs read clones from disk. The orchestration is lib/sources/run.ts: per source
 // a `source_run` row, the merged `open_item` register, the identity pass (people, and renamed person ids in the rows), `coverage.md`, and a rebuilt index.
 // Watermarks (what each adapter read last) and the identity observations live in the git-ignored cache (cache/source-watermarks.json, cache/source-identities.json, 0600); --full ignores the
-// watermarks. --dry-run lists the units each source would load (planning reads the source's catalogue, never a row of data) and writes nothing. Exit: 0 ok, 1 a unit failed or a count did not
-// reconcile, 2 bad usage or config, 3 a source that cannot be used here (no credential), 4 a target that is not trusted.
+// watermarks. --dry-run lists the units each source would load (planning reads the source's catalogue, never a row of data) and writes nothing. --unit is repeatable: the units named load in
+// one run, and a source that can find them without listing everything does (lib/sources/port.ts `plan`).
+// Exit: 0 ok, 1 a unit failed, a count did not reconcile or a unit named was not found beside others that were, 2 bad usage or config, 3 a source that cannot be used here (no credential),
+// 4 a target that is not trusted.
 import fs from 'node:fs';
 import path from 'node:path';
 import { readCapped } from '../../lib/jsonl.ts';
@@ -35,8 +37,8 @@ import { writeScopeSnapshot } from './scope-snapshot.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
-type Opts = { unit?: string; full?: boolean; 'dry-run'?: boolean; root?: string[]; verbose?: boolean }; // verbose: the global option
-const USAGE = 'usage: plangraph ingest source jira|git|docs|openapi|catalog|symbols|confluence|sharepoint|ado|github|azure|entra|all [--unit ID] [--full] [--dry-run] [--root PATH]...';
+type Opts = { unit?: string[]; full?: boolean; 'dry-run'?: boolean; root?: string[]; verbose?: boolean }; // verbose: the global option
+const USAGE = 'usage: plangraph ingest source jira|git|docs|openapi|catalog|symbols|confluence|sharepoint|ado|github|azure|entra|all [--unit ID]... [--full] [--dry-run] [--root PATH]...';
 const MARKS = 'source-watermarks.json', IDENTITIES = 'source-identities.json';
 const UNIT = /^[\x20-\x7e]{1,300}$/;
 const MAX_CACHE = 256 * 1024 * 1024;
@@ -81,9 +83,9 @@ function say(ctx: Ctx, r: IngestResult, verbose: boolean): void {
 }
 
 async function ingestSource(ctx: Ctx, args: Args<Opts>): Promise<number> {
-  const [src] = args.positionals, { unit, full = false, 'dry-run': dry = false } = args.values, rootArgs = args.values.root ?? [];
+  const [src] = args.positionals, { full = false, 'dry-run': dry = false } = args.values, rootArgs = args.values.root ?? [], units = [...new Set(args.values.unit ?? [])];
   if (src === undefined || !(src === 'all' || (SOURCE_IDS as readonly string[]).includes(src))) throw usage(USAGE);
-  if (unit !== undefined && !UNIT.test(unit)) throw usage('--unit: a unit id of printable characters (at most 300)');
+  if (units.some((u) => !UNIT.test(u))) throw usage('--unit: a unit id of printable characters (at most 300)');
   if (rootArgs.length > 0 && !(src === 'git' || src === 'docs' || src === 'all')) throw usage('--root goes with git, docs or all: they read clones on disk');
   needBrain(ctx);
   const parsed = parseSourcesConfig(ctx.config());
@@ -110,7 +112,7 @@ async function ingestSource(ctx: Ctx, args: Args<Opts>): Promise<number> {
   let result: IngestResult;
   try {
     result = await runIngest({
-      dir: ctx.dir, now: () => ctx.now(), steps, ...(unit !== undefined ? { unit } : {}), dryRun: dry, identity, policy: parsed.identity, version: SERVER_VERSION, say: (l) => ctx.io.out(oneLine(l, 400)),
+      dir: ctx.dir, now: () => ctx.now(), steps, ...(units.length > 0 ? { units } : {}), dryRun: dry, identity, policy: parsed.identity, version: SERVER_VERSION, say: (l) => ctx.io.out(oneLine(l, 400)),
       writeCoverage(markdown) {
         const rel = `${coverageDir}/coverage.md`;
         fsx.mkdirp(coverageDir); fsx.write(rel, markdown);
@@ -129,7 +131,8 @@ async function ingestSource(ctx: Ctx, args: Args<Opts>): Promise<number> {
     if (e instanceof HistoryError) throw dataError(`history: ${oneLine(e.message, 300)}`, 'run `plangraph check` to see which row or shard it is');
     throw e;
   }
-  if (result.noUnit) throw usage(`no unit ${oneLine(unit as string, 80)} in ${src === 'all' ? 'any source' : src}: run with --dry-run to list the units`);
+  const where = src === 'all' ? 'any source' : src;
+  if (result.noUnit) throw usage(`no unit ${units.map((u) => oneLine(u, 80)).join(', ')} in ${where}: run with --dry-run to list the units`);
   if (src !== 'all') {
     const s = result.skipped[0];
     if (s?.kind === 'unconfigured') throw usage(`${src}: ${oneLine(s.reason, 300)} (docs/sources/CONFIG.md)`);
@@ -137,16 +140,17 @@ async function ingestSource(ctx: Ctx, args: Args<Opts>): Promise<number> {
     if (s?.kind === 'unavailable') throw new PlangraphError('ENV', `${src}: ${oneLine(s.reason, 300)}`, { hint: '`plangraph setup doctor`' });
   }
   say(ctx, result, Boolean(args.values.verbose));
+  for (const u of result.missing) ctx.io.out(`no unit ${oneLine(u, 80)} in ${where}: run with --dry-run to list the units`);
   if (!result.dryRun && (src === 'jira' || src === 'all') && result.failed === 0) { const w = writeDerivedHistory(ctx); if (w) ctx.io.out(`sprint history: ${w} (finished sprints for the forecast; a row you wrote is kept)`); if (writeScopeSnapshot(ctx)) ctx.io.out('scope snapshot: today\'s row written to runs/scope/ (the burn-up fills from the daily rows)'); await refreshPlanStatus(ctx); }
   const refused = result.refusals.length + result.skipped.filter((s) => s.kind === 'refused').length, unusable = result.skipped.filter((s) => s.kind === 'unavailable').length;
   ctx.io.data?.({
-    dry_run: result.dryRun, unchanged: result.unchanged, failed: result.failed + unusable, refused,
+    dry_run: result.dryRun, unchanged: result.unchanged, failed: result.failed + unusable, refused, missing_units: result.missing,
     sources: result.sources.map((s) => ({ source: s.source, mode: s.mode, units: s.units, rows_read: s.units.reduce((n, u) => n + u.fetched, 0), written: s.written, open_items: s.openItems, errors: s.errors, reconcile: s.reconcile })),
     planned: result.planned.map((p) => ({ source: p.source, units: p.units.map((u) => u.id) })),
     skipped: result.skipped.map((s) => ({ source: s.source, kind: s.kind, reason: s.reason })), refusals: result.refusals,
     identity: result.identity, coverage: result.coverage,
   }, { next: result.dryRun ? [] : ['plangraph check', 'plangraph maintain build'] });
-  return refused > 0 ? 4 : result.failed + unusable > 0 ? 1 : 0;
+  return refused > 0 ? 4 : result.failed + unusable + result.missing.length > 0 ? 1 : 0;
 }
 
 /** Rebuilds the index under the store lock, waiting out a session hook that is rebuilding it: everything was already saved, so only this step is retried. */
@@ -168,7 +172,7 @@ async function refreshPlanStatus(ctx: Ctx): Promise<void> {
 export const commands: CommandMap = {
   'ingest source': {
     run: ingestSource as never, positionals: [1, 1], writes: 'text', guard: 'strict',
-    options: { unit: { type: 'string' }, full: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, root: { type: 'string', multiple: true } },
-    summary: 'SRC [--unit ID] [--full] [--dry-run] [--root PATH]...: read a configured source (jira|git|docs|openapi|catalog|symbols|confluence|sharepoint|ado|github|azure|entra|all; settings under "sources" in config.json) read-only into the history tier: rows, a source_run row per source, open items, people (identity.store_identifiers in config.json decides whether emails and logins are stored), coverage.md and a fresh index; a service is read only for a target `setup connect` trusted; git and docs read the clones under the workspace root or --root; --unit ID loads one unit; --full ignores the watermarks; --dry-run lists the units and writes nothing; running it twice changes nothing',
+    options: { unit: { type: 'string', multiple: true }, full: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, root: { type: 'string', multiple: true } },
+    summary: 'SRC [--unit ID]... [--full] [--dry-run] [--root PATH]...: read a configured source (jira|git|docs|openapi|catalog|symbols|confluence|sharepoint|ado|github|azure|entra|all; settings under "sources" in config.json) read-only into the history tier: rows, a source_run row per source, open items, people (identity.store_identifiers in config.json decides whether emails and logins are stored), coverage.md and a fresh index; a service is read only for a target `setup connect` trusted; git and docs read the clones under the workspace root or --root; --unit ID loads one unit and is repeatable (several repositories in one run); --full ignores the watermarks; --dry-run lists the units and writes nothing; running it twice changes nothing',
   },
 };

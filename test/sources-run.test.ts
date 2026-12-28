@@ -95,7 +95,7 @@ test('open items: found items are opened once, an item the source stops reportin
   assert.deepEqual(r.rows('open_item').map((i) => [i.subject, i.status, i.x['insight.source'], i.x['insight.unit']]).sort(), [['s:u1', 'open', 's', 'u1'], ['s:u2', 'open', 's', 'u2']]);
   const opened = r.rows('open_item')[0]?.opened;
   // a second run of one unit: the other unit's item stays; the item it still reports keeps its opened date
-  await r.go([fake('s', { units: ['u1', 'u2'], items: { u1: [access('s:u1')] } }).step], { unit: 'u1' });
+  await r.go([fake('s', { units: ['u1', 'u2'], items: { u1: [access('s:u1')] } }).step], { units: ['u1'] });
   assert.deepEqual(r.rows('open_item').map((i) => i.status), ['open', 'open']);
   assert.equal(r.rows('open_item')[0]?.opened, opened);
   // a full run that no longer reports u2: closed as resolved
@@ -137,14 +137,35 @@ test('a source whose plan fails gets a run row with the error and counts as fail
 
 test('--unit: only the unit asked for is loaded; one that is nowhere writes nothing', async () => {
   const r = rig(), a = fake('s', { units: ['u1', 'u2'] });
-  const one = await r.go([a.step], { unit: 'u2' });
+  const one = await r.go([a.step], { units: ['u2'] });
   assert.deepEqual(a.loads, ['u2']);
   assert.equal(one.noUnit, false);
+  assert.deepEqual(one.missing, []);
   const dir = fs.readdirSync(r.dir).sort();
-  const none = await r.go([fake('s', { units: ['u1'] }).step], { unit: 'nope' });
+  const none = await r.go([fake('s', { units: ['u1'] }).step], { units: ['nope', 'nada'] });
   assert.equal(none.noUnit, true);
+  assert.deepEqual(none.missing, []);
   assert.deepEqual(fs.readdirSync(r.dir).sort(), dir);
   assert.equal(r.rows('source_run').length, 1);
+});
+
+test('several units: the ones named load in one run, across sources, in the order of each plan; one that no source has is reported, and nothing is closed for the units not read', async () => {
+  const r = rig(), both = { u1: [access('s:u1')], u3: [access('s:u3')] };
+  await r.go([fake('s', { units: ['u1', 'u2', 'u3'], items: both }).step, fake('t', { units: ['t1', 't2'] }).step]);
+  const s = fake('s', { units: ['u1', 'u2', 'u3'] }), t = fake('t', { units: ['t1', 't2'] }), asked: Array<readonly string[] | undefined> = [];
+  const plan = s.source.plan.bind(s.source);
+  s.source.plan = (ctx, only) => { asked.push(only); return plan(ctx, only); };
+  const res = await r.go([s.step, t.step], { units: ['u3', 't2', 'u1', 'nope'] });
+  assert.deepEqual(s.loads, ['u1', 'u3']);
+  assert.deepEqual(t.loads, ['t2']);
+  assert.deepEqual(asked, [['u3', 't2', 'u1', 'nope']], 'the source is told which units will load');
+  assert.equal(res.noUnit, false);
+  assert.deepEqual(res.missing, ['nope']);
+  assert.deepEqual(res.sources.map((x) => [x.source, x.units.map((u) => u.id)]), [['s', ['u1', 'u3']], ['t', ['t2']]]);
+  // u1 and u3 were read in full and report nothing now: their items close; a run of some units is never a full read of the source
+  assert.deepEqual(r.rows('open_item').map((i) => [i.subject, i.status]).sort(), [['s:u1', 'closed'], ['s:u3', 'closed']]);
+  const whole = await r.go([fake('s', { units: ['u1'] }).step]);
+  assert.deepEqual(whole.missing, []);
 });
 
 test('a dry run plans and loads nothing', async () => {

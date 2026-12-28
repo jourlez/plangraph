@@ -41,8 +41,8 @@ export interface IngestInput {
   dir: string;
   now: () => Date;
   steps: readonly Step[];
-  /** only the unit with this id (of any source) */
-  unit?: string;
+  /** only the units with these ids (of any source) */
+  units?: readonly string[];
   dryRun: boolean;
   identity: IdentityStore;
   policy: IdentityPolicy;
@@ -74,8 +74,10 @@ export interface IngestResult {
   unchanged: boolean;
   /** units that threw or reported errors, and sources whose count does not match what the source reports */
   failed: number;
-  /** no unit of any source matched `unit` */
+  /** no unit of any source matched `units` */
   noUnit: boolean;
+  /** the ids of `units` that no source has, when another of them was found and loaded */
+  missing: string[];
 }
 
 interface Found { draft: InsightDraft; origin: Origin }
@@ -95,9 +97,10 @@ export async function runIngest(input: IngestInput): Promise<IngestResult> {
   const { dir, now, say } = input, ctx: HistoryCtx = dir;
   const sink = historySink(ctx), replace = historySink(ctx, { mergeKinds: [] });
   const sctx: SourceContext = { now, person: (o) => input.identity.person(o) };
-  const result: IngestResult = { dryRun: input.dryRun, sources: [], planned: [], skipped: [], refusals: [], identity: null, coverage: null, unchanged: true, failed: 0, noUnit: false };
+  const result: IngestResult = { dryRun: input.dryRun, sources: [], planned: [], skipped: [], refusals: [], identity: null, coverage: null, unchanged: true, failed: 0, noUnit: false, missing: [] };
   const found: Found[] = [], covered = new Map<string, { full: boolean; units: Set<string> }>();
-  let matched = 0, dataChanged = false;
+  const only = input.units === undefined ? undefined : new Set(input.units), hit = new Set<string>();
+  let dataChanged = false;
 
   for (const step of input.steps) {
     const prepared = await step.prepare();
@@ -106,7 +109,7 @@ export async function runIngest(input: IngestInput): Promise<IngestResult> {
     if (prepared.note !== undefined) say(prepared.note);
     const started = now().toISOString();
     let units: SourceUnit[];
-    try { units = await prepared.source.plan(sctx); } catch (e) {
+    try { units = await prepared.source.plan(sctx, input.units); } catch (e) {
       result.failed++;
       if (!input.dryRun) {
         const a = aggregate([{ unit: 'plan', run: null, delta: false, error: msg(e) }], new Map());
@@ -116,8 +119,8 @@ export async function runIngest(input: IngestInput): Promise<IngestResult> {
       } else say(`${step.id}: could not plan: ${msg(e)}`);
       continue;
     }
-    const wanted = input.unit === undefined ? units : units.filter((u) => u.id === input.unit);
-    matched += wanted.length;
+    const wanted = only === undefined ? units : units.filter((u) => only.has(u.id));
+    for (const u of wanted) hit.add(u.id);
     if (input.dryRun) { result.planned.push({ source: step.id, units: wanted }); continue; }
     if (wanted.length === 0) continue;
 
@@ -146,7 +149,7 @@ export async function runIngest(input: IngestInput): Promise<IngestResult> {
         summaries.push({ id: unit.id, label: unit.label, fetched: 0, errors: 1, openItems: 0, mode: delta ? 'delta' : 'full' });
       }
     }
-    covered.set(step.id, { full: input.unit === undefined && failedUnits === 0 && !runs.some((r) => r.delta), units: loadedUnits });
+    covered.set(step.id, { full: only === undefined && failedUnits === 0 && !runs.some((r) => r.delta), units: loadedUnits });
     const agg = aggregate(runs, gone), rec = reconcileOf(agg);
     if (rec !== null && !rec.ok) result.failed++;
     if (!same(agg.written)) dataChanged = true;
@@ -154,7 +157,8 @@ export async function runIngest(input: IngestInput): Promise<IngestResult> {
     result.sources.push({ source: step.id, mode: agg.mode, units: summaries, fetched: agg.fetched, written: agg.written, errors: agg.errors, openItems: runs.reduce((n, r) => n + (r.run?.openItems.length ?? 0), 0), reconcile: rec === null ? null : { ok: rec.ok, expected: rec.expected, actual: rec.actual, messages: rec.messages } });
   }
 
-  if (input.unit !== undefined && matched === 0) { result.noUnit = true; return result; }
+  if (only !== undefined && hit.size === 0) { result.noUnit = true; return result; }
+  if (only !== undefined) result.missing = [...only].filter((id) => !hit.has(id));
   if (input.dryRun || result.sources.length === 0) return result;
 
   // ---- the identity pass: people, and the person ids that changed

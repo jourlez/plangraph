@@ -271,6 +271,21 @@ test('--unit loads one unit of one source; an unknown unit is a usage error', as
   assert.match(bad.err.join('\n'), /no unit nope in any source/);
 });
 
+test('several --unit across sources in one run: one repository from the clone and its pull requests from Azure DevOps, without the list of every project', async () => {
+  const r = rig();
+  await ready(r);
+  r.calls.length = 0;
+  const res = await r.run(['ingest', 'source', 'all', '--unit', 'azure-devops/acme/platform/acme-api', '--unit', 'prs:platform/acme-api', '--json']);
+  assert.equal(res.code, 0, show(res));
+  assert.deepEqual((res.data.sources as Json[]).map((s) => [s.source, s.units.map((u: Json) => u.id)]), [['git', ['azure-devops/acme/platform/acme-api']], ['docs', ['azure-devops/acme/platform/acme-api']], ['ado', ['prs:platform/acme-api']]]);
+  assert.deepEqual(res.data.missing_units, []);
+  const ado = r.calls.filter((c) => c.startsWith('ado:acme '));
+  assert.equal(ado.includes('ado:acme /acme/_apis/projects'), false, 'the project list is not read for one repository');
+  assert.equal(ado.filter((c) => c.endsWith('/_apis/git/repositories')).length, 1);
+  assert.ok(r.live('pull_request').length > 0 && r.live('pull_request').every((p) => String(p.id).startsWith('azure-devops/acme/platform/acme-api#')));
+  assert.deepEqual([...new Set(r.live('commit_ref').map((c) => c.repo))], ['azure-devops/acme/platform/acme-api']);
+});
+
 test('--root names the folder git and docs read instead of the workspace', async () => {
   const r = rig();
   await ready(r);
@@ -415,7 +430,7 @@ test('--json carries the data envelope and `explain` knows the command', async (
   await ready(r);
   const res = await r.run(['ingest', 'source', 'git', '--json']);
   assert.equal(res.code, 0, show(res));
-  assert.deepEqual(Object.keys(res.data as Json).sort(), ['coverage', 'dry_run', 'failed', 'identity', 'planned', 'refusals', 'refused', 'skipped', 'sources', 'unchanged']);
+  assert.deepEqual(Object.keys(res.data as Json).sort(), ['coverage', 'dry_run', 'failed', 'identity', 'missing_units', 'planned', 'refusals', 'refused', 'skipped', 'sources', 'unchanged']);
   const explain = await r.run(['explain', 'ingest', 'source']);
   assert.equal(explain.code, 0, show(explain));
 });
