@@ -143,6 +143,7 @@ const EXCEPTIONS: Array<{ file: string; line: RegExp; reason: string }> = [
   { file: 'src/commands/history-derive.ts', line: /writeState/, reason: 'record history writes history.jsonl, the forecast input, which is not a plan kind' },
   { file: 'src/commands/report.ts', line: /writeState/, reason: 'report writes REPORT.md and REPORT.html, not plan kinds' },
   { file: 'lib/store2/entitystore.ts', line: /readRecords|canonFile|readJsonl|writeState/, reason: 'the entity backend of the PlanStore: it builds the canonical row order and text of a kind from entity files and keeps meta.jsonl as a single file' },
+  { file: 'lib/store2/rekey.ts', line: /canonFile/, reason: 'a rename rewrites the marks of meta.jsonl inside its own transaction, in the canonical text of the kind' },
   { file: 'lib/store2/adopt.ts', line: /readRecords/, reason: 'reads the old-layout files it converts into the store' },
   { file: 'lib/solver-input.ts', line: /canonFile/, reason: 'the derived solver input is the v1-shaped canonical text of five kinds' },
   { file: 'evals/gen-real.ts', line: /canonFile/, reason: 'the eval fixture copy of tickets.jsonl is the v1-shaped canonical text of the tickets with their derived status (format 6 stores none)' },

@@ -29,7 +29,7 @@ test('a mark is one unindented line in the metadata of a task: the same words an
   const at = (body: string, tail = ''): ReturnType<typeof parsePlan> => parsePlan(plan(task(1), task(2, body) + tail), 'docs/superpowers/plans/w.md');
   const wrong: Array<[string, string]> = [
     ['- **Removed:** the old flag\n', ''], ['  **Removed:** the old flag\n', ''], ['> **Cancelled:** quoted\n', ''], ['1. **Parked:** listed\n', ''], // a list, an indent, a quote
-    ['', '- **Removed:** `legacyExport()` and its tests\n'], ['', '**Removed:** `legacyExport()`\n'], ['', '- [ ] **Step 2: write the changelog**\n\n  - **Removed:** the old flag\n'], // after the interfaces and the steps
+    ['', '- **Removed:** `oldExport()` and its tests\n'], ['', '**Removed:** `oldExport()`\n'], ['', '- [ ] **Step 2: write the changelog**\n\n  - **Removed:** the old flag\n'], // after the interfaces and the steps
     ['**Files:**\n- Modify: `src/a.ts`\n\n**Removed:** the old flag\n', ''], ['- [ ] first\n\n**Removed:** the old flag\n', ''], ['#### Notes\n\n**Removed:** the old flag\n', ''], ['#### Task 2a: part\n\n**Removed:** the part\n', ''], ['---\n\n**Removed:** the old flag\n', ''],
     ['**Removed:** none\n', ''], ['**Removed:** None.\n', ''], ['**Cancelled:** no\n', ''], ['**Removed:** n/a (nothing goes)\n', ''], ['**Backlog:**\n', ''], ['**Parked:** -\n', ''],
     ...['nothing', 'Nothing.', '(none)', '`none`', '_none_', '**none**', 'none yet', 'Nothing yet.', 'not applicable', 'TBD', '[n/a]', '(`none`).'].map((r): [string, string] => [`**Removed:** ${r}\n`, '']),
@@ -39,9 +39,9 @@ test('a mark is one unindented line in the metadata of a task: the same words an
     assert.deepEqual(p.tasks.map((t) => t.state), [undefined, undefined], name);
     assert.equal(p.warnings.filter((x) => /^task 2: the \*\*\w+:\*\* line \(line \d+\) is not a mark: /.test(x)).length, 1, `${name}: ${p.warnings.join(' | ')}`);
   }
-  for (const good of ['**Removed:** No longer needed\n', '**Removed:** None of the users asked for it\n', '**Removed:** Nothing uses it any more\n', '**Removed:** `legacyExport()` is gone\n', '**Removed:** (audit) not needed\n', '**Removed:** Not applicable to this brand\n', '\n**Backlog:** No work is spent there.\n']) assert.ok(at(good).tasks[1]?.state, good);
+  for (const good of ['**Removed:** No longer needed\n', '**Removed:** None of the users asked for it\n', '**Removed:** Nothing uses it any more\n', '**Removed:** `oldExport()` is gone\n', '**Removed:** (audit) not needed\n', '**Removed:** Not applicable to this brand\n', '\n**Backlog:** No work is spent there.\n']) assert.ok(at(good).tasks[1]?.state, good);
   const w = await makeWorld({ tickets: [] });
-  assert.match(await ingest(w, put(w, 'w', plan(task(1), task(2) + '- **Removed:** `legacyExport()` and its tests\n'))), /task 2: the \*\*Removed:\*\* line \(line \d+\) is not a mark/, 'said without -v');
+  assert.match(await ingest(w, put(w, 'w', plan(task(1), task(2) + '- **Removed:** `oldExport()` and its tests\n'))), /task 2: the \*\*Removed:\*\* line \(line \d+\) is not a mark/, 'said without -v');
   assert.deepEqual(keys(w), ['sp:w/1', 'sp:w/2']);
 });
 
