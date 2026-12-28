@@ -24,7 +24,7 @@ test('simulatePlan with groups: the end of each group per run, and the plan end 
   }
 });
 
-test('simulatePlan with groups: a task that does not land within the horizon leaves its group and every later one unfinished, not the earlier ones', () => {
+test('simulatePlan with groups: a task that does not land within the horizon leaves its own group unfinished, not the earlier ones', () => {
   // three tasks that each fill a sprint of one person, and a horizon of two sprints: the third never lands
   const big = buildModel({ tickets: [{ key: 'X-1', sp: 10 }, { key: 'X-2', sp: 10 }, { key: 'X-3', sp: 10 }], config: { caps: { default: 10 } }, schedule: [{ key: 'X-1', owner: 'ana', sprint: 1 }, { key: 'X-2', owner: 'ana', sprint: 1 }, { key: 'X-3', owner: 'ana', sprint: 1 }] });
   const s = simulatePlan(big, HISTORY, { runs: 2000, seed: 1, start: 1, horizon: 2, groups: new Map([['X-1', 'first'], ['X-2', 'second'], ['X-3', 'third']]) }), e = s.groupEnds as Map<string, number[]>;
@@ -44,4 +44,19 @@ test('forecast with groups: the percentiles of each group next to the plan own, 
   assert.ok((g.a as Record<string, number>).P50 as number >= 2 && ((g.d as Record<string, number>).P50 as number) >= 4);
   const thin = forecast({ history: HISTORY.slice(0, 3), model: model(), seed: 1, groups });
   assert.equal(thin.state, 'REFUSED'); assert.equal((thin as { groups?: unknown }).groups, undefined);
+});
+
+test('simulatePlan with groups: a task past the horizon says nothing about a later group that does not wait for it, and moves no draw of the plan', () => {
+  // six tasks of one person, more than a horizon of four sprints holds, then one task of another person and one that waits for the last of the six
+  const make = (sp: number) => buildModel({
+    tickets: [...Array.from({ length: 6 }, (_, i) => ({ key: `X-${i}`, sp })), { key: 'Y-1', sp: 1 }, { key: 'Z-1', sp: 1 }], config: { caps: { default: 100 } }, edges: [{ consumer: 'Z-1', producer: 'X-5' }],
+    schedule: [...Array.from({ length: 6 }, (_, i) => ({ key: `X-${i}`, owner: 'ana', sprint: 1 })), { key: 'Y-1', owner: 'ben', sprint: 2 }, { key: 'Z-1', owner: 'cam', sprint: 2 }],
+  });
+  const groups = new Map([...Array.from({ length: 6 }, (_, i) => [`X-${i}`, 'slow'] as const), ['Y-1', 'quick'], ['Z-1', 'waits']]), opts = { runs: 2000, seed: 1, start: 1, horizon: 4 };
+  const e = simulatePlan(make(100), HISTORY, { ...opts, groups }).groupEnds as Map<string, number[]>;
+  assert.ok((e.get('slow') as number[]).every((x) => x === Infinity)); assert.ok((e.get('waits') as number[]).every((x) => x === Infinity)); assert.ok((e.get('quick') as number[]).every((x) => x === 2));
+  // ticket noise lets only some runs through: the runs after one that left the horizon are the ones of the plan without groups
+  const noisy = { ...opts, mode: 'ticket' }, a = simulatePlan(make(45), HISTORY, noisy).ends, s = simulatePlan(make(45), HISTORY, { ...noisy, groups });
+  assert.ok(a.some((x) => x === Infinity) && a.some((x) => x !== Infinity), 'the case is a mixed one'); assert.deepEqual(s.ends, a);
+  assert.ok(((s.groupEnds as Map<string, number[]>).get('quick') as number[]).every((x) => x === 2));
 });
