@@ -217,6 +217,46 @@ export function unsaidFields(raw: RawIssue | null | undefined): string[] {
   const f = raw?.fields && typeof raw.fields === 'object' ? raw.fields : null;
   return [...KEPT_WHEN_ABSENT.filter((k) => !f || !Object.hasOwn(f, k)), ...(!f || f.issuelinks === undefined ? ['issuelinks'] : [])];
 }
+/** Whether an issue carries a custom field: under its id (a REST answer), or in the connector's `customFields` with that id or display name. */
+export function carriesCustom(raw: RawIssue | null | undefined, id: string | undefined, name: string): boolean {
+  const f = objOf(raw?.fields), cf = objOf(f.customFields);
+  return (id !== undefined && Object.hasOwn(f, id)) || Object.entries(cf).some(([k, e]) => e !== null && typeof e === 'object' && (k === name || (id !== undefined && objOf(e).id === id)));
+}
+const objOf = (v: unknown): Record<string, unknown> => (v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+/** A list of an issue ({ [key]: [..], total }) that `top` leaves out comes from `under`; one `top` cuts short is completed with the entries of `under`, by id. */
+function joinList(top: unknown, under: unknown, key: string): unknown {
+  const a = objOf(top), mine = a[key], theirs = objOf(under)[key];
+  if (!Array.isArray(theirs)) return top;
+  if (!Array.isArray(mine)) return under;
+  if (typeof a.total !== 'number' || a.total <= mine.length) return top;
+  const ids = new Set(mine.map((x) => objOf(x).id));
+  return { ...a, [key]: [...mine, ...theirs.filter((x) => !ids.has(objOf(x).id))] };
+}
+/** `top`, with what it does not carry taken from `under`, another copy of the same issue. */
+function fillFrom(top: RawIssue, under: RawIssue): RawIssue {
+  const a = objOf(top.fields), b = objOf(under.fields), aCustom = objOf(a.customFields), bCustom = objOf(b.customFields);
+  const ids = new Set<unknown>([...Object.keys(a), ...Object.values(aCustom).map((e) => objOf(e).id)]);
+  const fields: Record<string, unknown> = { ...Object.fromEntries(Object.entries(b).filter(([k]) => !ids.has(k))), ...a };
+  const custom = { ...Object.fromEntries(Object.entries(bCustom).filter(([, e]) => !ids.has(objOf(e).id))), ...aCustom };
+  if (Object.keys(custom).length) fields.customFields = custom;
+  for (const [field, key] of [['comment', 'comments'], ['worklog', 'worklogs']] as const) if (Object.hasOwn(fields, field)) fields[field] = joinList(a[field], b[field], key);
+  const changelog = joinList(objOf(top).changelog, objOf(under).changelog, 'histories');
+  return { ...under, ...top, ...(changelog !== undefined ? { changelog } : {}), fields };
+}
+/** One entry per issue key. Of two copies the newer one stands (the later one when `updated` does not tell) and the other fills what it leaves out, so a slim copy never
+ *  hides what a full copy says. Entries without a usable key are passed on as they are. */
+export function mergeCopies(rows: readonly RawIssue[]): RawIssue[] {
+  const by = new Map<string, RawIssue>(), rest: RawIssue[] = [];
+  for (const r of rows) {
+    const key = r?.key;
+    if (typeof key !== 'string' || !KEY_RE.test(key)) { rest.push(r); continue; }
+    const had = by.get(key);
+    by.set(key, had === undefined ? r : olderThan(r.fields?.updated, had.fields?.updated) ? fillFrom(had, r) : fillFrom(r, had));
+  }
+  return [...by.values(), ...rest];
+}
+/** Whether a copy with this `updated` is older than one with that: only two known times say so. */
+export const olderThan = (updated: unknown, than: unknown): boolean => str(updated) !== '' && str(than) !== '' && cmpTime(updated, than) < 0;
 export function importIssues(previous: Snapshot | null | undefined, input: RawImport | RawIssue[] | null | undefined, { sprintField, storyPointsField, now = () => new Date() }: { sprintField?: string | undefined; storyPointsField?: string | undefined; now?: () => Date } = {}): ImportResult {
   const rows = issueRows(input);
   if (!rows) throw new JiraError('bad_input', 'no issues found in the input (expected an array, {issues:[..]}, {issues:{nodes:[..]}} or one issue)');
@@ -236,7 +276,7 @@ export function importIssues(previous: Snapshot | null | undefined, input: RawIm
       for (const k of KEPT_WHEN_ABSENT) if (unsaid.includes(k) && old[k] !== undefined) it[k] = old[k];
       if (!sprintValue(raw.fields, sprintField).found && old.sprint !== undefined) it.sprint = old.sprint;
     }
-    if (old && it.updated && old.updated && it.updated < old.updated) continue; // never replace a newer copy with an older one
+    if (old && olderThan(it.updated, old.updated)) continue; // never replace a newer copy with an older one
     if (!old || !same(it, old)) changedKeys.push(it.key);
     merged.set(it.key, it);
   }

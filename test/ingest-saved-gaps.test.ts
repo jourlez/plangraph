@@ -95,3 +95,62 @@ test('AC-1 for the cache: the answer of a token fetch and the connector answer o
   assert.deepEqual(rows(b), rows(a));
   assert.deepEqual(rowOf(b, 'ABC-1').fields, { assignee: 'Ben Ito', resolved: '', sprint: '6,7', sprint_name: 'Sprint 7', sprint_state: 'active', status: 'In Progress', story_points: '5', summary: 's ABC-1', updated: '2026-11-01T10:00:00.000+0000' });
 });
+
+const one = (over: Record<string, unknown>, key = 'ABC-931') => ({ issues: [{ key, fields: over }] });
+const NEWER = '2026-11-20T10:00:00.000+0000', OLDER = '2026-10-01T10:00:00.000+0000';
+const custom = { customFields: { Sprint: { id: SPRINT, value: [{ id: 7, name: 'Sprint 7', state: 'active' }] }, 'Story Points': { id: POINTS, value: 5 } } };
+
+test('a copy older than the cached one never replaces it: the row stays as it is, its day included, and the copy is a gap', () => {
+  const d = repo();
+  put(d, 'new.json', one({ ...full.issues[0]?.fields, updated: NEWER }));
+  put(d, 'old.json', one({ ...full.issues[0]?.fields, summary: 'An old title', status: { name: 'To Do' }, updated: OLDER }));
+  assert.equal(saved(d, 'new.json').status, 0);
+  const f = path.join(d, '.plangraph/cache/jira.jsonl');
+  fs.writeFileSync(f, `${JSON.stringify({ ...rowOf(d, 'ABC-931'), seen: '2026-11-21' })}\n`);
+  const before = fs.readFileSync(f, 'utf8'), r = saved(d, 'old.json', '--json');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(fs.readFileSync(f, 'utf8'), before);
+  const data = JSON.parse(r.stdout).data;
+  assert.deepEqual([data.imported, data.gaps[0].code, data.gaps[0].count], [0, 'older', 1]);
+  // what the held row could not say is filled from the older copy
+  fs.writeFileSync(f, `${JSON.stringify({ ...rowOf(d, 'ABC-931'), fields: { ...rowOf(d, 'ABC-931').fields, summary: '' } })}\n`);
+  assert.equal(saved(d, 'old.json').status, 0);
+  assert.deepEqual([rowOf(d, 'ABC-931').fields.summary, rowOf(d, 'ABC-931').fields.status, rowOf(d, 'ABC-931').seen], ['An old title', 'In Progress', '2026-11-21']);
+});
+
+test('the same issue twice, in one file or in two, in any order: nothing one copy carries is blanked by the other', () => {
+  const whole = one({ ...full.issues[0]?.fields, ...custom }), part = one({ status: { name: 'Done' }, updated: NEWER }), other = one({ summary: 'x', ...custom }, 'ABC-932');
+  const want = { assignee: 'Ana Diaz', resolved: '2026-10-30T09:00:00.000+0000', sprint: '7', sprint_name: 'Sprint 7', sprint_state: 'active', status: 'Done', story_points: '5', summary: 'Export the invoices', updated: NEWER };
+  const both = [[whole, part], [part, whole]] as const;
+  for (const [a, b] of both) {
+    const d = repo(), e = repo();
+    put(d, 'both.json', { issues: [...a.issues, ...b.issues, ...other.issues] });
+    assert.equal(saved(d, 'both.json').status, 0);
+    assert.deepEqual([rowOf(d, 'ABC-931').fields, rowOf(d, 'ABC-931').links.length], [want, 1], 'one file');
+    put(e, 'a.json', { issues: [...a.issues, ...other.issues] }); put(e, 'b.json', { issues: [...b.issues, ...other.issues] });
+    assert.equal(saved(e, 'a.json', 'b.json').status, 0);
+    assert.deepEqual([rowOf(e, 'ABC-931').fields, rowOf(e, 'ABC-931').links.length], [want, 1], 'two files');
+  }
+});
+
+test('an unassigned issue stays unassigned when an older copy names a person', () => {
+  const d = repo();
+  put(d, 'a.json', one({ summary: 's', assignee: null, updated: NEWER })); put(d, 'b.json', one({ summary: 's', assignee: { displayName: 'Ana Diaz' }, updated: OLDER }));
+  assert.equal(saved(d, 'a.json', 'b.json').status, 0);
+  assert.equal(rowOf(d, 'ABC-931').fields.assignee, '');
+});
+
+test('the copy held under another alias of the same site counts: an older or slim file never replaces it with less', () => {
+  const reg = path.join(BASE, 'home', '.config', 'plangraph', 'jira-sites.json'); fs.mkdirSync(path.dirname(reg), { recursive: true });
+  fs.writeFileSync(reg, JSON.stringify({ sites: {}, aliases: Object.fromEntries(['acme', 'acme-two'].map((a) => [a, { base_url: 'https://jira.example.net', auth: { mode: 'site-token' } }])) }));
+  try {
+    const d = repo();
+    put(d, 'full.json', full); put(d, 'slim.json', slim); put(d, 'old.json', one({ summary: 'An old title', updated: OLDER }));
+    assert.equal(saved(d, 'full.json').status, 0);
+    const second = (file: string) => run(d, ['ingest', 'saved', '--sys', 'jira', file, '--tenant', 'acme-two']);
+    assert.equal(second('old.json').status, 0);
+    assert.deepEqual(rows(d).map((r) => [r.sys, r.fields.summary]), [['jira:acme', 'Export the invoices']]);
+    assert.equal(second('slim.json').status, 0);
+    assert.deepEqual(rows(d).map((r) => [r.sys, r.fields.summary, r.fields.status, r.links[0]?.sys]), [['jira:acme-two', 'Export the invoices', 'Done', 'jira:acme-two']]);
+  } finally { fs.rmSync(reg); }
+});
