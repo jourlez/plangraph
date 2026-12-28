@@ -19,6 +19,9 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 - `ingest source --no-wait`: stop with exit 4 when another run is writing the graph.
 - `ingest source jira --saved FILE...`: load a saved Jira result (the answer of the Atlassian connector, or of a REST search, written to a file) through the same loader as a read with a token. Given the same issues with every field, their comments and their change history, it writes the same work item, detail, sprint, link and person rows. It sends no request and needs no credential. A field an issue does not carry keeps its stored value (custom fields one by one), a copy older than the stored row is not stored, a comment, worklog or change history list cut short is merged into the stored one, nothing is marked gone, issues of another site than `sources.jira.site_url` are refused, and what the file cannot say is listed as `gap CODE` lines, as `gaps` in the `--json` data and as open items.
 - `ingest saved --sys jira`: the output and the `--json` data list what the file did not carry as gaps (`older`, `summary`, `status`, `assignee`, `updated`, `resolved`, `links`, `sprint`, `story_points`, `history`).
+- `ingest source azure` reads the deployment history of every App Service app, Function app and deployment slot (one read-only request each): when it was deployed, by which tool, the author the record names, and the build and commit a pipeline task wrote into it. New history kind `deployment`. A history that cannot be read is an open item of that app. `sources.azure` needs no new setting and no new permission (Reader).
+- `ingest source ado` stores one row per finished pipeline run of the last 90 days (new history kind `pipeline_run`), from the builds list it already read.
+- `trace <app>` prints the deployments of an app, newest first, each as `pipeline` (with the run), `manual` (no pipeline run explains it) or `unknown` (it names a build the graph does not hold), and the open item of an app whose history could not be read. `docs/QUERY.md` states the rule.
 
 ### Changed
 
@@ -35,6 +38,7 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 - `ingest source` without the identity cache (the cache folder deleted, or a fresh clone): a run that reads only a part (`--unit`, or one source) no longer marks the people it did not see gone, and closes no identity open item, until `ingest source all --full` has read everything; it names what is in the way (a clone that is not here, access denied, a source that is not configured any more, a filter such as `sources.github.since` or `sources.jira.jql`).
 - `ingest source ado --unit ...` no longer reads the project list and the repository list of every project first: it asks once per project named.
 - `ingest source git --unit ...` and `ingest source docs --unit ...` start git only in the clones of the repositories named, once a whole run has seen them. Before, every clone under the roots was asked its name first.
+- A graph that holds the two new kinds makes `plangraph check` of 4.6.2 and older report `WRONG_KIND` for `history/deployment` and `history/pipeline_run`. Those versions still read and write the graph; update them to make the report go away. The data format stays 6.
 
 ### Fixed
 

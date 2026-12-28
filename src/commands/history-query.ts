@@ -82,7 +82,9 @@ async function trace(ctx: Ctx, args: Args<{ depth?: number; type?: string[]; dir
   ctx.io.out(`${s(r.root)}: ${r.nodes.length - 1} nodes, ${r.edges.length} edges (${Object.entries(r.byConfidence).map(([k, n]) => `${n} ${k}`).join(', ') || 'none'})${r.truncated ? ' [clipped]' : ''}`);
   // each edge row is distinct (its id is type|from|to), but a line names one end only: name the node it was followed from too (past the first hop, where it is the root), or edges that share one end read as repeats
   for (const e of r.edges) ctx.io.out(`${'  '.repeat(e.depth)}${e.followed === 'out' ? '->' : '<-'} ${e.type} ${s(e.followed === 'out' ? e.to : e.from)}${e.depth > 1 ? ` (${e.followed === 'out' ? 'from' : 'to'} ${s(e.followed === 'out' ? e.from : e.to)})` : ''} [${e.confidence}]${tag(e.gone)}`);
-  ctx.io.data?.({ ...cleanRoot(r), ...(from === null ? {} : { resolved: { from: s(from, 200), to: s(r.root, 200) } }) }, { next: [] });
+  const dep = r.nodes[0]?.kind === 'resource' ? await (await import('./history-deploy.ts')).deploymentLines(ctx, r.root, (args.values as { verbose?: boolean }).verbose === true) : null; // an app also shows what was deployed to it
+  for (const l of dep?.lines ?? []) ctx.io.out(l);
+  ctx.io.data?.({ ...cleanRoot(r), ...(dep === null ? {} : { deployments: dep.data }), ...(from === null ? {} : { resolved: { from: s(from, 200), to: s(r.root, 200) } }) }, { next: [] });
   return 0;
 }
 

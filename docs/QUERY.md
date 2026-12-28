@@ -53,6 +53,27 @@ A breadth-first walk of the `edge` table from one id, in both directions (`direc
 
 The walk is cycle-safe: an edge back to a known node is recorded as an edge, never as a new node. Rows marked gone are returned and flagged; `includeGone: false` leaves them out.
 
+#### Deployments of an app
+
+When the id is a `resource` row of an App Service or Function app, or of one of its slots, `plangraph trace ID` prints the app's deployment history after the edges, newest first (10 records, 100 with `-v`), and `--json` carries it as `deployments` (`deployments(db, idOrName, { limit })` in `lib/history/query-deploy.ts`):
+
+```
+deployments of prod-app: 5 recorded: 3 pipeline, 1 manual, 1 unknown
+  2026-06-08T18:30Z OneDeploy by nobody named: manual (no build id, no commit, and no pipeline of this app was running) [Succeeded]
+  2026-06-03T09:07Z VSTS by person:ana: pipeline api-deploy run 20260514.5 (build id) [Succeeded] active
+  2026-02-01T10:00Z VSTS by nobody named: unknown (names build 777, which the graph does not hold)
+```
+
+Each line says when, by which tool and by whom: the author the record names, else the person the matched run was requested for (marked `(run)`), else `nobody named`. Whether a pipeline run explains a record is worked out when the question is asked, from the `deployment` rows of the Azure source and the `pipeline_run` rows of the Azure DevOps source; nothing about the match is stored, so it is right again after either source is loaded. The rule, in this order:
+
+1. The record names a build (a pipeline task wrote its build id and organization into it): `pipeline` when a stored run has that build id in that organization and did not start more than 5 minutes after the deployment. There is no upper limit in time: a release may deploy a build days after it finished. When no stored run has it the record is `unknown`, not `manual`: the run is older than the stored runs (a first load reads 90 days) or its project is not loaded.
+2. Else the record names a commit: `pipeline` when a stored run built that commit and the deployment lies between 5 minutes before the run started and 24 hours after it finished; else `manual`.
+3. Else: `pipeline` when a run of a pipeline of the app was running at that time, from 5 minutes before it started to 5 minutes after it finished; else `manual`. A pipeline is of the app when its repository has a `deployed_as` edge to the app (for a slot: to the slot or to its app), when its `deploys_to` lists it, or when its stored definition text names the app (the whole name).
+
+`manual` therefore means: nothing in the graph says a pipeline did it. A deployment made by a pipeline that the graph cannot connect to the app (a script that calls the command line, in a pipeline whose text does not name the app) reads as `manual` until the app carries a repository tag or a deployment source.
+
+An app whose history could not be read is listed as a gap: the open item the load wrote is printed as `deployment history gap [access]: ...; needs ...`, and an app with no record prints `deployments of <app>: none recorded`. `find` reaches a `deployment` and a `pipeline_run` by the commit they name.
+
 ### impact
 
 `impact --file PATH` (instead of an id) reads the history index only: the tickets whose commits changed that exact path (from the `paths` of `commit_ref` rows; the commit's `work_items`, else its `references` edges), most commits first, 20 lines (100 with `-v`), each with the weakest confidence class of its commit links, plus the plan tasks whose `files` list the path. `ticket` prints a `files:` line (distinct paths, most touched) from the commits already linked to it. Paths exist only after `ingest source git` recorded file lists; otherwise the lines say so. Each ticket line also carries its plan task, owner, status and the requirements it satisfies when a plan ticket tracks it. `trace` and `impact` take a plan key (`sp:SLUG/N`, through its tracked_by xref) or a bare tracker key too, and print `resolved X -> jira:KEY`. Nothing is stored and the index is unchanged.
