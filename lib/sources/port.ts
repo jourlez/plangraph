@@ -18,7 +18,8 @@ export interface PutResult { added: number; changed: number; same: number; /** r
 
 /** Where rows go. `complete` is true when the batch is every row of the unit, so rows of the unit that are not in it may be marked gone. */
 export interface HistorySink {
-  put(kind: string, rows: readonly HistoryRowDraft[], opts: { seen: string; source: string; unit: string; complete: boolean }): Promise<PutResult>;
+  /** `keep`: per row id, the fields this batch does not speak for (a saved result that leaves fields out): the stored value of each stays. */
+  put(kind: string, rows: readonly HistoryRowDraft[], opts: { seen: string; source: string; unit: string; complete: boolean; keep?: ReadonlyMap<string, readonly string[]> }): Promise<PutResult>;
   markGone(kind: string, ids: readonly string[], at: string): Promise<number>;
   /** The ids of this kind already stored whose id starts with `prefix` (for example `jira:ST-`), so an adapter can find what the source no longer returns. */
   existingIds(kind: string, prefix: string, lane?: Lane): Promise<string[]>;

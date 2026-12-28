@@ -8,6 +8,7 @@ import { validateRow } from '../../history/validate.ts';
 import type { HistoryRowDraft, HistorySink, OpenItemDraft, PutResult, Source, SourceContext, SourceRun, SourceUnit } from '../port.ts';
 import { mapBoard, mapField, mapIssue, mapProject, mapRelease, mapSprint, mapWorkflow, supersedesEdge, SYSTEM } from './map.ts';
 import type { IssueExtra, MapEnv } from './map.ts';
+import type { SavedJira } from './saved.ts';
 import type { Rec } from './shape.ts';
 import { ISSUE_KEY_RE, PROJECT_KEY_RE, idStr, iso, isRec, num, rec, recs, str } from './shape.ts';
 
@@ -35,6 +36,9 @@ export interface JiraSourceOptions {
   pageSize?: number;
   /** A bound on search pages per pass, so a broken server cannot loop forever. Default 5000. */
   maxPages?: number;
+  /** The client answers from a saved result (saved.ts): a field an issue of it does not carry keeps its stored value, the gaps of the result are open items of the
+   * unit, remote links are not asked for and the catalog unit is not planned. */
+  saved?: Pick<SavedJira, 'unsaid' | 'gaps'>;
 }
 export interface JiraSource extends Source {
   /** The newest `updated` seen by the last clean load of a unit: the watermark for the next delta load. */
@@ -45,6 +49,8 @@ const FATAL = new Set(['auth', 'anonymous', 'quota', 'rate_limit_wait', 'rate_li
 const msg = (e: unknown): string => (e instanceof JiraError ? `${e.code}: ${e.message}` : e instanceof Error ? e.message : String(e)).slice(0, 300);
 const code = (e: unknown): string => (e instanceof JiraError ? e.code : '');
 const catalogUnit: SourceUnit = { id: 'catalog', label: 'Fields and workflows' };
+/** The fields of a sprint row a sprint object on an issue may leave out. */
+const SPRINT_OPTIONAL = ['board', 'start', 'end', 'complete', 'goal'];
 const KINDS = ['work_item', 'work_item_detail', 'sprint', 'board', 'release', 'project', 'workflow', 'field', 'edge'] as const;
 
 /** The JQL time string `yyyy-MM-dd HH:mm` of `isoTime` minus the overlap, in the user's time zone (JQL reads times in it). An unknown zone uses UTC and a day more of overlap. */
@@ -60,7 +66,7 @@ export function createJiraSource(opts: JiraSourceOptions): JiraSource {
   if (client.mode === 'datacenter') throw new JiraError('unsupported', 'the Jira source reads Jira Cloud only (Data Center has no nextPageToken search)');
   const siteUrl = opts.siteUrl.replace(/\/+$/, '');
   const pageSize = Math.min(100, Math.max(1, opts.pageSize ?? 100)), maxPages = opts.maxPages ?? 5000;
-  const wantRemote = opts.remoteLinks !== false;
+  const wantRemote = opts.remoteLinks !== false && !opts.saved;
   const marks = new Map<string, string>();
   const allow = opts.projects ? new Set(opts.projects) : null;
 
@@ -146,14 +152,14 @@ export function createJiraSource(opts: JiraSourceOptions): JiraSource {
   async function plan(_ctx: SourceContext): Promise<SourceUnit[]> {
     const keys = (await listProjects()).map((p) => str(p.key)).filter((k): k is string => !!k && PROJECT_KEY_RE.test(k) && (!allow || allow.has(k))).sort();
     const names = new Map((await listProjects()).map((p) => [str(p.key), str(p.name)]));
-    return [catalogUnit, ...keys.map((k) => ({ id: `project:${k}`, label: names.get(k) ?? k }))];
+    return [...(opts.saved ? [] : [catalogUnit]), ...keys.map((k) => ({ id: `project:${k}`, label: names.get(k) ?? k }))];
   }
 
   async function load(unit: SourceUnit, sink: HistorySink, ctx: SourceContext): Promise<SourceRun> {
     const seenAt = ctx.now().toISOString();
     const run: SourceRun = { source: SYSTEM, unit: unit.id, fetched: 0, written: { added: 0, changed: 0, same: 0 }, excluded: [], openItems: [], errors: [] };
     const bad = (kind: string, what: string, why: string) => { run.errors.push(`${kind} ${what}: ${why}`); };
-    const put = async (kind: string, drafts: readonly (HistoryRowDraft | null)[]): Promise<void> => {
+    const put = async (kind: string, drafts: readonly (HistoryRowDraft | null)[], keep?: ReadonlyMap<string, readonly string[]>): Promise<void> => {
       const ok: HistoryRowDraft[] = [];
       for (const d of drafts) {
         if (!d) continue;
@@ -161,7 +167,7 @@ export function createJiraSource(opts: JiraSourceOptions): JiraSource {
         if (why) bad(kind, d.id, why); else ok.push(d);
       }
       if (!ok.length) return;
-      const r: PutResult = await sink.put(kind, ok, { seen: seenAt, source: SYSTEM, unit: unit.id, complete: false });
+      const r: PutResult = await sink.put(kind, ok, { seen: seenAt, source: SYSTEM, unit: unit.id, complete: false, ...(keep ? { keep } : {}) });
       run.written.added += r.added; run.written.changed += r.changed; run.written.same += r.same;
     };
     const finish = (): SourceRun => run;
@@ -233,13 +239,18 @@ export function createJiraSource(opts: JiraSourceOptions): JiraSource {
             bad('work_item', `jira:${k}`, msg(e));
           }
         }
-        await put('work_item', items); await put('work_item_detail', details);
-        await put('sprint', [...sprints.values()].map((s) => mapSprint(s, env)));
+        // a saved result: what an issue (or a sprint object on it) does not carry keeps its stored value
+        const said = opts.saved, keepOf = (part: 'item' | 'detail') => (said ? new Map(items.map((d) => [d.id, said.unsaid(d.id.slice(SYSTEM.length + 1))?.[part] ?? []])) : undefined);
+        await put('work_item', items, keepOf('item')); await put('work_item_detail', details, keepOf('detail'));
+        const sprintRows = [...sprints.values()].map((s) => mapSprint(s, env));
+        await put('sprint', sprintRows, said ? new Map(sprintRows.flatMap((d) => (d ? [[d.id, SPRINT_OPTIONAL.filter((f) => d[f] === undefined)] as const] : []))) : undefined);
         await put('edge', [...edges.values()]);
       }, run.errors);
 
       if (mirrorOpen.length) run.openItems.push({ class: 'gap', subject: `jira-attachments:${key}`, text: `${mirrorOpen.length} text attachments in ${key} are marked for mirroring (detail rows carry x["jira.mirror_pending"]); their content sits behind a redirect to a media host and is not downloaded`, needs: 'a download step that fetches the content through a strict allowlist of media hosts and validates every redirect' } satisfies OpenItemDraft);
       if (unknownAdf.size) run.openItems.push({ class: 'gap', subject: `jira-adf:${key}`, text: `rich text in ${key} uses node types the converter does not know (${[...unknownAdf].sort().join(', ')}); their text is kept, their formatting is not` });
+
+      if (opts.saved) for (const g of opts.saved.gaps(key)) run.openItems.push({ class: 'gap', subject: `jira-saved-${g.code}:${key}`, text: `${g.count ? `${g.count} issue(s) of ${key}` : key}, a saved result: ${g.text}` });
 
       // reconcile: keys stored but no longer returned
       const clean = readAll && run.errors.length === 0;

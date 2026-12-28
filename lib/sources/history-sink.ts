@@ -48,12 +48,14 @@ export function historySink(ctx: HistoryCtx, opts: HistorySinkOptions = {}): His
   };
   return {
     async put(kind, rows, o): Promise<PutResult> {
-      const known = mergeKinds.has(kind) || kind === 'edge' ? lookup.rows(kind, rows.map((d) => d.id)) : new Map<string, Row>(), draftRows: Row[] = []; // no other kind reads the stored row
+      const known = mergeKinds.has(kind) || kind === 'edge' || o.keep !== undefined ? lookup.rows(kind, rows.map((d) => d.id)) : new Map<string, Row>(), draftRows: Row[] = []; // no other kind reads the stored row
       for (const d of rows) {
         const prev = known.get(d.id);
         let row: Record<string, unknown> = { ...d, v: d.v ?? HISTORY_VERSION };
         if (prev && mergeKinds.has(kind)) row = { ...mergeRow(kind, prev, d), v: d.v ?? HISTORY_VERSION };
         if (kind === 'edge' && prev && prev.confidence === d.confidence && prev.confidence_history) row.confidence_history = prev.confidence_history;
+        // a batch that does not speak for a field (o.keep) never blanks it: the stored value of a live row stays
+        if (prev && (prev.gone === undefined || prev.gone === null)) for (const f of o.keep?.get(d.id) ?? []) if (prev[f] !== undefined && !ENVELOPE.includes(f)) row[f] = prev[f];
         draftRows.push(row as Row);
       }
       const r = await retryLocked(() => writeHistoryRows(ctx, kind, draftRows, { seen: o.seen }));

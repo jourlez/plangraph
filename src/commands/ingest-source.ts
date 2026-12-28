@@ -20,8 +20,9 @@ import { realFs } from '../../lib/docs/realfs.ts';
 import { HistoryError } from '../../lib/history/index.ts';
 import { byIdOrder, scanHistory } from '../../lib/history/shards.ts';
 import type { Row } from '../../lib/history/kinds.ts';
-import { oneLine } from '../../lib/sanitize.ts';
+import { ident, oneLine } from '../../lib/sanitize.ts';
 import { buildSteps } from '../../lib/sources/build.ts';
+import type { SavedJira } from '../../lib/sources/jira/saved.ts';
 import type { SourceDeps } from '../../lib/sources/build.ts';
 import { SOURCE_IDS, parseSourcesConfig } from '../../lib/sources/config.ts';
 import { identityStore, readIdentityState } from '../../lib/sources/identity-store.ts';
@@ -34,14 +35,15 @@ import { syncStatusFromFlow, syncStatusFromTracker } from './audit.ts';
 import { LOCKED_INDEX_BACKOFF_MS } from '../../lib/platform-fs.ts';
 import { defaultSourceDeps } from '../source-deps.ts';
 import { PlangraphError } from '../errors.ts';
-import { dataError, fenceBlock, needBrain, precheckTargets, refuseWrite, usage } from './shared.ts';
+import { isAliasName } from '../jira-tenant.ts';
+import { dataError, fenceBlock, needBrain, precheckTargets, readJiraInput, refuseWrite, usage } from './shared.ts';
 import { writeDerivedHistory } from './history-derive.ts';
 import { writeScopeSnapshot } from './scope-snapshot.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
-type Opts = { unit?: string[]; full?: boolean; 'dry-run'?: boolean; 'no-wait'?: boolean; root?: string[]; verbose?: boolean }; // verbose: the global option
-const USAGE = 'usage: plangraph ingest source jira|git|docs|openapi|catalog|symbols|confluence|sharepoint|ado|github|azure|entra|all [--unit ID]... [--full] [--dry-run] [--no-wait] [--root PATH]...';
+type Opts = { unit?: string[]; full?: boolean; 'dry-run'?: boolean; 'no-wait'?: boolean; root?: string[]; saved?: string[]; verbose?: boolean }; // verbose: the global option
+const USAGE = 'usage: plangraph ingest source jira|git|docs|openapi|catalog|symbols|confluence|sharepoint|ado|github|azure|entra|all [--unit ID]... [--full] [--dry-run] [--no-wait] [--root PATH]... [--saved FILE]...';
 const MARKS = 'source-watermarks.json', IDENTITIES = 'source-identities.json';
 const UNIT = /^[\x20-\x7e]{1,300}$/;
 const MAX_CACHE = 256 * 1024 * 1024;
@@ -109,6 +111,9 @@ async function ingestSource(ctx: Ctx, args: Args<Opts>): Promise<number> {
   if (src === undefined || !(src === 'all' || (SOURCE_IDS as readonly string[]).includes(src))) throw usage(USAGE);
   if (units.some((u) => !UNIT.test(u))) throw usage('--unit: a unit id of printable characters (at most 300)');
   if (rootArgs.length > 0 && !(src === 'git' || src === 'docs' || src === 'all')) throw usage('--root goes with git, docs or all: they read clones on disk');
+  const savedFiles = args.values.saved ?? [];
+  if (savedFiles.length > 0 && src !== 'jira') throw usage('--saved goes with jira: a saved Jira result (the answer of the Atlassian connector, or of a REST search, written to a file)');
+  if (savedFiles.length > 0 && full) throw usage('--saved is never a full read: leave --full out');
   needBrain(ctx);
   const parsed = parseSourcesConfig(ctx.config());
   if (parsed.problems.length > 0) throw dataError(`config.json: ${oneLine(parsed.problems.slice(0, 5).join('; '), 600)}${parsed.problems.length > 5 ? `; and ${parsed.problems.length - 5} more` : ''}`, 'fix the keys named above (docs/sources/CONFIG.md)');
@@ -119,8 +124,20 @@ async function ingestSource(ctx: Ctx, args: Args<Opts>): Promise<number> {
     if (!ok) throw usage(`--root: ${oneLine(r, 80)} is not a folder`);
     rootOverride.push(abs);
   }
-  const deps: SourceDeps = (ctx as Ctx & { sourceDeps?: SourceDeps }).sourceDeps ?? defaultSourceDeps(ctx); // sourceDeps: a test seam, never set by the shell
+  let deps: SourceDeps = (ctx as Ctx & { sourceDeps?: SourceDeps }).sourceDeps ?? defaultSourceDeps(ctx); // sourceDeps: a test seam, never set by the shell
   using _run = dry ? undefined : await takeRunLock(ctx, args.values['no-wait'] !== true); // a dry run writes nothing, so it neither waits nor holds anyone up
+  // --saved: the same loader, with the saved result standing where the site is (no request, no credential, no trust decision: nothing is contacted)
+  let saved: SavedJira | undefined;
+  if (savedFiles.length > 0) {
+    const named = (ctx.config().jira as { tenant?: unknown } | undefined)?.tenant;
+    if (!isAliasName(named)) throw usage('--saved: set jira.tenant (an alias name) in config.json: the rows are filed under it, as a read with a token files them');
+    const [{ savedJira }, { MAX_INPUT_BYTES }] = await Promise.all([import('../../lib/sources/jira/saved.ts'), import('../../lib/graph/provider.ts')]);
+    const inputs = savedFiles.map((f) => readJiraInput(path.resolve(base, f), MAX_INPUT_BYTES)); // a file that cannot be read is a data error of its own
+    let read: SavedJira;
+    try { read = savedJira(inputs, () => ctx.now()); } catch (e) { throw dataError(`--saved: ${oneLine(String((e as { message?: unknown } | null)?.message ?? e), 200)}`); } // the only refusal: no issue in the input
+    saved = read;
+    deps = { ...deps, jira: async () => ({ client: read.client, tenant: named, saved: read, ...(read.siteUrl !== undefined ? { siteUrl: read.siteUrl } : {}) }) };
+  }
   // a skipped or delta read records no person: without the identity observations the marks would leave the identity pass with nobody, so both are read again
   const seen = readCache(ctx, IDENTITIES);
   const marks = watermarkStore(seen === null ? null : readCache(ctx, MARKS), { full }), identity = identityStore(readIdentityState(seen));
@@ -165,6 +182,9 @@ async function ingestSource(ctx: Ctx, args: Args<Opts>): Promise<number> {
   say(ctx, result, Boolean(args.values.verbose));
   for (const u of result.missing) ctx.io.out(`no unit ${oneLine(u, 80)} in ${where}: run with --dry-run to list the units`);
   for (const u of result.unsure) ctx.io.out(`unit ${oneLine(u, 80)} was not found, but a source that may have it did not answer (see above)`);
+  // what the saved result could not say, by name: nothing is left out silently (the texts are plangraph's own words, never text of the input)
+  const gaps = saved ? saved.gaps() : [];
+  for (const g of gaps) ctx.io.out(`gap ${ident(g.code, 40)}${g.count ? ` (${g.count} issue${g.count === 1 ? '' : 's'})` : ''}: ${oneLine(g.text, 400)}`);
   if (!result.dryRun && (src === 'jira' || src === 'all') && result.failed === 0) { const w = writeDerivedHistory(ctx); if (w) ctx.io.out(`sprint history: ${w} (finished sprints for the forecast; a row you wrote is kept)`); if (writeScopeSnapshot(ctx)) ctx.io.out('scope snapshot: today\'s row written to runs/scope/ (the burn-up fills from the daily rows)'); await refreshPlanStatus(ctx); }
   const refused = result.refusals.length + result.skipped.filter((s) => s.kind === 'refused').length, unusable = result.skipped.filter((s) => s.kind === 'unavailable').length;
   ctx.io.data?.({
@@ -172,7 +192,7 @@ async function ingestSource(ctx: Ctx, args: Args<Opts>): Promise<number> {
     sources: result.sources.map((s) => ({ source: s.source, mode: s.mode, units: s.units, rows_read: s.units.reduce((n, u) => n + u.fetched, 0), written: s.written, open_items: s.openItems, errors: s.errors, reconcile: s.reconcile })),
     planned: result.planned.map((p) => ({ source: p.source, units: p.units.map((u) => u.id) })),
     skipped: result.skipped.map((s) => ({ source: s.source, kind: s.kind, reason: s.reason })), refusals: result.refusals,
-    identity: result.identity, coverage: result.coverage,
+    identity: result.identity, coverage: result.coverage, ...(saved ? { saved: { files: savedFiles.length, issues: saved.issues, dropped: saved.dropped }, gaps } : {}),
   }, { next: result.dryRun ? [] : ['plangraph check', 'plangraph maintain build'] });
   return refused > 0 ? 4 : result.failed + unusable + result.missing.length > 0 ? 1 : 0;
 }
@@ -196,7 +216,7 @@ async function refreshPlanStatus(ctx: Ctx): Promise<void> {
 export const commands: CommandMap = {
   'ingest source': {
     run: ingestSource as never, positionals: [1, 1], writes: 'text', guard: 'strict',
-    options: { unit: { type: 'string', multiple: true }, full: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, 'no-wait': { type: 'boolean' }, root: { type: 'string', multiple: true } },
-    summary: 'SRC [--unit ID]... [--full] [--dry-run] [--no-wait] [--root PATH]...: read a configured source (jira|git|docs|openapi|catalog|symbols|confluence|sharepoint|ado|github|azure|entra|all; settings under "sources" in config.json) read-only into the history tier: rows, a source_run row per source, open items, people (identity.store_identifiers in config.json decides whether emails and logins are stored), coverage.md and a fresh index; a service is read only for a target `setup connect` trusted; git and docs read the clones under the workspace root or --root; --unit ID loads one unit and is repeatable (several repositories in one run); --full ignores the watermarks; --dry-run lists the units and writes nothing; one run writes a graph at a time: a second run waits for the first, or stops with exit 4 under --no-wait; running it twice changes nothing',
+    options: { unit: { type: 'string', multiple: true }, full: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, 'no-wait': { type: 'boolean' }, root: { type: 'string', multiple: true }, saved: { type: 'string', multiple: true } },
+    summary: 'SRC [--unit ID]... [--full] [--dry-run] [--no-wait] [--root PATH]...: read a configured source (jira|git|docs|openapi|catalog|symbols|confluence|sharepoint|ado|github|azure|entra|all; settings under "sources" in config.json) read-only into the history tier: rows, a source_run row per source, open items, people (identity.store_identifiers in config.json decides whether emails and logins are stored), coverage.md and a fresh index; a service is read only for a target `setup connect` trusted; git and docs read the clones under the workspace root or --root; --unit ID loads one unit and is repeatable (several repositories in one run); --full ignores the watermarks; --dry-run lists the units and writes nothing; one run writes a graph at a time: a second run waits for the first, or stops with exit 4 under --no-wait; --saved FILE (jira only, repeatable) loads a saved connector or REST result through the same loader with no request, and lists what the file could not say as gaps; running it twice changes nothing',
   },
 };

@@ -26,11 +26,12 @@ import { createDocsSource } from './docs/source.ts';
 import { createConfluenceSource } from './confluence/index.ts';
 import { createSymbolsSource } from './symbols/source.ts';
 import { createJiraSource } from './jira/index.ts';
+import type { SavedJira } from './jira/saved.ts';
 import type { Prepared, Skipped, Step } from './run.ts';
 import type { SourcesSettings } from './config.ts';
 import type { WatermarkStore } from './state.ts';
 
-interface JiraConnection { client: JiraClient; /** the tenant alias or host recorded in `src.tenant` */ tenant: string; /** the site address, when the connection knows it (else sources.jira.site_url) */ siteUrl?: string; /** the connected query, when there is one */ jql?: string }
+interface JiraConnection { client: JiraClient; /** the tenant alias or host recorded in `src.tenant` */ tenant: string; /** the site address, when the connection knows it (else sources.jira.site_url) */ siteUrl?: string; /** the connected query, when there is one */ jql?: string; /** the client answers from a saved result (lib/sources/jira/saved.ts): no site is read */ saved?: SavedJira }
 export interface SourceDeps {
   /** The read-only Jira client of the connected, trusted site. Throws JiraError: `not_trusted` is a refusal, anything else makes Jira unavailable. */
   jira(): Promise<JiraConnection>;
@@ -116,6 +117,13 @@ export function buildSteps(i: BuildInput): Step[] {
       try { conn = await deps.jira(); } catch (e) {
         if (!(e instanceof JiraError)) throw e;
         return e.code === 'not_trusted' ? { skipped: 'the Jira site is not trusted on this machine', kind: 'refused', lines: [oneLine(e.message, 600)] } : { skipped: oneLine(e.message, 300), kind: 'unavailable', lines: ['plangraph setup doctor'] };
+      }
+      if (conn.saved !== undefined) {
+        const siteUrl = conn.siteUrl ?? s.jira?.siteUrl, allowed = s.jira?.projects, projects = conn.saved.projects.filter((k) => allowed === undefined || allowed.includes(k));
+        if (siteUrl === undefined) return { skipped: 'the site address is not known: the saved result carries no webUrl, so set sources.jira.site_url in config.json', kind: 'unavailable' };
+        // a saved result is a partial read by nature: every unit is a delta (nothing is marked gone, no open item is closed) and no watermark is stored
+        const source = createJiraSource({ client: conn.client, siteUrl, tenant: conn.tenant, projects, saved: conn.saved, since: () => '1970-01-01T00:00:00.000Z' });
+        return { id: 'jira', source, note: `jira scope: a saved result, ${conn.saved.issues} issue(s) of project${projects.length === 1 ? '' : 's'} ${projects.join(', ') || '(none)'}; no request is sent`, isDelta: () => true };
       }
       // one scope for both readers: config.json sources.jira wins; else the connected alias query (`setup connect jira --jql`), its project keys read from the query
       const derived = conn.jql === undefined ? '' : withoutOrder(conn.jql);
