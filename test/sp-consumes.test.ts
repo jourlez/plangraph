@@ -94,6 +94,48 @@ test('a reference to a later task of the same plan is a link; one that would clo
   assert.deepEqual(r.report.warnings, ['task 3: Consumes names Task 1, which already needs Task 3 (no edge: it would close a loop)']);
 });
 
+const named = (...tasks: Array<[string, string]>): string => `# P Plan\n\n**Goal:** g\n\n${tasks.map(([consumes, produces], i) => task(i + 1, consumes).replace('Produces: nothing', `Produces: ${produces}`)).join('')}`;
+
+test('explicit references are linked before backticked names, and a name that would close a loop is reported and not linked', () => {
+  const r = load('loop', named(['Task 2', '`makeThing`'], ['`makeThing`', 'nothing']));
+  assert.deepEqual(links(r), ['sp:loop/1 > sp:loop/2 | Task 2']);
+  assert.deepEqual(r.report.warnings, ['task 2: makeThing is produced by Task 1, which already needs Task 2 (no edge: it would close a loop)']);
+  const late = load('late', named(['Task 3', '`makeThing`'], ['`makeThing`', 'nothing'], ['Task 2', 'nothing']));
+  assert.deepEqual(links(late), ['sp:late/1 > sp:late/3 | Task 3', 'sp:late/3 > sp:late/2 | Task 2'], 'the explicit reference of a later task wins over the name');
+  assert.equal(late.report.warnings.filter((w) => w.includes('(no edge')).length, 1);
+});
+
+test('a reference that would close a loop with a stored link the plan did not write is reported and not linked', () => {
+  const text = plan('Task 2', 'none'), a = load('acme-a', plan('none', 'none')), base = { tickets: a.tickets, refs: a.refs };
+  const hand = [{ consumer: 'sp:acme-a/2', producer: 'sp:acme-a/1', kind: 'needs', note: 'by hand' }] as SpRecords['edges'];
+  const r = load('acme-a', text, { ...base, edges: hand });
+  assert.deepEqual(links(r), ['sp:acme-a/2 > sp:acme-a/1 | by hand']);
+  assert.deepEqual(r.report.warnings, ['task 1: Consumes names Task 2, which already needs Task 1 (no edge: it would close a loop)']);
+  const far = [{ consumer: 'sp:acme-a/2', producer: 'ABC-7', kind: 'needs' }, { consumer: 'ABC-7', producer: 'sp:acme-a/1', kind: 'needs' }] as SpRecords['edges'];
+  const s = load('acme-a', text, { ...base, tickets: [...a.tickets, { key: 'ABC-7', summary: 'x', sp: 1 }] as SpRecords['tickets'], edges: far });
+  assert.equal(s.edges.length, 2, 'through a ticket outside the plan too');
+  assert.match(s.report.warnings.join(), /\(no edge: it would close a loop\)/);
+  const name = load('acme-a', named(['none', '`makeThing`'], ['`makeThing`', 'nothing']), { ...base, edges: [{ consumer: 'sp:acme-a/1', producer: 'sp:acme-a/2', kind: 'needs' }] as SpRecords['edges'] });
+  assert.equal(name.edges.length, 1); assert.match(name.report.warnings.join(), /makeThing is produced by Task 1, which already needs Task 2 \(no edge/);
+});
+
+test('a link of an earlier read of the plan is not kept, so turning a dependency around is no loop; a restated stored link is linked', () => {
+  const a = load('acme-a', plan('none', 'Task 1'));
+  const r = load('acme-a', plan('Task 2', 'none'), { tickets: a.tickets, refs: a.refs, edges: a.edges });
+  assert.deepEqual(links(r), ['sp:acme-a/1 > sp:acme-a/2 | Task 2']);
+  assert.deepEqual(r.report.warnings, []);
+  const both = [{ consumer: 'sp:acme-a/1', producer: 'sp:acme-a/2', kind: 'needs' }, { consumer: 'sp:acme-a/2', producer: 'sp:acme-a/1', kind: 'needs' }] as SpRecords['edges'];
+  const old = load('acme-a', plan('Task 2', 'none'), { tickets: a.tickets, refs: a.refs, edges: both });
+  assert.deepEqual([old.edges.length, old.report.warnings.length], [2, 0], 'the loop was stored before: the plan adds no link to it');
+});
+
+test('a backticked name that would close a loop with a link to another plan is left out, and the plan is still read', () => {
+  const a = load('acme-a', plan('none', 'none')), stored = { refs: a.refs, tickets: [...a.tickets, { key: 'ABC-7', summary: 'x', sp: 1 }] as SpRecords['tickets'], edges: [{ consumer: 'ABC-7', producer: 'sp:acme-a/2', kind: 'needs' }] as SpRecords['edges'] };
+  const r = load('acme-a', named(['ABC-7', '`makeThing`'], ['`makeThing`', 'nothing']), stored);
+  assert.deepEqual(links(r), ['ABC-7 > sp:acme-a/2 | ', 'sp:acme-a/1 > ABC-7 | Consumes']);
+  assert.match(r.report.warnings.join(), /\(no edge: it would close a loop\)/);
+});
+
 test('a task of another plan and a tracker key written in Consumes become links, with the reason as the note', () => {
   const a = load('acme-a', plan('none', 'none'));
   const stored = { tickets: [...a.tickets, { key: 'ABC-7', summary: 'tracked', sp: 1 }] as SpRecords['tickets'], edges: a.edges, refs: a.refs, xrefs: [{ type: 'ticket', id: 'sp:acme-a/2', sys: 'jira', xid: 'ABC-12' }] as SpRecords['xrefs'] };

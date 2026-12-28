@@ -96,29 +96,31 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
   for (const t of plan.tasks) for (const s of producedSymbols(t.produces)) { if (!producers.has(s)) producers.set(s, []); (producers.get(s) as string[]).push(t.id); } // set on the same line
   const pairs = new Map<string, { c: string; p: string; names: Set<string>; refs: Set<string> }>();
   const addEdge = (c: string, p: string, why: { kind: 'names' | 'refs'; v: string }) => { const k = `${c}\u0000${p}`; if (!pairs.has(k)) pairs.set(k, { c, p, names: new Set(), refs: new Set() }); (pairs.get(k) as { names: Set<string>; refs: Set<string> })[why.kind].add(why.v); }; // set on the same line
-  // a reference may name an earlier or a later task; one that would close a loop with the links read so far (in document order) is not made
+  // A reference may name an earlier or a later task; one that would close a loop with the links made before it is not made. The links are made in this order: the stored ones this plan did not write,
+  // the explicit references (in document order), the references to other plans, and last the links read from backticked names, which are only inferred.
   const depsOf = (t: SpTask): ConsumesRef[] => t.deps ?? t.refs.map((ref) => ({ kind: 'task', ref, why: '' }));
+  const foreign = ex.edges.filter((e) => !(owned(e.consumer) && e.kind === EDGE_KIND && !tombstoned.has(e.consumer)));
+  const replaced = replacedEdges(ex.edges), live = (e: { consumer: string; producer: string }): boolean => !replaced.has(`${e.consumer}>${e.producer}`); // a split task's edge was replaced by edges between its parts (record split): the document still names the whole task
   const needs = new Map<string, Set<string>>(), link = (c: string, p: string): void => { const set = needs.get(c) ?? new Set<string>(); set.add(p); needs.set(c, set); };
+  for (const e of foreign) link(e.consumer, e.producer);
   const reaches = (from: string, to: string): boolean => { const seen = new Set([from]), stack = [from]; while (stack.length) { const u = stack.pop() as string; if (u === to) return true; for (const p of needs.get(u) ?? []) if (!seen.has(p)) { seen.add(p); stack.push(p); } } return false; };
-  for (const t of plan.tasks) {
-    const i = order.get(t.id) as number; // every task id is in order
-    for (const d of depsOf(t)) {
-      const r = d.ref;
-      if (d.kind !== 'task' || r === t.id) continue;
-      if (!ids.has(r)) { warnings.push(`task ${t.id}: Consumes names Task ${oneLine(r, LIMITS.idChars)}, which ${inDocument.has(r) ? 'was dropped from the plan' : 'is not in this plan'} (no edge)`); continue; }
-      if (reaches(r, t.id)) { warnings.push(`task ${t.id}: Consumes names Task ${r}, which already needs Task ${t.id} (no edge: it would close a loop)`); continue; }
-      addEdge(t.id, r, { kind: 'refs', v: d.why ? `Task ${r} (${d.why})` : `Task ${r}` }); link(t.id, r);
-    }
-    for (const s of consumedSymbols(t.consumes)) {
-      const from = (producers.get(s) || []).filter((p) => p !== t.id && (order.get(p) as number) < i); // producers are task ids
-      if (from.length === 1) { addEdge(t.id, from[0] as string, { kind: 'names', v: s }); link(t.id, from[0] as string); } // length checked on this line
-      else if (from.length > 1) warnings.push(`task ${t.id}: ${oneLine(s, 40)} is produced by ${from.length} earlier tasks (no edge)`);
-    }
+  // false: the link would close a loop. One that is already there adds nothing, and one a split replaced is never written.
+  const tryLink = (c: string, p: string): boolean => {
+    const consumer = keyOf(c), producer = keyOf(p);
+    if (!live({ consumer, producer }) || needs.get(consumer)?.has(producer)) return true;
+    if (reaches(producer, consumer)) return false;
+    link(consumer, producer); return true;
+  };
+  for (const t of plan.tasks) for (const d of depsOf(t)) {
+    const r = d.ref;
+    if (d.kind !== 'task' || r === t.id) continue;
+    if (!ids.has(r)) { warnings.push(`task ${t.id}: Consumes names Task ${oneLine(r, LIMITS.idChars)}, which ${inDocument.has(r) ? 'was dropped from the plan' : 'is not in this plan'} (no edge)`); continue; }
+    if (!tryLink(t.id, r)) { warnings.push(`task ${t.id}: Consumes names Task ${r}, which already needs Task ${t.id} (no edge: it would close a loop)`); continue; }
+    addEdge(t.id, r, { kind: 'refs', v: d.why ? `Task ${r} (${d.why})` : `Task ${r}` });
   }
   // the solver schedules by points and blockers: a title that names a wait (`72-hour soak`, `60-day stabilisation`) with no `**Lag:**` would be squeezed into the sprints of its neighbours
   for (const t of plan.tasks) if (!t.lag && /\b\d{1,4}[- ]?(?:hour|day|week|month)s?\b/i.test(t.title)) warnings.push(`task ${t.id}: its title names a duration and it has no **Lag:** (whole sprints after what it consumes); the schedule does not wait for it`);
   const lagOf = new Map(plan.tasks.flatMap((t) => (t.lag ? [[t.id, t.lag] as const] : [])));
-  const newEdges = [...pairs.values()].map((e): Edge => ({ consumer: keyOf(e.c), producer: keyOf(e.p), ...(lagOf.has(e.c) ? { lag: lagOf.get(e.c) as number } : {}), kind: EDGE_KIND, note: oneLine((e.names.size ? [...e.names] : [...e.refs]).sort(lt).join(', '), LIMITS.note) }));
   const keys = new Set(tickets.map((t) => t.key));
   // Extends: a task builds on a task of another plan or on a tracker key. A key resolves through a stored node, else the xref table (a
   // tracked_by xref names the plan task that tracks it); otherwise it is UNRESOLVED, a warning with no edge.
@@ -142,7 +144,16 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
     if (to === keyOf(t.id)) continue;
     if (!crossEdges.some((e) => e.consumer === keyOf(t.id) && e.producer === to)) crossEdges.push({ consumer: keyOf(t.id), producer: to, kind: EDGE_KIND, note: oneLine(d.why || 'Consumes', LIMITS.note), ...(t.lag ? { lag: t.lag } : {}) });
   }
-  const replaced = replacedEdges(ex.edges), live = (e: Edge): boolean => !replaced.has(`${e.consumer}>${e.producer}`); // a split task's edge was replaced by edges between its parts (record split): the document still names the whole task
+  for (const e of crossEdges) if (live(e)) link(e.consumer, e.producer);
+  for (const t of plan.tasks) for (const s of consumedSymbols(t.consumes)) {
+    const from = (producers.get(s) || []).filter((p) => p !== t.id && (order.get(p) as number) < (order.get(t.id) as number)); // producers are task ids, and every task id is in order
+    if (from.length > 1) warnings.push(`task ${t.id}: ${oneLine(s, 40)} is produced by ${from.length} earlier tasks (no edge)`);
+    else if (from.length === 1) {
+      if (tryLink(t.id, from[0] as string)) addEdge(t.id, from[0] as string, { kind: 'names', v: s }); // length checked above
+      else warnings.push(`task ${t.id}: ${oneLine(s, 40)} is produced by Task ${from[0]}, which already needs Task ${t.id} (no edge: it would close a loop)`);
+    }
+  }
+  const newEdges = [...pairs.values()].sort((a, b) => (order.get(a.c) as number) - (order.get(b.c) as number)).map((e): Edge => ({ consumer: keyOf(e.c), producer: keyOf(e.p), ...(lagOf.has(e.c) ? { lag: lagOf.get(e.c) as number } : {}), kind: EDGE_KIND, note: oneLine((e.names.size ? [...e.names] : [...e.refs]).sort(lt).join(', '), LIMITS.note) }));
   const written = [...newEdges.filter(live), ...crossEdges.filter((c) => live(c) && !newEdges.some((n) => n.consumer === c.consumer && n.producer === c.producer))];
   const restated = new Set(written.map((e) => `${e.consumer}>${e.producer}`)); // a pair the plan states replaces the link of another kind: one pair, one row
   // the task's own Lag holds for every link into it, whoever recorded it; a lag the document no longer states goes with it
@@ -155,7 +166,7 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
     const { lag: _gone, ...rest } = e;
     return rest as Edge;
   };
-  const kept = ex.edges.filter((e) => !(owned(e.consumer) && e.kind === EDGE_KIND && !tombstoned.has(e.consumer)) && !restated.has(`${e.consumer}>${e.producer}`));
+  const kept = foreign.filter((e) => !restated.has(`${e.consumer}>${e.producer}`));
   const edges: Edge[] = [...kept.map(relag), ...written];
   for (const c of crossEdges) {
     const path = edgePath(edges, c.producer, c.consumer);
