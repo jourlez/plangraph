@@ -67,3 +67,34 @@ test('without the cache folder a run of one unit keeps the people of the others,
   assert.doesNotMatch(full.out.join('\n'), /ingest source all --full/);
   assert.deepEqual(names(), everyone);
 });
+
+test('without the cache folder `all --full` that reads only some of the known clones keeps the people of the others, says which are missing, and settles once they are back', async () => {
+  const s = await space(3), names = (): string[] => s.live('person').map((p) => p.display_name).sort(), everyone = ['Ana Torres', 'Ben Okafor', 'Cy Lindqvist', 'Test Author'];
+  const wipe = (): void => { fs.rmSync(path.join(s.dir, 'cache'), { recursive: true, force: true }); };
+  const partial = (): boolean => (JSON.parse(fs.readFileSync(path.join(s.dir, 'cache', 'source-identities.json'), 'utf8')) as Json).partial === true;
+  assert.equal((await s.run(['ingest', 'source', 'all'])).code, 0);
+  assert.equal(partial(), false);
+  wipe();
+  const root = await s.run(['ingest', 'source', 'all', '--full', '--root', path.join(s.ws, 'repo-0')]);
+  assert.equal(root.code, 0, root.err.join('\n'));
+  assert.deepEqual([names(), partial()], [everyone, true]);
+  assert.match(root.out.join('\n'), /without --unit and --root/);
+  wipe();
+  const away = `${s.ws}-away`;
+  fs.mkdirSync(away);
+  try {
+    for (const i of [1, 2]) fs.renameSync(path.join(s.ws, `repo-${i}`), path.join(away, `repo-${i}`));
+    const some = await s.run(['ingest', 'source', 'all', '--full']);
+    assert.equal(some.code, 0, some.err.join('\n'));
+    assert.deepEqual([names(), partial()], [everyone, true]);
+    assert.match(some.out.join('\n'), /git local\/repo-1: has history but was not planned; git local\/repo-2: has history but was not planned/);
+    fs.renameSync(path.join(s.ws, 'repo-0'), path.join(away, 'repo-0'));
+    wipe();
+    await s.run(['ingest', 'source', 'all', '--full']);
+    assert.deepEqual(names(), everyone, 'no clone at all');
+    for (const i of [0, 1, 2]) fs.renameSync(path.join(away, `repo-${i}`), path.join(s.ws, `repo-${i}`));
+  } finally { fs.rmSync(away, { recursive: true, force: true }); }
+  const back = await s.run(['ingest', 'source', 'all', '--full']);
+  assert.doesNotMatch(back.out.join('\n'), /nobody is marked gone/);
+  assert.deepEqual([names(), partial()], [everyone, false]);
+});

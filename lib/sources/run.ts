@@ -7,6 +7,7 @@ import { KIND_NAMES, readHistory } from '../history/index.ts';
 import type { HistoryCtx, Row } from '../history/index.ts';
 import { historyLookup } from '../history/lookup.ts';
 import { validateRow } from '../history/validate.ts';
+import { oneLine } from '../sanitize.ts';
 import { buildCoverage, renderCoverageMarkdown } from '../insight/coverage.ts';
 import type { CountRow } from '../insight/coverage.ts';
 import { mergeOpenItems } from '../insight/openitems.ts';
@@ -19,6 +20,7 @@ import type { IdentityStore } from './identity-store.ts';
 import { aggregate, insightDraft, openItemRow, personRow, readOpenItems, reconcileOf, scrubber, sourceRunInput, sourceRunRow, unattributedRow } from './insight-rows.ts';
 import type { Aggregate, Origin, UnitRun } from './insight-rows.ts';
 import { applyRenames } from './rewrite.ts';
+import { unplanned } from './unplanned.ts';
 
 /** A source ready to run: built from config and trust by the caller. */
 export interface Prepared {
@@ -43,7 +45,7 @@ export interface IngestInput {
   steps: readonly Step[];
   /** only the units with these ids (of any source) */
   units?: readonly string[];
-  /** true when `steps` holds every source plangraph has: only such a run can have seen everybody */
+  /** true when `steps` holds every source plangraph has, each over its configured scope: only such a run can have seen everybody */
   allSources?: boolean;
   dryRun: boolean;
   identity: IdentityStore;
@@ -78,8 +80,10 @@ export interface IngestResult {
   failed: number;
   /** no unit of any source matched `units`, and every source could say so (none failed to plan, was refused or was not usable) */
   noUnit: boolean;
-  /** the ids of `units` that no source has, when another of them was found and loaded; empty when a source failed to plan, since it may have them */
+  /** the ids of `units` that no source has, when another of them was found and loaded; empty when a source could not say (see `unsure`) */
   missing: string[];
+  /** the ids of `units` that were not found while a source that may have them failed to plan, was refused or was not usable */
+  unsure: string[];
 }
 
 interface Found { draft: InsightDraft; origin: Origin }
@@ -93,26 +97,34 @@ function countingSink(inner: HistorySink, gone: Map<string, number>, unit: strin
   };
 }
 
+const MAX_WHY = 4; // reasons named in the notice of an incomplete identity cache
 const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, ' ').slice(0, 300);
 
 export async function runIngest(input: IngestInput): Promise<IngestResult> {
   const { dir, now, say } = input, ctx: HistoryCtx = dir;
   const sink = historySink(ctx), replace = historySink(ctx, { mergeKinds: [] });
   const sctx: SourceContext = { now, person: (o) => input.identity.person(o) };
-  const result: IngestResult = { dryRun: input.dryRun, sources: [], planned: [], skipped: [], refusals: [], identity: null, coverage: null, unchanged: true, failed: 0, noUnit: false, missing: [] };
+  const result: IngestResult = { dryRun: input.dryRun, sources: [], planned: [], skipped: [], refusals: [], identity: null, coverage: null, unchanged: true, failed: 0, noUnit: false, missing: [], unsure: [] };
   const found: Found[] = [], covered = new Map<string, { full: boolean; units: Set<string> }>();
   const only = input.units === undefined ? undefined : new Set(input.units), hit = new Set<string>();
+  // who may not have been seen (for the identity pass): what was planned per source, and why a unit or a source was not read whole
+  const planned = new Map<string, readonly string[]>(), unread: string[] = [];
   let dataChanged = false, planFailed = false;
 
   for (const step of input.steps) {
     const prepared = await step.prepare();
-    if ('skipped' in prepared) { result.skipped.push({ source: step.id, reason: prepared.skipped, kind: prepared.kind, lines: prepared.lines ?? [] }); continue; }
+    if ('skipped' in prepared) {
+      result.skipped.push({ source: step.id, reason: prepared.skipped, kind: prepared.kind, lines: prepared.lines ?? [] });
+      if (prepared.kind === 'unconfigured') planned.set(step.id, []); else unread.push(`${step.id}: ${prepared.kind === 'refused' ? 'not trusted' : 'not usable'}`);
+      continue;
+    }
     for (const line of prepared.refusals ?? []) result.refusals.push({ source: step.id, line });
+    if (prepared.refusals?.length) unread.push(`${step.id}: a target is not trusted`);
     if (prepared.note !== undefined) say(prepared.note);
     const started = now().toISOString();
     let units: SourceUnit[];
     try { units = await prepared.source.plan(sctx, input.units); } catch (e) {
-      result.failed++; planFailed = true;
+      result.failed++; planFailed = true; unread.push(`${step.id}: could not plan`);
       if (!input.dryRun) {
         const a = aggregate([{ unit: 'plan', run: null, delta: false, error: msg(e) }], new Map());
         await replace.put('source_run', [sourceRunRow(step.id, started, now().toISOString(), input.version, a)], { seen: started, source: 'plangraph', unit: step.id, complete: false });
@@ -121,6 +133,7 @@ export async function runIngest(input: IngestInput): Promise<IngestResult> {
       } else say(`${step.id}: could not plan: ${msg(e)}`);
       continue;
     }
+    planned.set(step.id, units.map((u) => u.id));
     const wanted = only === undefined ? units : units.filter((u) => only.has(u.id));
     for (const u of wanted) hit.add(u.id);
     if (input.dryRun) {
@@ -149,23 +162,28 @@ export async function runIngest(input: IngestInput): Promise<IngestResult> {
         if (!delta) loadedUnits.add(unit.id); // a delta read does not look at everything: it may not repeat an item a full read found, so it closes nothing
         for (const d of run.openItems) found.push({ draft: insightDraft(d), origin: { source: step.id, unit: unit.id } });
         if (run.errors.length > 0) { failedUnits++; result.failed++; }
+        const why = run.errors.length > 0 ? 'failed' : run.openItems.some((d) => d.class === 'access') ? 'access was denied' : run.complete === false ? 'not read completely' : delta ? 'only what changed was read' : undefined;
+        if (why !== undefined) unread.push(`${step.id} ${unit.id}: ${why}`);
         summaries.push({ id: unit.id, label: unit.label, fetched: run.fetched, ...(run.expected !== undefined ? { expected: run.expected } : {}), written: run.written, errors: run.errors.length, openItems: run.openItems.length, mode: delta ? 'delta' : 'full' });
       } catch (e) {
-        failedUnits++; result.failed++;
+        failedUnits++; result.failed++; unread.push(`${step.id} ${unit.id}: failed`);
         runs.push({ unit: unit.id, run: null, delta, error: msg(e) });
         summaries.push({ id: unit.id, label: unit.label, fetched: 0, errors: 1, openItems: 0, mode: delta ? 'delta' : 'full' });
       }
     }
     covered.set(step.id, { full: only === undefined && failedUnits === 0 && !runs.some((r) => r.delta), units: loadedUnits });
     const agg = aggregate(runs, gone), rec = reconcileOf(agg);
-    if (rec !== null && !rec.ok) result.failed++;
+    if (rec !== null && !rec.ok) { result.failed++; unread.push(`${step.id}: the count does not match`); }
     if (!same(agg.written)) dataChanged = true;
     await replace.put('source_run', [sourceRunRow(step.id, started, now().toISOString(), input.version, agg)], { seen: started, source: 'plangraph', unit: step.id, complete: false });
     result.sources.push({ source: step.id, mode: agg.mode, units: summaries, fetched: agg.fetched, written: agg.written, errors: agg.errors, openItems: runs.reduce((n, r) => n + (r.run?.openItems.length ?? 0), 0), reconcile: rec === null ? null : { ok: rec.ok, expected: rec.expected, actual: rec.actual, messages: rec.messages } });
   }
 
-  if (only !== undefined && hit.size === 0 && !planFailed && result.skipped.every((s) => s.kind === 'unconfigured')) { result.noUnit = true; return result; }
-  if (only !== undefined && !planFailed) result.missing = [...only].filter((id) => !hit.has(id));
+  if (only !== undefined) {
+    const answered = !planFailed && result.refusals.length === 0 && result.skipped.every((s) => s.kind === 'unconfigured');
+    if (hit.size === 0 && answered) { result.noUnit = true; return result; }
+    result[answered ? 'missing' : 'unsure'] = [...only].filter((id) => !hit.has(id));
+  }
   if (input.dryRun || result.sources.length === 0) return result;
 
   // ---- the identity pass: people, and the person ids that changed
@@ -178,9 +196,12 @@ export async function runIngest(input: IngestInput): Promise<IngestResult> {
   const put = await replace.put('person', persons, { seen: at, source: 'plangraph', unit: 'identity', complete: true });
   // a graph with people and no observations (the cache was deleted, or the repository was just cloned) knows only whom this run saw: until a run reads every source in full, a
   // person is gone only when the pass says who they became, and no identity item is closed
-  const whole = input.allSources === true && only === undefined && result.failed === 0 && result.refusals.length === 0 && result.skipped.every((s) => s.kind === 'unconfigured') && [...covered.values()].every((c) => c.full);
-  const partial = input.identity.incomplete(before.size > 0, whole);
-  if (partial) say('identity: the people seen before are not all in the local cache, so nobody is marked gone for not being seen; `plangraph ingest source all --full` reads everybody again');
+  let partial = input.identity.incomplete(before.size > 0, false);
+  if (partial) {
+    const why = input.allSources !== true || only !== undefined ? ['this run was not `ingest source all` without --unit and --root'] : [...unread, ...unplanned(ctx, planned)];
+    partial = input.identity.incomplete(true, why.length === 0);
+    if (partial) say(`identity: the local cache does not hold everybody the graph names, so nobody is marked gone for not being seen; \`plangraph ingest source all --full\` settles it when it reads everything. Not this time: ${why.slice(0, MAX_WHY).map((w) => oneLine(w, 120)).join('; ')}${why.length > MAX_WHY ? `; and ${why.length - MAX_WHY} more` : ''}`);
+  }
   const keep = new Set(persons.map((p) => p.id)), vanished = [...before].filter((id) => !keep.has(id) && (!partial || pass.renames.has(id)));
   const gone = vanished.length > 0 ? await replace.markGone('person', vanished, at) : 0;
   const rewritten = await applyRenames(ctx, replace, pass.renames, at);

@@ -234,7 +234,7 @@ export function adoSource(o: AdoOptions): AdoSource {
       await reconcileGone(sink, 'edge', `references|${repoId}#`, new Set(keepEdges.map((e) => e.id)), at);
     }
     const overlap = o.overlapMs ?? 3_600_000;
-    return { source: SYSTEM, unit: unit.id, fetched: rows.length, written, expected: byId.size, excluded, openItems: t.openItems, errors: t.errors, complete: clean, mode, ...(clean && !listCut ? { watermark: new Date(now.getTime() - overlap).toISOString() } : {}) };
+    return { source: SYSTEM, unit: unit.id, fetched: rows.length, written, expected: byId.size, excluded, openItems: t.openItems, errors: t.errors, complete: clean && !t.st.truncated, mode, ...(clean && !listCut ? { watermark: new Date(now.getTime() - overlap).toISOString() } : {}) };
   }
 
   function loadDenied(unit: SourceUnit): AdoRun {

@@ -137,6 +137,7 @@ export function createGitSource(o: GitSourceOptions): GitSource {
 
     let commits: RawCommit[] = [], agg: AggCommit[] | undefined, incremental = false, logOk = true;
     const emptyRepo = commitTips.length === 0;
+    if (shallow) run.complete = false; // the authors before the cut are not seen
     if (shallow) open({ class: 'limit', subject: repoId, text: 'The clone is shallow: commits before the cut are not here, so counts and contributors cover only the part cloned.', needs: 'git fetch --unshallow in the clone' });
     if (!emptyRepo) {
       const read = async (useOld: boolean): Promise<void> => {

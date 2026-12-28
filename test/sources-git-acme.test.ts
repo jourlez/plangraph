@@ -365,6 +365,7 @@ test('an empty repository loads as a repo row with no commits; a shallow clone i
   git(path.dirname(c.api), 'clone', '-q', '--depth', '3', `file://${c.api.replace(/\\/g, '/')}`, shallow);
   const s = await loadAll({ roots: [shallow] });
   assert.deepEqual(s.runs[0]!.openItems.map((o) => [o.class, o.subject]), [['limit', 'local/shallow']]);
+  assert.equal(s.runs[0]!.complete, false, 'the authors before the cut were not seen');
   assert.match(s.runs[0]!.openItems[0]!.text, /shallow/);
 });
 

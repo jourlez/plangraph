@@ -179,6 +179,9 @@ test('--unit: a source whose plan failed is not a source without the unit: its e
   assert.deepEqual([beside.noUnit, beside.missing, beside.failed, ok.loads], [false, [], 1, ['u2']]);
   const refused = await r.go([skip('ado', { skipped: 'not trusted', kind: 'refused' })], { units: ['u1'] });
   assert.equal(refused.noUnit, false, 'a source that was not allowed to answer does not prove that the unit is not there');
+  assert.deepEqual(refused.missing, []);
+  const prepared = (await fake('s').step.prepare()) as Prepared, target = await r.go([{ id: 's', prepare: async () => ({ ...prepared, refusals: ['refused azure:1: not trusted'] }) }], { units: ['in-azure-1'] });
+  assert.deepEqual([target.noUnit, target.missing, target.unsure], [false, [], ['in-azure-1']], 'the unit may belong to the target that was refused');
   assert.equal((await r.go([skip('ado', { skipped: 'no settings', kind: 'unconfigured' })], { units: ['u1'] })).noUnit, true);
 });
 
@@ -322,6 +325,61 @@ test('without the identity cache a partial run keeps the people and the identity
   await go({ a: [ana] }, { allSources: true });
   assert.deepEqual([names(), item()], [['Ana Torres'], 'closed'], 'every source was read in full: who is not there is gone');
   assert.equal('partial' in (cache as object), false);
+});
+
+const ANA: IdentityObservation = { system: 'git', name: 'Ana Torres', email: 'ana@acme.example' }, BEN: IdentityObservation = { system: 'git', name: 'Ben Okafor', email: 'ben@acme.example' };
+/** Ana (source g) and Ben (source h) are on record, the identity cache is gone, and a run of all sources that does not see Ben follows. */
+async function unseenBen(steps: Step[], seed: (r: Run) => Promise<unknown> = async () => {}): Promise<{ live: string[]; partial: boolean; notice: string }> {
+  const r = rig(), identity = identityStore();
+  await r.go([namers('g', { a: [ANA] }), namers('h', { b: [BEN] })], { allSources: true });
+  await seed(r);
+  r.lines.length = 0;
+  await r.go([namers('g', { a: [ANA] }), ...steps], { allSources: true, identity });
+  return { live: r.rows('person').filter((p) => p.gone === undefined).map((p) => p.display_name).sort(), partial: identity.state().partial === true, notice: r.lines.find((l) => l.startsWith('identity:')) ?? '' };
+}
+const KEPT = ['Ana Torres', 'Ben Okafor'];
+
+test('without the identity cache a run of all sources is not whole when one of them could not show everybody, and the notice names it', async () => {
+  const h = (over: Partial<SourceRun> & { complete?: boolean }): Step => { const f = fake('h', { units: ['b'] }), load = f.source.load.bind(f.source); f.source.load = async (...a) => ({ ...(await load(...a)), ...over }); return f.step; };
+  const cases: Array<[string, Step[], RegExp]> = [
+    ['access denied, no error', [h({ openItems: [access('h:b')], errors: [] })], /h b: access was denied/],
+    ['not read completely', [h({ complete: false })], /h b: not read completely/],
+    ['a source that ran before and plans nothing', [fake('h', { units: [] }).step], /h: has history but nothing to read/],
+    ['a source that ran before and is not configured now', [skip('h', { skipped: 'no settings', kind: 'unconfigured' })], /h: has history but nothing to read/],
+    ['a source that is not usable', [skip('h', { skipped: 'no credential', kind: 'unavailable' })], /h: not usable/],
+    ['a unit that failed', [fake('h', { units: ['b'], throws: ['b'] }).step], /h b: failed/],
+    ['a plan that failed', [fake('h', { planThrows: true }).step], /h: could not plan/],
+    ['a count that does not match', [fake('h', { units: ['b'], expected: { b: 9 } }).step], /h: the count does not match/],
+    ['a delta read', [fake('h', { units: ['b'], delta: ['b'] }).step], /h b: only what changed was read/],
+  ];
+  for (const [name, steps, why] of cases) {
+    const got = await unseenBen(steps);
+    assert.deepEqual([got.live, got.partial], [KEPT, true], name);
+    assert.match(got.notice, why, name);
+  }
+  assert.deepEqual(await unseenBen([fake('h', { units: ['b'] }).step, fake('never', { units: [] }).step, skip('off', { skipped: 'no settings', kind: 'unconfigured' })]), { live: ['Ana Torres'], partial: false, notice: '' }, 'everything was read: a source that never held anything is not in the way');
+});
+
+test('without the identity cache a repository or project with history that no source planned keeps the state incomplete', async () => {
+  const put = (kind: string, rows: Json[]) => (r: Run): Promise<unknown> => historySink(r.dir, { mergeKinds: [] }).put(kind, rows.map(({ seen: _s, first_seen: _f, h: _h, ...x }) => x) as never, { seen: T(1), source: 'seed', unit: 'seed', complete: false });
+  const S = SAMPLES as Record<string, Json>, h = (): Step => fake('h', { units: ['b'] }).step, repo = S.repo?.id as string, tail = repo.split('/').slice(2).join('/');
+  const commits = async (r: Run): Promise<void> => { await put('repo', [S.repo as Json])(r); await put('commit_ref', [S.commit_ref as Json])(r); };
+  const git = await unseenBen([h(), fake('git', { units: ['local/other'] }).step], commits);
+  assert.deepEqual([git.live, git.partial], [KEPT, true]);
+  assert.ok(git.notice.includes(`git ${repo}: has history but was not planned`), git.notice);
+  assert.equal((await unseenBen([h(), fake('git', { units: [repo] }).step], commits)).partial, false);
+  assert.equal((await unseenBen([h(), fake('git', { units: ['local/other'] }).step], put('repo', [S.repo as Json]))).partial, false, 'a repository known only from its server was never read by git');
+  const pulls = put('pull_request', [S.pull_request as Json]);
+  const ado = await unseenBen([h(), fake('ado', { units: ['project:proj1'] }).step], pulls);
+  assert.equal(ado.partial, true);
+  assert.ok(ado.notice.includes(`ado prs:${tail}: has history but was not planned`), ado.notice);
+  assert.equal((await unseenBen([h(), fake('ado', { units: [`prs:${tail}`] }).step], pulls)).partial, false);
+  const hub = put('pull_request', [{ ...S.pull_request, id: 'github/acme/web#1', repo: 'github/acme/web', src: { system: 'github' } }]);
+  assert.match((await unseenBen([h(), fake('github', { units: ['prs:Acme/Api'] }).step], hub)).notice, /github prs:acme\/web: has history but was not planned/);
+  assert.equal((await unseenBen([h(), fake('github', { units: ['prs:Acme/Web'] }).step], hub)).partial, false);
+  const issues = async (r: Run): Promise<void> => { await put('project', [S.project as Json])(r); await put('work_item', [S.work_item as Json])(r); };
+  assert.match((await unseenBen([h(), fake('jira', { units: ['catalog'] }).step], issues)).notice, /jira project:ST: has history but was not planned/);
+  assert.equal((await unseenBen([h(), fake('jira', { units: ['catalog', 'project:ST'] }).step], issues)).partial, false);
 });
 
 test('an incomplete identity cache still marks a person gone who became another one', async () => {

@@ -135,7 +135,7 @@ async function ingestSource(ctx: Ctx, args: Args<Opts>): Promise<number> {
   let result: IngestResult;
   try {
     result = await runIngest({
-      dir: ctx.dir, now: () => ctx.now(), steps, ...(units.length > 0 ? { units } : {}), allSources: src === 'all', dryRun: dry, identity, policy: parsed.identity, version: SERVER_VERSION, say: (l) => ctx.io.out(oneLine(l, 400)),
+      dir: ctx.dir, now: () => ctx.now(), steps, ...(units.length > 0 ? { units } : {}), allSources: src === 'all' && rootArgs.length === 0, dryRun: dry, identity, policy: parsed.identity, version: SERVER_VERSION, say: (l) => ctx.io.out(oneLine(l, 900)),
       writeCoverage(markdown) {
         const rel = `${coverageDir}/coverage.md`;
         fsx.mkdirp(coverageDir); fsx.write(rel, markdown);
@@ -164,6 +164,7 @@ async function ingestSource(ctx: Ctx, args: Args<Opts>): Promise<number> {
   }
   say(ctx, result, Boolean(args.values.verbose));
   for (const u of result.missing) ctx.io.out(`no unit ${oneLine(u, 80)} in ${where}: run with --dry-run to list the units`);
+  for (const u of result.unsure) ctx.io.out(`unit ${oneLine(u, 80)} was not found, but a source that may have it did not answer (see above)`);
   if (!result.dryRun && (src === 'jira' || src === 'all') && result.failed === 0) { const w = writeDerivedHistory(ctx); if (w) ctx.io.out(`sprint history: ${w} (finished sprints for the forecast; a row you wrote is kept)`); if (writeScopeSnapshot(ctx)) ctx.io.out('scope snapshot: today\'s row written to runs/scope/ (the burn-up fills from the daily rows)'); await refreshPlanStatus(ctx); }
   const refused = result.refusals.length + result.skipped.filter((s) => s.kind === 'refused').length, unusable = result.skipped.filter((s) => s.kind === 'unavailable').length;
   ctx.io.data?.({

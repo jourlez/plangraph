@@ -45,6 +45,8 @@ export interface SourceRun {
   excluded: string[];
   openItems: OpenItemDraft[];
   errors: string[];
+  /** false when the unit could not be read whole though nothing failed (a shallow clone, an answer that was refused or too large): people its rows name may not have been seen */
+  complete?: boolean;
 }
 
 /** What an adapter needs from its caller. `person` turns an observed identity into the id of a person row (for example `person:ana-torres`) and records the observation for the identity pass (lib/insight/identity.ts), so rows can name people before the final grouping is known; the caller rewrites ids when two identities merge. */
