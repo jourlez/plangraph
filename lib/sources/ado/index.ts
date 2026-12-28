@@ -1,6 +1,7 @@
 // The Azure DevOps source (docs/sources/ADO.md): projects, repositories (with branch policies), pipelines (with 30 and 90 day run summaries
 // aggregated from builds) and pull requests (with threads, commits and work item links), as drafts of the history kinds. Read-only, through an
 // injected client; nothing here starts a process, reads a file or holds a secret. Units: one per project and one per repository for pull requests.
+// A plan that is told which units will load (`only`) asks for those alone: one request per project named, never the list of every project.
 import { limiter, pool } from '../../pool.ts';
 import { AzError } from '../../fetch/az.ts';
 import { validateRow } from '../../history/validate.ts';
@@ -240,13 +241,47 @@ export function adoSource(o: AdoOptions): AdoSource {
       openItems: [{ class: 'access', subject: `${SYSTEM}:${org}`, text: `Azure DevOps ${d?.what ?? 'the project list'} of the organization answered ${d?.status ?? 'an access error'}; nothing was loaded.`, needs: 'Read access to the projects of the organization (Project and team: read) for the signed-in Azure account' }] };
   }
 
+  /** The units of `only` that exist, in the order of a whole plan, from one request per project named: the project itself for a `project:` unit, its repository list (the one the
+   *  load reads anyway) for a `prs:` unit. A name is taken only in the spelling the organization answers with, since the row ids are built from it; a project that is not there
+   *  (404) has no unit, any other failure is the plan's. */
+  async function planOnly(only: readonly string[]): Promise<SourceUnit[]> {
+    const allow = o.projects === undefined ? undefined : new Set(o.projects);
+    const want = new Map<string, { project: boolean; repos: Set<string> }>();
+    for (const id of only) {
+      const pulls = id.startsWith('prs:'), rest = pulls ? id.slice(4) : id.startsWith('project:') ? id.slice(8) : '', cut = pulls ? rest.indexOf('/') : rest.length;
+      const name = rest.slice(0, Math.max(cut, 0)), repo = rest.slice(cut + 1);
+      if (name === '' || (pulls && repo === '') || (allow !== undefined && !allow.has(name))) continue;
+      const w = want.get(name) ?? { project: false, repos: new Set<string>() };
+      want.set(name, w);
+      if (pulls) w.repos.add(repo); else w.project = true;
+    }
+    const missing = (e: unknown): boolean => e instanceof AzError && e.code === 'not_found';
+    const units: SourceUnit[] = [];
+    for (const [name, w] of [...want].sort((a, b) => a[0].localeCompare(b[0]))) {
+      if (w.project) {
+        let p: J | undefined;
+        try { p = await api.project(name); } catch (e) { if (!missing(e)) throw e; }
+        if (str(p?.name) === name) units.push({ id: `project:${name}`, label: `${org}/${name}` });
+      }
+      if (w.repos.size === 0) continue;
+      const rs = await reposOf(name);
+      if (!rs.ok) { if (missing(rs.err)) continue; throw rs.err; }
+      for (const rn of [...w.repos].sort((a, b) => a.localeCompare(b))) {
+        const r = rs.repos.find((x) => str(x.name) === rn);
+        if (r !== undefined && r.isDisabled !== true && (str(obj(r.project).name) ?? name) === name) units.push({ id: `prs:${name}/${rn}`, label: `${org}/${name}/${rn} pull requests` });
+      }
+    }
+    return units;
+  }
+
   return {
     concurrency: o.unitConcurrency ?? 4,
     id: 'ado',
     kinds: Object.freeze(['project', 'repo', 'pipeline', 'pull_request', 'edge']),
-    async plan(): Promise<SourceUnit[]> {
+    async plan(_ctx, only): Promise<SourceUnit[]> {
       repoMemo = new Map();
       denied.clear();
+      if (only !== undefined && only.length > 0) return planOnly(only);
       const key = `denied:${org}`;
       let list: J[];
       try { list = await api.projects(); } catch (e) {

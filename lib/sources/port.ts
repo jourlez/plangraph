@@ -51,6 +51,7 @@ export interface Source {
   readonly kinds: readonly string[];
   /** Units that may load at the same time (default 1). A source that says more keeps its own loads independent; writes are still one at a time. */
   readonly concurrency?: number;
-  plan(ctx: SourceContext): Promise<SourceUnit[]>;
+  /** The units of the source. `only` names the unit ids the caller will load (`--unit`): a source may then answer just those it has, without listing the rest; the caller still filters, so a source may ignore it. */
+  plan(ctx: SourceContext, only?: readonly string[]): Promise<SourceUnit[]>;
   load(unit: SourceUnit, sink: HistorySink, ctx: SourceContext): Promise<SourceRun>;
 }

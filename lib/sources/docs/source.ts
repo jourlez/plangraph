@@ -51,8 +51,9 @@ export function createDocsSource(o: DocsSourceOptions): Source & { duplicates():
   const byId = new Map<string, RepoRef>();
   let dups: string[] = [];
 
-  async function plan(): Promise<SourceUnit[]> {
-    const p = await planClones(o, exec);
+  async function plan(_ctx?: SourceContext, only?: readonly string[]): Promise<SourceUnit[]> {
+    const repoIds = only?.filter((id) => id !== FILES_UNIT); // the extra files are not a clone: asked for alone, no clone is named at all
+    const p = only !== undefined && only.length > 0 && repoIds?.length === 0 ? { repos: [] as RepoRef[], duplicates: [] as string[] } : await planClones(o, exec, { only: repoIds, marks: o.watermarks, prefix: 'docs-clone:' });
     byId.clear();
     for (const r of p.repos) byId.set(r.identity.id, r);
     dups = p.duplicates;

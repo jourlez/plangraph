@@ -85,8 +85,8 @@ export function createGitSource(o: GitSourceOptions): GitSource {
   const byId = new Map<string, RepoRef>();
   let dups: string[] = [];
 
-  async function plan(): Promise<SourceUnit[]> {
-    const p = await planClones(o, exec);
+  async function plan(_ctx?: SourceContext, only?: readonly string[]): Promise<SourceUnit[]> {
+    const p = await planClones(o, exec, { only, marks: o.watermarks, prefix: 'git-clone:' });
     byId.clear();
     for (const r of p.repos) byId.set(r.identity.id, r);
     dups = p.duplicates;
