@@ -156,9 +156,9 @@ test('row counts per kind', () => {
   assert.deepEqual(counts, {
     work_item: 61, work_item_detail: 61, sprint: 16, board: 2, release: 7, project: 3, workflow: 2, field: 30, // jira (project: two Jira, one Azure DevOps)
     repo: 4, commit_ref: 62, package: 4, doc: 10, // git and docs; the four repo rows are the Azure DevOps repositories, which the git lane shares
-    pull_request: 11, pipeline: 4, account: 3, resource: 18, // azure devops, azure
+    pull_request: 11, pipeline: 4, pipeline_run: 17, account: 3, resource: 18, deployment: 6, // azure devops, azure
     directory: 5, app_registration: 16, user_flow: 5, access_policy: 11, // entra
-    edge: 305, person: 7, open_item: 12, source_run: 6,
+    edge: 305, person: 7, open_item: 13, source_run: 6, // one open item more than before the deployment history: the author a record names by name alone is merged with the person of that name, and the merge is reported
   });
 });
 

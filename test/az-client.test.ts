@@ -253,3 +253,24 @@ test('a dropped connection is tried twice more, a timeout is not', async () => {
   await assert.rejects(t.c.get('https://dev.azure.com/o/_apis/projects'), AzError);
   assert.equal(t.seen.length, 1);
 });
+
+test('the deployment history of an app and of a slot is one more read under the trusted subscription: GET only, the same host, and its neighbours that carry credentials stay refused', async () => {
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'az-deploy-')));
+  const env = { HOME: dir, PLANGRAPH_CONFIG_DIR: path.join(dir, 'cfg'), PATH: process.env.PATH ?? '' };
+  try {
+    trust(`azure:${SUB}`, env);
+    const urls: string[] = [], methods: string[] = [];
+    const fetchImpl = async (u: string, init: RequestInit): Promise<Response> => { urls.push(u); methods.push(String(init.method)); return json({ value: [] })(); };
+    const az = azRunner(proveTrusted(`azure:${SUB}`, env), { exec: async () => ({ stdout: TOKEN, stderr: '' }), env, fetchImpl, sleep: async () => {} });
+    const site = `https://management.azure.com/subscriptions/${SUB}/resourceGroups/rg-x/providers/Microsoft.Web/sites/shop`;
+    const allowed = [`${site}/deployments?api-version=2023-12-01`, `${site}/slots/staging/deployments?api-version=2023-12-01`, `${site}/deployments?api-version=2023-12-01&$skiptoken=abc`];
+    for (const u of allowed) assert.equal((await az.get(u)).status, 200, u);
+    assert.deepEqual(urls, allowed);
+    assert.deepEqual([...new Set(methods)], ['GET']);
+    for (const m of ['POST', 'PUT', 'DELETE', 'PATCH']) assert.equal(await codeOf(az.request(m, allowed[0] as string)), 'read_only', m);
+    assert.equal(await codeOf(az.get(allowed[0]!.replace(SUB, '00000000-0000-4000-8000-000000000000'))), 'out_of_scope', 'another subscription');
+    assert.equal(await codeOf(az.get(allowed[0]!.replace('management.azure.com', 'shop.scm.azurewebsites.net'))), 'bad_host', 'the deployment engine of the app itself is never contacted');
+    for (const secret of [`${site}/publishxml`, `${site}/config/publishingcredentials/list`, `${site}/config/appsettings/list`, `${site}/slots/staging/config/publishingcredentials`]) assert.equal(await codeOf(az.get(`${secret}?api-version=2023-12-01`)), 'secret_path', secret);
+    assert.equal(urls.length, allowed.length, 'nothing refused reached the network');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

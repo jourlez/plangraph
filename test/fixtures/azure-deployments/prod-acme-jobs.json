@@ -1,0 +1,34 @@
+{
+  "_shape": "recorded-names",
+  "_note": "Field names as the service returned them for 40 apps and slots read on 2026-12-27 (values invented): deployers VSTS, VSTS_FUNCTIONS_V1, VSTS_FUNCTIONS_V2, VSTS_ZIP_DEPLOY_FUNCTIONS_V2, OneDeploy, ZipDeploy, az_cli_functions; the message is JSON for the first three and plain text for the others; author is N/A except on some VSTS records; provisioningState is missing on a few.",
+  "value": [
+    {
+      "id": "/subscriptions/875e4e61-beb3-4392-a4b7-f207d0a83614/resourceGroups/rg-acme-prod/providers/Microsoft.Web/sites/prod-acme-jobs/deployments/77777777777777777777777777777777",
+      "name": "prod-acme-jobs/77777777777777777777777777777777",
+      "type": "Microsoft.Web/sites/deployments",
+      "location": "East US 2",
+      "properties": {
+        "id": "77777777777777777777777777777777",
+        "status": 4,
+        "status_text": "",
+        "author_email": "N/A",
+        "author": "N/A",
+        "deployer": "az_cli_functions",
+        "message": "Created via a push deployment",
+        "progress": "",
+        "received_time": "2026-05-22T09:03:00Z",
+        "start_time": "2026-05-22T09:03:00Z",
+        "end_time": "2026-05-22T09:03:00Z",
+        "last_success_end_time": "2026-05-22T09:03:00Z",
+        "complete": true,
+        "active": true,
+        "is_temp": false,
+        "is_readonly": true,
+        "url": "https://prod-acme-jobs.scm.azurewebsites.example/api/deployments/77777777777777777777777777777777",
+        "log_url": "https://prod-acme-jobs.scm.azurewebsites.example/api/deployments/77777777777777777777777777777777/log",
+        "site_name": "prod-acme-jobs",
+        "provisioningState": "Succeeded"
+      }
+    }
+  ]
+}

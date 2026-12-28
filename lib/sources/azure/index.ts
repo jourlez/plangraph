@@ -1,10 +1,12 @@
 // The Azure (ARM) source: one unit per subscription, read-only through an injected client (lib/fetch/az.ts azRunner, GET only, secret paths refused).
-// It maps what ARM says about a subscription into drafts of the history kinds `account`, `resource` and `edge` (docs/sources/AZURE-SOURCE.md):
+// It maps what ARM says about a subscription into drafts of the history kinds `account`, `resource`, `deployment` and `edge` (docs/sources/AZURE-SOURCE.md):
 //   - the subscription as an account (an unreadable one is still an account row, readable false, with an `access` open item);
 //   - every resource of the subscription with its type, kind, location, sku, tags, resource group, state and times, and an environment verdict;
 //   - for App Service and Function apps: runtime, plan, state, hostnames, slots, function names, execution counts of the last 30 days and the
 //     non-secret site configuration. App settings, connection strings, keys, Key Vault contents and Application Insights keys are NEVER requested:
 //     the names of app settings cannot be listed with a GET (only the POST that returns values), so each app type gets one `limit` open item.
+//   - for every app and deployment slot: its deployment history (when, by which tool, the author the service names, the build and commit a pipeline
+//     task wrote into the record). A history that cannot be read is an open item of that app, never a failed load; a record is never marked gone.
 //   - edges: a child belongs to its parent (`in`: slot to app, database to server), an app is in its plan (`in`), and a repository is deployed as
 //     an app (`deployed_as`) only when a deployment source URL (deterministic) or a repo tag (declared) says so.
 // Nothing here touches storage or starts a process; rows go through the sink. A partial load never marks anything gone.
@@ -16,7 +18,7 @@ import { validateRow } from '../../history/validate.ts';
 import type { HistoryRowDraft, HistorySink, OpenItemDraft, PutResult, Source, SourceContext, SourceRun, SourceUnit } from '../port.ts';
 import { classifyEnv } from './env.ts';
 import type { EnvRule, EnvVerdict } from './env.ts';
-import { canonicalType, cleanTags, defaultRepoId, executionSummary, isObj, laterOf, lowerType, parentArmId, parseArmId, repoFromUrl, runtimeOf, siteConfig, strOf, toTime } from './facts.ts';
+import { canonicalType, cleanTags, defaultRepoId, deploymentFact, executionSummary, isObj, laterOf, lowerType, parentArmId, parseArmId, repoFromUrl, runtimeOf, siteConfig, strOf, toTime } from './facts.ts';
 import type { Json, RepoRef } from './facts.ts';
 
 
@@ -25,6 +27,8 @@ const API = { subscription: '2022-12-01', resources: '2021-04-01', web: '2023-12
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SITE = 'microsoft.web/sites', SLOT = 'microsoft.web/sites/slots';
 const REPO_TAGS = ['repo', 'repository', 'git-repo', 'source-repo'];
+/** Pages of deployment records read per app (the service answered at most 10 records and no next link for every app sampled). */
+const DEPLOYMENT_PAGES = 20;
 
 export interface AzureSourceDeps {
   /** The subscriptions to load (GUIDs): the trusted `azure:SUBSCRIPTION` targets. */
@@ -39,6 +43,8 @@ export interface AzureSourceDeps {
   repoIdOf?: (ref: RepoRef) => string;
   /** How many apps are read at once (default 4). */
   concurrency?: number;
+  /** Read the deployment history of every app and slot (one request each). Default true. */
+  deployments?: boolean;
 }
 
 const AZURE_SOURCE_ID = 'azure';
@@ -71,7 +77,7 @@ export function azureSource(deps: AzureSourceDeps): Source {
   const repoIdOf = deps.repoIdOf ?? defaultRepoId;
   return {
     id: AZURE_SOURCE_ID,
-    kinds: ['account', 'resource', 'edge'],
+    kinds: ['account', 'resource', 'deployment', 'edge'],
     async plan(): Promise<SourceUnit[]> {
       const ids = [...new Set((await deps.subscriptions()).map((s) => String(s).toLowerCase()).filter((s) => GUID.test(s)))].sort();
       return ids.map((id) => ({ id, label: id }));
@@ -193,6 +199,32 @@ export function azureSource(deps: AzureSourceDeps): Source {
       });
       for (const d of details.values()) run.errors.push(...d.errors);
 
+      // ---- deployment history of every app and slot: at most DEPLOYMENT_PAGES pages each; what cannot be read is an open item of that app
+      const depRows: HistoryRowDraft[] = [];
+      const apps = deps.deployments === false ? [] : entries.filter((e) => (e.ltype === SITE || e.ltype === SLOT) && e.lower.startsWith(`/subscriptions/${sub}/`) && details.get(e.lower)?.access.readable !== false);
+      await pool(apps, deps.concurrency ?? 4, async (e) => {
+        const found: HistoryRowDraft[] = [];
+        try {
+          for await (const p of azPages(get, `${ARM}${e.arm}/deployments?api-version=${API.web}`, 'arm', { maxPages: DEPLOYMENT_PAGES })) for (const it of p.items) {
+            const f = deploymentFact(it);
+            if (f === undefined) continue;
+            const author = f.author === undefined ? undefined : ctx.person({ system: 'git', ...f.author });
+            found.push(compact({
+              v: HISTORY_VERSION, kind: 'deployment', id: `${e.rowId}@${f.native}`, src: compact({ system: 'azure', tenant, native_id: `${e.arm}/deployments/${f.native}` }),
+              resource: e.rowId, at: f.at, finished: f.finished, tool: f.tool, author, state: f.state, active: f.active, commit: f.commit, branch: f.branch, build: f.build, message: f.message,
+              x: f.status === undefined ? undefined : { 'azure.status': f.status },
+            }) as unknown as HistoryRowDraft);
+          }
+          depRows.push(...found);
+        } catch (err) {
+          if (code(err) === 'not_found') return; // the app vanished after it was listed: it is left as listed
+          const denied = code(err) === 'forbidden';
+          open(denied
+            ? { class: 'access', subject: e.rowId, text: `deployment history of ${e.name} is not readable: AuthorizationFailed, needs Reader`, needs: `Reader on subscription ${sub} for the signed-in Azure CLI identity (Microsoft.Web/sites/deployments/read)` }
+            : { class: 'gap', subject: e.rowId, text: `deployment history of ${e.name} could not be read (${code(err)})`, needs: 'run the load again' });
+        }
+      });
+
       // ---- environments (a slot takes its app's verdict)
       const verdictOf = (e: Entry): EnvVerdict => classifyEnv({ name: e.name, group: e.group, subscriptionName: displayName, tags: cleanTags(e.raw.tags) }, deps.envRules);
       const verdicts = new Map(entries.map((e) => [e.lower, verdictOf(e)] as const));
@@ -280,6 +312,7 @@ export function azureSource(deps: AzureSourceDeps): Source {
       run.expected = items.length - run.excluded.length;
       await put('account', [accountRow(true)], true);
       await put('resource', rows, true);
+      await put('deployment', depRows, false); // a record the service no longer lists (it keeps a short list per app) is still a fact: never marked gone
       await put('edge', [...edges.values()], false);
 
       // ---- reconcile: what the complete list no longer returns goes gone, with the edges that pointed at it

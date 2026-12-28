@@ -168,3 +168,57 @@ export function defaultRepoId(r: RepoRef): string {
   const p = (s: string): string => s.trim().toLowerCase().replace(/\s+/g, '-');
   return r.host === 'azure-devops' ? `azure-devops/${p(r.org ?? '')}/${p(r.project ?? '')}/${p(r.repo)}` : `github/${p(r.org ?? '')}/${p(r.repo)}`;
 }
+
+// ---------------------------------------------------------------- deployment history (Microsoft.Web/sites/deployments)
+/** One record of an app's deployment history as the row needs it. `build` is set when the record's message is the JSON a pipeline task writes and names a build of an Azure DevOps organization. */
+export interface DeploymentFact {
+  native: string; at: string; finished?: string; tool?: string; state?: string; active?: boolean; status?: number; commit?: string; branch?: string; message?: string;
+  build?: { system: 'azure-devops'; org: string; project?: string; id: string; number?: string; release?: string };
+  author?: { name?: string; email?: string };
+}
+const PLAIN = /^[\x20-\x7e]+$/;
+const plain = (v: unknown, max: number): string | undefined => { const s = strOf(v); return s !== undefined && s.length <= max && PLAIN.test(s) ? s : undefined; };
+/** `N/A` is what the service writes when it knows no author. */
+const named = (v: unknown): string | undefined => { const s = strOf(v); return s === undefined || /^n\/a$/i.test(s) || s.length > 200 ? undefined : s; };
+const idText = (v: unknown): string | undefined => (typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? String(v) : typeof v === 'string' && /^[0-9]{1,18}$/.test(v) ? v : undefined);
+/** The organization a collection URL names: `https://dev.azure.com/<org>/` or `https://<org>.visualstudio.com/`. */
+function adoOrg(v: unknown): string | undefined {
+  let u: URL;
+  try { u = new URL(strOf(v) ?? ''); } catch { return undefined; }
+  if (u.protocol !== 'https:') return undefined;
+  const host = u.hostname.toLowerCase(), first = u.pathname.split('/').filter((s) => s !== '')[0], vs = /^([a-z0-9-]+)\.visualstudio\.com$/.exec(host);
+  const org = host === 'dev.azure.com' ? first : vs?.[1];
+  return org !== undefined && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(org) ? org : undefined;
+}
+/**
+ * One entry of `GET .../sites/{name}[/slots/{slot}]/deployments` as a fact, or undefined when it has no usable id or time. Only the fields named here are read.
+ * The message is JSON when a pipeline task wrote it (`commitId`, `buildId`, `buildNumber`, `releaseId`, `branch`, `collectionUrl`, `teamProjectName`); any other message is kept as text, cut to 300 characters.
+ */
+export function deploymentFact(item: unknown): DeploymentFact | undefined {
+  const p = isObj(item) && isObj(item.properties) ? item.properties : undefined;
+  if (!isObj(item) || p === undefined) return undefined;
+  const native = strOf(item.id)?.split('/').pop(), at = toTime(p.start_time) ?? toTime(p.received_time) ?? toTime(p.end_time);
+  if (native === undefined || !/^[A-Za-z0-9._-]{1,128}$/.test(native) || at === undefined) return undefined;
+  const out: DeploymentFact = { native, at };
+  const finished = toTime(p.end_time), tool = plain(p.deployer, 80), state = plain(p.provisioningState, 40);
+  if (finished !== undefined && finished >= at) out.finished = finished;
+  if (tool !== undefined) out.tool = tool;
+  if (state !== undefined) out.state = state;
+  if (typeof p.active === 'boolean') out.active = p.active;
+  if (typeof p.status === 'number' && Number.isSafeInteger(p.status)) out.status = p.status;
+  const name = named(p.author), mail = named(p.author_email);
+  if (name !== undefined || mail !== undefined) out.author = { ...(name !== undefined ? { name } : {}), ...(mail !== undefined && mail.includes('@') ? { email: mail } : {}) };
+  const raw = typeof p.message === 'string' ? p.message.trim() : '';
+  let m: unknown;
+  if (raw.startsWith('{')) { try { m = JSON.parse(raw); } catch { m = undefined; } }
+  if (isObj(m)) {
+    const sha = strOf(m.commitId)?.toLowerCase(), branch = plain(m.branch, 200), id = idText(m.buildId), org = adoOrg(m.collectionUrl);
+    if (sha !== undefined && /^[0-9a-f]{7,64}$/.test(sha)) out.commit = sha;
+    if (branch !== undefined) out.branch = branch.replace(/^refs\/heads\//, '');
+    if (id !== undefined && org !== undefined) {
+      const project = plain(m.teamProjectName, 64), number = plain(m.buildNumber, 80), release = idText(m.releaseId);
+      out.build = { system: 'azure-devops', org, ...(project !== undefined ? { project } : {}), id, ...(number !== undefined ? { number } : {}), ...(release !== undefined ? { release } : {}) };
+    }
+  } else if (raw !== '') out.message = raw.replace(/\s+/g, ' ').slice(0, 300);
+  return out;
+}
