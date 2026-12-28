@@ -52,15 +52,15 @@ const HELD = /^could not take lock [\w.-]+: locked(?: by pid (\d+))?$/;
 /** The run lock (one `ingest source` writes a graph at a time), taken before the caches are read and released when the command returns or throws. While another run holds it this one
  *  waits, saying so once, or with `wait` false refuses. The wait never blocks the process: the lock is tried, then the timer runs. */
 async function takeRunLock(ctx: Ctx, wait: boolean): Promise<Disposable> {
-  const base = path.join(ctx.dir, '.txn');
+  const base = path.join(ctx.dir, '.txn'), file = path.join(base, RUN_LOCK);
   fs.mkdirSync(base, { recursive: true });
   for (let said = false; ; ) {
-    try { return acquireLock(path.join(base, RUN_LOCK), { retries: 5, waitMs: 20 }); } catch (e) {
+    try { return acquireLock(file, { retries: 5, waitMs: 20 }); } catch (e) {
       const m = e instanceof Error ? HELD.exec(e.message) : null;
       if (m === null) throw e;
       const who = `another ingest source run${m[1] ? ` (pid ${m[1]})` : ''} is writing this graph`;
-      if (!wait) throw new PlangraphError('REFUSED', `${who}: nothing was read`, { hint: 'run it again without --no-wait to wait for that run' });
-      if (!said) { said = true; ctx.io.err(`${who}: waiting for it to finish (--no-wait stops instead)`); }
+      if (!wait) throw new PlangraphError('REFUSED', `${who}: nothing was read`, { hint: `run it again without --no-wait to wait for that run; if no such run exists, remove its lock file ${oneLine(file, 400)}` });
+      if (!said) { said = true; ctx.io.err(`${who}: waiting for it to finish (--no-wait stops instead); its lock file is ${oneLine(file, 400)} (remove it only when no such run exists)`); }
       await new Promise((r) => setTimeout(r, RUN_LOCK_POLL_MS));
     }
   }

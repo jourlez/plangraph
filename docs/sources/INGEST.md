@@ -48,10 +48,10 @@ The `--json` envelope carries `data`: `dry_run`, `unchanged`, `failed`, `refused
 
 A run reads the watermarks and the identity observations from the cache when it starts and writes them when it ends, and it decides which people and which open items exist from what it holds. Two runs at the same time would each write back what it read at its own start: the watermark of the other run is lost, and a person only the other run saw is marked gone. So a run that is not a dry run holds a lock, `.txn/ingest-source.lock` in the graph folder, from before it reads its caches until its last write.
 
-- A second run started meanwhile waits. It prints one line on the error stream (`another ingest source run (pid N) is writing this graph: waiting for it to finish (--no-wait stops instead)`), tries again twice a second, and then runs as usual: it reads the caches the first run wrote, so nothing of either is lost.
-- With `--no-wait` it stops at once with exit 4 and has read nothing. A scheduled task that must not pile up uses this.
+- A second run started meanwhile waits. It prints one line on the error stream (`another ingest source run (pid N) is writing this graph: waiting for it to finish (--no-wait stops instead); its lock file is FILE (remove it only when no such run exists)`), tries again twice a second, and then runs as usual: it reads the caches the first run wrote, so nothing of either is lost.
+- With `--no-wait` it stops at once with exit 4, names the lock file and has read nothing. A scheduled task that must not pile up uses this.
 - A dry run writes nothing, so it takes no lock and is never held up.
-- The lock is the store's own kind (`lib/store.ts` `acquireLock`: the process id and a token). A lock left by a run that was killed is taken over once its process is gone and the file is 30 seconds old; the lock of a live run is never taken, however long the run is.
+- The lock is the store's own kind (`lib/store.ts` `acquireLock`: the process id and a token). A lock left by a run that was killed is taken over once its process is gone and the file is 30 seconds old; the lock of a live run is never taken, however long the run is, and the wait has no time limit. When the process id was given to another program after a crash, the lock looks live for ever: check that no `ingest source` runs, then remove the file the message names.
 
 ## Loading some units
 

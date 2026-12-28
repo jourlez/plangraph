@@ -26,7 +26,8 @@ test('two runs: the second waits for the first, and the rows, the people and the
   void second.done.then(() => { secondDone = true; });
   await until('the second run to wait or to finish', () => secondDone || second.err.length > 0);
   assert.equal(secondDone, false, 'the second run finished while the first was still loading');
-  assert.match(second.err.join('\n'), /^another ingest source run \(pid \d+\) is writing this graph: waiting for it to finish \(--no-wait stops instead\)$/);
+  assert.match(second.err.join('\n'), /^another ingest source run \(pid \d+\) is writing this graph: waiting for it to finish \(--no-wait stops instead\); its lock file is /);
+  assert.ok(second.err.join('\n').includes(s.lock), 'the line names the lock file, so a person can remove a stale one');
   assert.deepEqual(reposOf(s), [], 'the second run has written nothing yet');
   g.open();
   assert.equal(await first.done, 0, first.err.join('\n'));
@@ -53,6 +54,7 @@ test('--no-wait: a run started while another holds the lock stops with exit 4 be
   assert.equal(second.code, 4);
   assert.match(second.err.join('\n'), /another ingest source run \(pid \d+\) is writing this graph: nothing was read/);
   assert.match(second.err.join('\n'), /run it again without --no-wait to wait for that run/);
+  assert.ok(second.err.join('\n').includes(s.lock), 'the refusal names the lock file');
   assert.equal(s.calls.length, before, 'no git process was started');
   // a dry run writes nothing: it neither waits nor is refused
   const dry = await s.run(['ingest', 'source', 'git', '--dry-run']);
