@@ -3,8 +3,9 @@
 //   need the index never touch it, and an old Node gets one ENV error (exit 3) instead of a crash.
 // - SQL identifiers come only from constants: the column list of each table is lib/store.ts SCHEMAS[file].order (frozen here); record
 //   keys never reach a statement. Fields outside that list are kept, as canonical JSON, in the `extra` column.
-// - buildIndex parses every file first, writes a temp file beside the index, checks its integrity, and renames it over the old index
-//   only when everything loaded: a failed build keeps the old index. The same bytes that were parsed are hashed into a source fingerprint
+// - buildIndex parses every file first. A first or full build writes a temp file beside the index, checks its integrity, and renames it over the old index
+//   only when everything loaded; a build on top of a usable index updates that index in place, in one transaction (patchInPlace), so a plan write never rewrites
+//   the history tables. Either way a failed build keeps the old index. The same bytes that were parsed are hashed into a source fingerprint
 //   (sha256 over the sorted index source files), stored in table index_meta under key source_fingerprint.
 // - openIndex({ dir }) recomputes the fingerprint: a mismatch (or an index without one, such as one built by the old bin/plangraph) sets
 //   handle.stale = true and turns on PRAGMA query_only.
@@ -22,8 +23,8 @@
 //   A cache file adds bytes to the source fingerprint only when it is present, so a directory without a cache keeps its fingerprint. The table is advisory data, read by no solver.
 // - Incremental build: the advisory table source_file(path, size, mtime, hash, ino, ctime) records every source file of the last build. buildIndex compares each
 //   file's (size, mtime, ino, ctime) with it and re-hashes only the files that differ (a file whose mtime is within RACY_MS of the old index's own is always re-hashed,
-//   as git does for a racy entry). A table built from a changed, new or deleted file is rebuilt (up to PATCH_MAX changed node files are applied to the copied tables as
-//   row patches instead); the others are copied from the old index, and an advisory table is rebuilt only when one of its own sources changed. A node written by a
+//   as git does for a racy entry). A table built from a changed, new or deleted file is rebuilt (up to PATCH_MAX changed node files are applied as
+//   row patches instead); the other tables stay as they are, and an advisory table is rebuilt only when one of its own sources changed. A node written by a
 //   command (withTxn) updates its rows and the content stamp in the same command; when the stamp was already stale, the next build is a full one. The result equals
 //   a full rebuild (test/index-stays-fresh.test.ts). It reads the files, never git, so it works in and out of a repository and sees unstaged edits and untracked files.
 //   Any index writer that changes rows without the text (stampContent) clears source_file, so the next build is a full one. The entity backend fingerprints (path, hash)
@@ -426,6 +427,9 @@ function clearSidecars(base: string, remove: boolean): void {
   }
 }
 
+/** Milliseconds a connection waits for another one's lock on the index (a reader for a commit in progress, the in-place update for a query in progress). */
+const BUSY_MS = 5000;
+
 // The INSERT of one table: built only from the frozen table spec and the verb, never from a record (no record parameter).
 const insertSql = (t: Readonly<TableSpec>, verb = 'INSERT') => `${verb} INTO ${t.name}(${t.columnList}) VALUES(${t.placeholders})`;
 
@@ -484,7 +488,7 @@ function planPatch(dir: string, scan: SrcMap, prior: SrcMap, max: number): Patch
   }
   return { touched };
 }
-// The rows of each table that a touched node owns: constants, never built from a row. A table copied from the old index skips these rows; the patch inserts the node's new ones.
+// The rows of each table that a touched node owns: constants, never built from a row. The in-place update deletes these rows and inserts the node's new ones.
 const OWNED: Readonly<Record<string, string>> = Object.freeze({
   ticket: `x.dir = 'ticket' AND x.id = t."key"`, edge: `x.dir = 'ticket' AND x.id = t."consumer"`, ref: `x.dir IN ('ticket', 'epic') AND x.id = t."key"`,
   person: `x.dir = 'person' AND x.id = t."id"`, capacity: `x.dir = 'person' AND x.id = t."person"`, sprint: `x.dir = 'sprint' AND x.id = CAST(t."n" AS TEXT)`,
@@ -496,8 +500,9 @@ const SOLVER_ORDER: Readonly<Record<'ticket' | 'edge' | 'sprint', string>> = { t
 
 /** Build the index for ctx.dir into `file` (default <dir>/plangraph.sqlite). Throws IngestError on bad data, keeping the old index.
  * incremental (default): when the old index is usable (a current schema, an intact digest, source_file rows), only the tables built from a source file whose
- * hash changed, that is new or that is gone are rebuilt; the rest is copied from the old index. The result equals a full rebuild. `rebuilt` names the tables built from text. */
-function buildIndexUnlocked(ctx: { dir: string }, { file = path.join(ctx.dir, INDEX_FILE), now = Date.now(), incremental = true, patchMax = PATCH_MAX, swapBackoff = INDEX_BACKOFF_MS }: { file?: string; now?: number; incremental?: boolean; patchMax?: number; swapBackoff?: readonly number[] } = {}): { file: string; counts: Record<string, number>; fingerprint: string; digest: string; rebuilt: string[]; patched: number; history: { shards: number; rows: number } } {
+ * hash changed, that is new or that is gone are rebuilt, in place (patchInPlace); the rest stays as it is. The result equals a full rebuild. `rebuilt` names the tables built from text. */
+function buildIndexUnlocked(ctx: { dir: string }, opts: { file?: string; now?: number; incremental?: boolean; patchMax?: number; swapBackoff?: readonly number[] } = {}): { file: string; counts: Record<string, number>; fingerprint: string; digest: string; rebuilt: string[]; patched: number; history: { shards: number; rows: number } } {
+  const { file = path.join(ctx.dir, INDEX_FILE), now = Date.now(), incremental = true, patchMax = PATCH_MAX, swapBackoff = INDEX_BACKOFF_MS } = opts;
   let st = null;
   try { st = fs.statSync(ctx.dir); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT' && (e as NodeJS.ErrnoException).code !== 'ENOTDIR') throw e; } // fs throws errno errors
   if (!st?.isDirectory()) throw new PlangraphError('NO_PLANGRAPH', 'no graph directory', { hint: 'run `plangraph setup init` first' });
@@ -531,16 +536,16 @@ function buildIndexUnlocked(ctx: { dir: string }, { file = path.join(ctx.dir, IN
   const histLoad = [...scan].filter(([rel, r]) => historyKindOfRel(rel) !== null && (!prior || prior.rows.get(rel)?.hash !== r.hash)).map(([rel]) => rel).sort();
   const histDrop = prior ? [...prior.rows.keys()].filter((rel) => historyKindOfRel(rel) !== null && !scan.has(rel)) : [];
   const histBytes = histLoad.reduce((n, rel) => n + (scan.get(rel)?.size ?? 0), 0);
-  // Only history shards changed (no plan source, no advisory source): the index is patched in place, in one transaction, instead of copied whole into a new file. The rows of a changed or gone shard are
-  // replaced, every other row stays where it is, and the source list, the fingerprint and the content digest are re-stamped in the same transaction. A failure rolls back and keeps the old index.
-  const histOnly = prior !== null && !patch && !dirty.size && !advChanged && (histLoad.length > 0 || histDrop.length > 0)
-    && [...scan].every(([rel, r]) => historyKindOfRel(rel) !== null || (prior.rows.get(rel)?.size === r.size && prior.rows.get(rel)?.mtime === r.mtime && prior.rows.get(rel)?.ino === r.ino && prior.rows.get(rel)?.ctime === r.ctime))
-    && [...prior.rows.keys()].every((rel) => scan.has(rel) || historyKindOfRel(rel) !== null);
-  if (histOnly) return patchHistory(file, scan, fingerprint, histLoad, histDrop, ctx.dir);
   // parse everything before touching the database
   const rows = [...TABLES.values()].filter((t) => dirty.has(t.name)).map((t) => ([t, builders.rows(t, textOf)] as const));
-  const advWhole = !prior || advChanged || !patch; // the advisory tables are rebuilt whole unless only patched node files changed (then they are copied and patched like the others)
-  const advisory = advWhole ? advisoryRows(ctx.dir, store, textOf) : new Map<string, readonly Record<string, unknown>[]>(); // parsed before the database is touched too
+  const advisory = advChanged ? advisoryRows(ctx.dir, store, textOf) : new Map<string, readonly Record<string, unknown>[]>(); // parsed before the database is touched too
+  // A usable old index is updated in place, in one transaction: the rows of a changed node, the tables of a changed file and the rows of a changed or gone history shard are replaced, every other
+  // row stays where it is (a plan write never rewrites the history tables). A failure rolls back and keeps the old index. Only a first build, a full build and a rebuild after a refusal write a new file.
+  if (prior) {
+    try { return patchInPlace(ctx.dir, file, { scan, fingerprint, patch, dirty, rows, advisory, histLoad, histDrop, store }); }
+    catch (e) { if (e instanceof IngestError) throw e; } // bad data is reported and the old index stays; anything else (a table of another shape, a reader that never lets go) is answered by a full build
+    return buildIndexUnlocked(ctx, { ...opts, incremental: false });
+  }
   const tmp = `${file}.tmp-${process.pid}`;
   // The temp path is created HERE, exclusively and without following a symlink, before SQLite opens it. removeStaleTemps above already
   // unlinked a REGULAR file at this name (our own pid: a leftover of a crashed build); a symlink or other non-file there, or any file that
@@ -565,60 +570,13 @@ function buildIndexUnlocked(ctx: { dir: string }, { file = path.join(ctx.dir, IN
       h.exec('PRAGMA journal_mode=OFF'); if (histBytes >= BIG_HISTORY) h.exec('PRAGMA page_size=65536'); // a fresh file: 64 KiB pages write the large history rows about 3.5x faster than the default 4 KiB (measured, docs/HISTORY.md); a small history keeps the default so a small graph stays a small file
       h.exec(`PRAGMA application_id = ${INDEX_APPLICATION_ID}`); h.exec(`PRAGMA user_version = ${INDEX_SCHEMA_VERSION}`); // the stamp of this build (a copied or patched index never carries the old header: every build writes it here)
       h.exec('BEGIN'); h.exec(DDL); h.exec('COMMIT'); // one transaction: the 25 history tables and their indexes are about 100 statements, each its own synced commit otherwise (1.4 s on Windows)
-      if (prior) h.prepare('ATTACH DATABASE ? AS old').run(file); // the verified old index: its tables are copied where no source changed
       h.exec('BEGIN');
-      if (patch) {
-        h.exec('CREATE TEMP TABLE touched(dir TEXT, tp TEXT, id TEXT)');
-        const add = h.prepare('INSERT INTO touched(dir, tp, id) VALUES(?, ?, ?)');
-        for (const t of patch.touched) { const src = t.dir === 'ext' ? fromExt(t.id) : { type: t.dir, id: t.id }; add.run(t.dir, src.type, src.id); }
-      }
-      // table and column names and the OWNED predicates are constants; in file order, as a full build
-      const copy = (name: string, columnList: string): void => {
-        const guard = patch && OWNED[name] ? ' WHERE NOT EXISTS (SELECT 1 FROM touched x WHERE ' + OWNED[name] + ')' : '';
-        h.exec(`INSERT INTO ${name}(${columnList}) SELECT ${columnList} FROM old.${name} t${guard} ORDER BY rowid`);
-      };
-      for (const t of TABLES.values()) if (!dirty.has(t.name)) copy(t.name, t.columnList);
-      if (!advWhole) for (const t of ADVISORY_SPECS.values()) copy(t.name, t.columnList);
-      if (prior) { // the history rows of every shard that did not change are copied; the rows of a changed or gone shard are left out (a changed shard is reloaded below)
-        h.exec('CREATE TEMP TABLE hist_skip(path TEXT PRIMARY KEY)');
-        const skip = h.prepare('INSERT INTO hist_skip(path) VALUES(?)');
-        for (const rel of [...histLoad, ...histDrop]) skip.run(rel);
-        for (const t of HISTORY_TABLES.values()) h.exec(`INSERT INTO ${t.name}(${t.columnList}) SELECT ${t.columnList} FROM old.${t.name} t WHERE NOT EXISTS (SELECT 1 FROM hist_skip s WHERE s.path = t."shard")`);
-      }
-      for (const rel of histLoad) { // streamed: one line at a time, one prepared statement per kind
-        const kind = historyKindOfRel(rel) as string, ins = h.cached(`hist:${kind}`, (HISTORY_TABLES.get(historyTableName(kind)) as { insert: string }).insert); // histLoad holds shards of known kinds only
-        try { hist.rows += loadHistoryShard(kind, rel, path.join(ctx.dir, rel), (v) => { ins.run(...(v as SQLInputValue[])); }); }
-        catch (e) { if (e instanceof HistoryLoadError) throw new IngestError(e.message); throw e; }
-        hist.shards++;
-      }
-      for (const [t, recs] of rows) {
-        const ins = h.cached(t.name, insertSql(t, t.upsert ? 'INSERT OR REPLACE' : 'INSERT')); // once per table
-        recs.forEach((r, i) => {
-          try { ins.run(...(rowOf(t, r) as SQLInputValue[])); } // node:sqlite refuses an unsupported value: reported below
-          catch (e) { throw new IngestError(`${t.file}: record ${i + 1}: ${(String((e as Error).message).split('\n')[0] as string).slice(0, 200)}`); } // node:sqlite throws an Error; split always returns at least one item
-        });
-      }
-      for (const [name, recs] of advisory) {
-        const t = ADVISORY_SPECS.get(name) as Readonly<TableSpec>, ins = h.cached(`adv:${name}`, insertSql(t)); // the specs and the rows are keyed by the same names
-        recs.forEach((r, i) => {
-          try { ins.run(...(rowOf(t, r) as SQLInputValue[])); }
-          catch (e) { throw new IngestError(`${name}: record ${i + 1}: ${(String((e as Error).message).split('\n')[0] as string).slice(0, 200)}`); } // node:sqlite throws an Error; split always returns at least one item
-        });
-      }
-      if (patch) for (const t of patch.touched) for (const [kind, recs] of Object.entries(t.rows ?? {})) {
-        if (dirty.has(kind)) continue; // that table is rebuilt whole (a fingerprint file changed too): its rows already include this node's
-        const spec = TABLES.get(kind) ?? ADVISORY_SPECS.get(kind) as Readonly<TableSpec>, ins = h.cached('patch:' + kind, insertSql(spec, spec.upsert ? 'INSERT OR REPLACE' : 'INSERT'));
-        const checked = TABLES.has(kind) ? builders.rows(spec, (f) => (f === spec.file ? rowsText(kind as Kind, recs) : null)) : recs; // the same validation a full build applies; an advisory node row is taken as stored
-        checked.forEach((r, i) => { try { ins.run(...(rowOf(spec, r) as SQLInputValue[])); } catch (e) { throw new IngestError(`${spec.file}: patched record ${i + 1}: ${(String((e as Error).message).split('\n')[0] as string).slice(0, 200)}`); } });
-      }
-      h.prepare('INSERT INTO index_meta(k, v) VALUES(?, ?)').run(FINGERPRINT_KEY, fingerprint);
-      const rec = h.prepare('INSERT INTO source_file(path, size, mtime, hash, ino, ctime, node) VALUES(?, ?, ?, ?, ?, ?, ?)');
-      // the id inside each node file, so a later build knows which node a deleted file held (a cache hit after a full build, one open for a changed file)
-      for (const rel of [...scan.keys()].sort()) { const r = scan.get(rel) as SrcRow; if (r.node === null && dirOfNode(rel)) { const raw = loadRaw(ctx.dir, path.join(ctx.dir, rel)); r.node = 'node' in raw ? raw.node.id : null; } rec.run(rel, r.size, r.mtime, r.hash, r.ino, r.ctime, r.node); }
+      hist.rows = loadShards(h, ctx.dir, histLoad); hist.shards = histLoad.length;
+      insertRows(h, rows, advisory);
+      stampSources(h, ctx.dir, scan, fingerprint);
       applyDerivedStatus(h, ctx.dir, store);
       digest = stampDigest(h);
       h.exec('COMMIT');
-      if (prior) h.exec('DETACH DATABASE old');
       if ((h.get('PRAGMA integrity_check') as { integrity_check: unknown }).integrity_check !== 'ok') throw new PlangraphError('DATA', 'index failed its integrity check'); // the columns this SELECT names
       for (const t of TABLES.values()) counts[t.name] = (h.get(`SELECT COUNT(*) c FROM ${t.name}`) as { c: number }).c; // the pragma and COUNT(*) always return one row
     } // closed here, before the rename
@@ -628,7 +586,7 @@ function buildIndexUnlocked(ctx: { dir: string }, { file = path.join(ctx.dir, IN
     clearSidecars(file, true); // a journal of the old (or a planted) index must never be replayed into the new one
     replaceIndex(tmp, file, fs, process.platform, swapBackoff); // rename replaces a symlink at `file` itself, never its target
     { using idx = openIndex(file); writeSolverInput(ctx.dir, { rows: (table) => { const order = SOLVER_ORDER[table]; return idx.all(`SELECT * FROM ${table} ORDER BY ${order}`) as Array<Record<string, unknown>>; } }); } // derived, git-ignored: bin/plangraph-solve --jsonl-dir reads it; read from the index, whose ticket status is derived (format 6)
-    return { file, counts, fingerprint, digest, rebuilt: [...TABLES.keys()].filter((n) => dirty.has(n)), patched: patch?.touched.filter((t) => t.rows !== null).length ?? 0, history: hist };
+    return { file, counts, fingerprint, digest, rebuilt: [...TABLES.keys()], patched: 0, history: hist };
   } catch (e) {
     discardTemp(tmp, mine, () => { closeTemp(); });
     throw e;
@@ -682,36 +640,83 @@ function applyDerivedStatus(h: IndexHandle, dir: string, store: PlanStore): void
   }
 }
 
-/** The in-place update of buildIndex for a change confined to history shards (see histOnly there). */
-function patchHistory(file: string, scan: SrcMap, fingerprint: string, load: readonly string[], drop: readonly string[], dir: string): ReturnType<typeof buildIndex> {
-  const hist = { shards: 0, rows: 0 };
+type TableRows = ReadonlyArray<readonly [Readonly<TableSpec>, readonly Record<string, unknown>[]]>;
+const recordError = (where: string, i: number, e: unknown): IngestError => new IngestError(`${where} ${i + 1}: ${(String((e as Error).message).split('\n')[0] as string).slice(0, 200)}`); // node:sqlite throws an Error; split always returns at least one item
+/** Streams the given history shards into their tables (one line at a time, one prepared statement per kind) and returns the row count. */
+function loadShards(h: IndexHandle, dir: string, load: readonly string[]): number {
+  let n = 0;
+  for (const rel of load) {
+    const kind = historyKindOfRel(rel) as string, ins = h.cached(`hist:${kind}`, (HISTORY_TABLES.get(historyTableName(kind)) as { insert: string }).insert); // load holds shards of known kinds only
+    try { n += loadHistoryShard(kind, rel, path.join(dir, rel), (v) => { ins.run(...(v as SQLInputValue[])); }); }
+    catch (e) { if (e instanceof HistoryLoadError) throw new IngestError(e.message); throw e; }
+  }
+  return n;
+}
+/** Inserts the parsed rows of whole tables: the plan tables first, then the advisory ones. */
+function insertRows(h: IndexHandle, rows: TableRows, advisory: ReadonlyMap<string, readonly Record<string, unknown>[]>): void {
+  for (const [t, recs] of rows) {
+    const ins = h.cached(t.name, insertSql(t, t.upsert ? 'INSERT OR REPLACE' : 'INSERT')); // once per table
+    recs.forEach((r, i) => { try { ins.run(...(rowOf(t, r) as SQLInputValue[])); } catch (e) { throw recordError(`${t.file}: record`, i, e); } }); // node:sqlite refuses an unsupported value
+  }
+  for (const [name, recs] of advisory) {
+    const t = ADVISORY_SPECS.get(name) as Readonly<TableSpec>, ins = h.cached(`adv:${name}`, insertSql(t)); // the specs and the rows are keyed by the same names
+    recs.forEach((r, i) => { try { ins.run(...(rowOf(t, r) as SQLInputValue[])); } catch (e) { throw recordError(`${name}: record`, i, e); } });
+  }
+}
+/** Records what the index was built from: the source fingerprint and one source_file row per file, with the id inside each node file, so a later build knows which node a deleted file held. */
+function stampSources(h: IndexHandle, dir: string, scan: SrcMap, fingerprint: string): void {
+  h.prepare('INSERT OR REPLACE INTO index_meta(k, v) VALUES(?, ?)').run(FINGERPRINT_KEY, fingerprint);
+  h.exec('DELETE FROM source_file');
+  const rec = h.prepare('INSERT INTO source_file(path, size, mtime, hash, ino, ctime, node) VALUES(?, ?, ?, ?, ?, ?, ?)');
+  for (const rel of [...scan.keys()].sort()) { const r = scan.get(rel) as SrcRow; if (r.node === null && dirOfNode(rel)) { const raw = loadRaw(dir, path.join(dir, rel)); r.node = 'node' in raw ? raw.node.id : null; } rec.run(rel, r.size, r.mtime, r.hash, r.ino, r.ctime, r.node); }
+}
+
+interface InPlace { scan: SrcMap; fingerprint: string; patch: PatchPlan | null; dirty: ReadonlySet<string>; rows: TableRows; advisory: ReadonlyMap<string, readonly Record<string, unknown>[]>; histLoad: readonly string[]; histDrop: readonly string[]; store: PlanStore }
+/** The in-place update of buildIndex (see there): one transaction on the index file itself. Table and column names and the OWNED predicates are constants. */
+function patchInPlace(dir: string, file: string, p: InPlace): ReturnType<typeof buildIndexUnlocked> {
+  const touched = p.patch?.touched ?? [];
+  // the rows of the changed nodes, validated like a full build validates them, before the database is touched (an advisory node row is taken as stored)
+  const nodeRowsOf: Array<readonly [Readonly<TableSpec>, readonly Record<string, unknown>[]]> = [];
+  for (const t of touched) for (const [kind, recs] of Object.entries(t.rows ?? {})) {
+    if (p.dirty.has(kind) || p.advisory.has(kind)) continue; // that table is rebuilt whole: its rows already include this node's
+    const spec = TABLES.get(kind) ?? ADVISORY_SPECS.get(kind) as Readonly<TableSpec>;
+    nodeRowsOf.push([spec, TABLES.has(kind) ? builders.rows(spec, (f) => (f === spec.file ? rowsText(kind as Kind, recs) : null)) : recs]);
+  }
+  const hist = { shards: p.histLoad.length, rows: 0 };
   using h = openIndex(file, { readOnly: false }); // verifies the schema and the content digest first: a tampered index is never patched
-  h.exec('BEGIN');
+  h.exec('BEGIN IMMEDIATE');
   try {
-    h.exec('CREATE TEMP TABLE hist_skip(path TEXT PRIMARY KEY)');
-    const skip = h.prepare('INSERT INTO hist_skip(path) VALUES(?)');
-    for (const rel of [...load, ...drop]) skip.run(rel);
-    for (const t of HISTORY_TABLES.values()) h.exec(`DELETE FROM ${t.name} WHERE "shard" IN (SELECT path FROM hist_skip)`);
-    for (const rel of load) {
-      const kind = historyKindOfRel(rel) as string, ins = h.cached(`hist:${kind}`, (HISTORY_TABLES.get(historyTableName(kind)) as { insert: string }).insert); // load holds shards of known kinds only
-      hist.rows += loadHistoryShard(kind, rel, path.join(dir, rel), (v) => { ins.run(...(v as SQLInputValue[])); });
-      hist.shards++;
+    if (touched.length) {
+      h.exec('CREATE TEMP TABLE touched(dir TEXT, tp TEXT, id TEXT)');
+      const add = h.prepare('INSERT INTO touched(dir, tp, id) VALUES(?, ?, ?)');
+      for (const t of touched) { const src = t.dir === 'ext' ? fromExt(t.id) : { type: t.dir, id: t.id }; add.run(t.dir, src.type, src.id); }
+      for (const [name, owned] of Object.entries(OWNED)) if (!p.dirty.has(name) && !p.advisory.has(name)) h.exec(`DELETE FROM ${name} AS t WHERE EXISTS (SELECT 1 FROM touched x WHERE ` + owned + ')');
     }
-    h.exec('DELETE FROM source_file');
-    const rec = h.prepare('INSERT INTO source_file(path, size, mtime, hash, ino, ctime, node) VALUES(?, ?, ?, ?, ?, ?, ?)');
-    for (const rel of [...scan.keys()].sort()) { const r = scan.get(rel) as SrcRow; rec.run(rel, r.size, r.mtime, r.hash, r.ino, r.ctime, r.node); }
-    h.prepare('INSERT OR REPLACE INTO index_meta(k, v) VALUES(?, ?)').run(FINGERPRINT_KEY, fingerprint);
-    applyDerivedStatus(h, dir, openStore({ dir, root: dir }));
+    for (const [t] of p.rows) h.exec(`DELETE FROM ${t.name}`);
+    for (const name of p.advisory.keys()) { const t = ADVISORY_SPECS.get(name) as Readonly<TableSpec>; h.exec(`DROP TABLE IF EXISTS ${t.name}; CREATE TABLE ${t.name}(${t.ddl});`); } // an advisory table may be missing or of another shape in an older index: it is made anew
+    if (p.histLoad.length || p.histDrop.length) {
+      h.exec('CREATE TEMP TABLE hist_skip(path TEXT PRIMARY KEY)');
+      const skip = h.prepare('INSERT INTO hist_skip(path) VALUES(?)');
+      for (const rel of [...p.histLoad, ...p.histDrop]) skip.run(rel);
+      for (const t of HISTORY_TABLES.values()) h.exec(`DELETE FROM ${t.name} WHERE "shard" IN (SELECT path FROM hist_skip)`);
+    }
+    hist.rows = loadShards(h, dir, p.histLoad);
+    insertRows(h, p.rows, p.advisory);
+    for (const [spec, recs] of nodeRowsOf) {
+      const ins = h.cached('patch:' + spec.name, insertSql(spec, spec.upsert ? 'INSERT OR REPLACE' : 'INSERT'));
+      recs.forEach((r, i) => { try { ins.run(...(rowOf(spec, r) as SQLInputValue[])); } catch (e) { throw recordError(`${spec.file}: patched record`, i, e); } });
+    }
+    stampSources(h, dir, p.scan, p.fingerprint);
+    applyDerivedStatus(h, dir, p.store);
     stampDigest(h);
     h.exec('COMMIT');
   } catch (e) {
     try { h.exec('ROLLBACK'); } catch { /* nothing to roll back */ }
-    if (e instanceof HistoryLoadError) throw new IngestError(e.message);
     throw e;
   }
   const sum = summaryOf(h);
-  writeSolverInput(dir, { rows: (table) => { const order = SOLVER_ORDER[table]; return h.all(`SELECT * FROM ${table} ORDER BY ${order}`) as Array<Record<string, unknown>>; } }); // a tracker status moved: the solver input follows
-  return { file, ...sum, rebuilt: [], patched: 0, history: hist };
+  writeSolverInput(dir, { rows: (table) => { const order = SOLVER_ORDER[table]; return h.all(`SELECT * FROM ${table} ORDER BY ${order}`) as Array<Record<string, unknown>>; } }); // derived, git-ignored: bin/plangraph-solve --jsonl-dir reads it
+  return { file, ...sum, rebuilt: [...TABLES.keys()].filter((n) => p.dirty.has(n)), patched: touched.filter((t) => t.rows !== null).length, history: hist };
 }
 
 /** After a command wrote plan text: bring an existing index up to date under the store lock. none: no index file (nothing to keep fresh); failed: the build threw (bad data), the old index stays and is stale. */
@@ -792,7 +797,7 @@ export function openIndex(file: string, { readOnly = true, dir, digest = true }:
   const { DatabaseSync } = loadSqlite();
   let h: IndexHandle | undefined;
   try {
-    h = new IndexHandle(new DatabaseSync(file, { readOnly }));
+    h = new IndexHandle(new DatabaseSync(file, { readOnly, timeout: BUSY_MS })); // a writer in its commit is waited for, not failed on
     h.get('SELECT COUNT(*) n FROM sqlite_master'); // a non-SQLite or corrupt file fails here, not in the middle of a command
   } catch (e) {
     h?.close();
