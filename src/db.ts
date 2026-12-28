@@ -637,8 +637,8 @@ function applyDerivedStatus(h: IndexHandle, dir: string, store: PlanStore): void
   for (const r of rows) if (typeof r.extra === 'string' && r.extra.includes('"reopened"')) { try { text.set(r.key, (JSON.parse(r.extra) as Record<string, unknown>).reopened); } catch { /* an unreadable extra: no reopening text */ } }
   // a row an in-place update kept may still hold the NULL of a reopening (current, or undone by a proof): derive from the marker the plan text says
   const past = new Set(readProofs(store).filter((p) => p.kind.startsWith('reopen')).map((p) => p.task)), cleared = rows.filter((r) => r.impl_status === null && (text.has(r.key) || past.has(r.key)));
-  const said = new Map(cleared.length ? store.readKind('ticket', { defaults: false }).map((t) => [String(t.key), t.impl_status] as const) : []), held = new Map(rows.map((r) => [r.key, r.impl_status ?? null] as const));
-  for (const r of cleared) r.impl_status = said.get(r.key) ?? null;
+  const held = new Map(rows.map((r) => [r.key, r.impl_status ?? null] as const));
+  for (const r of cleared) { const raw = loadRaw(dir, nodePath(dir, 'ticket', r.key)); r.impl_status = 'node' in raw ? nodeRows('ticket', raw.node).ticket?.[0]?.impl_status ?? null : null; } // that ticket's file only, not every ticket
   let config = {}; try { config = readConfig(path.join(dir, 'config.json')); } catch { /* a bad config is reported by check; the default closed set applies */ }
   const derived = deriveStatuses({ tickets: rows, tracker, updated, reopened: reopenedMap(store, text), verified: verifiedMap(store), closed: closedStatuses(config) });
   const set = h.prepare('UPDATE ticket SET jira_status = ?, impl_status = ? WHERE "key" = ?');

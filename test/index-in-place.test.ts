@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
-import { planWorld, cleanupWorlds } from './helpers/open-count.ts';
+import { planWorld, cleanupWorlds, opensDuring } from './helpers/open-count.ts';
 import { readStoreAt } from '../lib/planstore.ts';
 import { rawCache } from '../lib/store2/nodes.ts';
 import { IngestError } from '../lib/jsonl.ts';
@@ -146,6 +146,17 @@ test('a reopening the tracker overtakes: the in-place update restores the done m
   fs.writeFileSync(path.join(w.dir, 'cache', 'jira.jsonl'), '{"sys":"jira","xid":"A-1","type":"ticket","fields":{"status":"In Progress","updated":"2026-02-01"},"links":[],"fp":"0123456789abcdef","seen":"2026-02-01"}\n');
   assert.deepEqual(inPlace(w).rebuilt, ['obs']);
   assert.deepEqual(statusOf(w.file, 'T-1'), ['done', 'Done']);
+  sameAsFull(w);
+});
+
+test('a plan write on a graph with a reopened ticket reads that ticket, not every ticket file', () => {
+  const w = world();
+  markDone(w.dir, { reopened: 'reason (2026-01-05)' });
+  inPlace(w);
+  assert.deepEqual(statusOf(w.file, 'T-1'), [null, 'To Do'], 'the reopening stands');
+  readStoreAt(w.dir).addRows('edge', [{ consumer: 'T-30', producer: 'T-4', kind: 'manual', note: '' }]);
+  const opens = opensDuring(() => { inPlace(w); });
+  assert.ok(opens < 10, `${opens} node files opened for one added link (40 tickets)`);
   sameAsFull(w);
 });
 
