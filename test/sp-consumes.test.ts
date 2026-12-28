@@ -55,10 +55,12 @@ test('consumesRefs: the whole list after Tasks is read; a dash range needs the p
   assert.deepEqual(refs('Tasks 1 (the parser), 2 (the writer) and the docs'), ['task:1 (the parser; the writer)', 'task:2 (the parser; the writer)']);
   assert.deepEqual(refs('Tasks GAD-1, GAD-9 and ABC-12'), ['task:GAD-1', 'task:GAD-9', 'key:ABC-12'], 'an id shaped like the first one is a task even when the plan has none; a tracker key is a key');
   assert.deepEqual(refs('Tasks 1 and 2, and the 3 helpers'), ['task:1', 'task:2']);
-  assert.deepEqual(refs('Tasks 1 to 900'), ['task:1', 'task:900'], 'a range too long to expand still names its ends');
+  assert.deepEqual(refs('Tasks 1 to 900'), ['task:1', 'task:900', 'unsure:1 to 900'], 'a range too long to write out names its ends and says so');
   assert.deepEqual(consumesRefs('Tasks 1-2 and 3', new Map([['1-2', 1], ['3', 1]])).map((r) => r.ref), ['1-2', '3'], 'an id of the plan is not a range');
-  assert.deepEqual(refs('Task 2 - 3 helpers'), ['task:2']);
-  assert.deepEqual(refs('Task 2, 3 helpers'), ['task:2']);
+  assert.deepEqual(refs('Task 2 - 3 helpers'), ['task:2', 'unsure:3'], 'a count or a task: said, not guessed');
+  assert.deepEqual(refs('Task 2, 3 helpers'), ['task:2', 'unsure:3']);
+  assert.deepEqual(refs('Task 2, 5% faster'), ['task:2']);
+  assert.deepEqual(refs('Task 2, 40 rows'), ['task:2'], 'a number that is no task of the plan, before a word, is a count');
   assert.deepEqual(refs('Task 2 to 4'), ['task:2', 'task:3', 'task:4']);
 });
 
@@ -78,6 +80,46 @@ test('consumesRefs: a negation drops the references it governs and no other', ()
   assert.deepEqual(refs('Task 2 for Task 3 (its table) and Task 4 are not needed'), ['task:2 (its table)']);
   assert.deepEqual(refs('Task 2, the table is not needed by Task 4'), ['task:2']);
   assert.deepEqual(refs('not GAD-1, not UTF-8 text of Task 2'), ['key:UTF-8', 'task:2']);
+});
+
+test('consumesRefs: every item of a list or a range is linked or reported, after Task as after Tasks', () => {
+  const t = (...n: Array<number | string>): string[] => n.map((x) => `task:${x}`);
+  for (const text of ['Tasks 1/2', 'Tasks 1 or 2', 'Task 1 and 2', 'Task 1/2', 'Task 1, 2', 'Tasks 1 as well as 2']) assert.deepEqual(refs(text), t(1, 2), text);
+  for (const text of ['Tasks 1, 2, or 3', 'Task 1, 2 and 3', 'Tasks 1, 2/3', 'Tasks 1 and/or 2, then 3', 'Tasks 3 to 1']) assert.deepEqual(refs(text), t(1, 2, 3), text);
+  for (const text of ['Task 2\u20134', 'Task 2 - 4', 'Task 2-4']) assert.deepEqual(refs(text), t(2, 3, 4), text);
+  assert.deepEqual(refs('Task 3-9'), t(3, 9), 'an end that is no task of the plan is reported by the loader');
+  assert.deepEqual(refs('Tasks GAD-1 to GAD-3'), t('GAD-1', 'GAD-2', 'GAD-3'));
+  assert.deepEqual(refs('Task 1 (a), GAD-1 (b); 2'), [...t('1 (a)', 'GAD-1 (b)'), 'unsure:2'], 'a number alone in its part');
+  assert.deepEqual(refs('Task 1 and 2 are not needed'), []);
+  const r = load('acme-a', plan('Task 2 - 3 helpers, Task 4\u20139', 'none', 'none', 'none'));
+  assert.deepEqual(links(r), ['sp:acme-a/1 > sp:acme-a/2 | Task 2', 'sp:acme-a/1 > sp:acme-a/4 | Task 4']);
+  assert.deepEqual(r.report.warnings, ['task 1: Consumes may also name Task 3 (no edge: write `Task` before each task it needs)', 'task 1: Consumes names Task 9, which is not in this plan (no edge)']);
+});
+
+test('consumesRefs: a part that holds only references inherits the negation before its comma', () => {
+  for (const no of ['independent of Task 1, Task 2', 'does not need Task 1, Task 2 or Task 3', 'does not need Task 1, Task 2, or sp:acme-a/3.', 'independent of Task 1, 2 and 3', 'independent of Tasks 1, 2 and 3']) assert.deepEqual(refs(no), [], no);
+  assert.deepEqual(refs('independent of Task 1, Task 2 ships first'), ['task:2']);
+  assert.deepEqual(refs('independent of Task 1; Task 2'), ['task:2']);
+  assert.deepEqual(refs('independent of Task 1 but needs Task 3, Task 2'), ['task:3', 'task:2']);
+  assert.deepEqual(refs('none, Task 2'), ['task:2'], 'nothing was negated before the comma');
+  assert.deepEqual(refs('not Task 4, Task 2'), ['unsure:2'], 'after a bare `not` it may be either: said, not guessed');
+  assert.deepEqual(refs('independent of Task 4, Task 2 (its table)'), ['unsure:2']);
+});
+
+test('consumesRefs: until, because and since start a new clause', () => {
+  assert.deepEqual(refs('nothing until Task 2 lands'), ['task:2']);
+  assert.deepEqual(refs('does not need a flag because it uses Task 1'), ['task:1']);
+  assert.deepEqual(refs('independent of Task 4 since Task 1 has it'), ['task:1']);
+});
+
+test('the tracker key of a task of the same plan is that task: a loop through it is reported once and the plan is still read', () => {
+  const ticketed = (text: string): string => text.replace('### Task 1: t1\n\n', '### Task 1: t1\n\n**Ticket:** ABC-12\n');
+  const r = load('acme-a', ticketed(plan('Task 2', 'ABC-12 (its table), Task 1, sp:acme-a/1')));
+  assert.deepEqual(links(r), ['sp:acme-a/1 > sp:acme-a/2 | Task 2']);
+  assert.deepEqual(r.report.warnings, ['task 2: Consumes names Task 1, which already needs Task 2 (no edge: it would close a loop)']);
+  assert.deepEqual(links(load('acme-a', ticketed(plan('none', 'ABC-12 (its table)')))), ['sp:acme-a/2 > sp:acme-a/1 | Task 1 (its table)']);
+  const ext = load('acme-a', ticketed(plan('Task 2', 'none')).replace('### Task 2: t2\n\n', '### Task 2: t2\n\n**Extends:** ABC-12\n'));
+  assert.deepEqual(ext.report.warnings, ['task 2: Extends names Task 1, which already needs Task 2 (no edge: it would close a loop)']);
 });
 
 test('a task of the plan itself written as sp:THIS-PLAN/ID is the same as Task ID', () => {

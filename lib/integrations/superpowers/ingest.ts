@@ -98,7 +98,15 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
   const addEdge = (c: string, p: string, why: { kind: 'names' | 'refs'; v: string }) => { const k = `${c}\u0000${p}`; if (!pairs.has(k)) pairs.set(k, { c, p, names: new Set(), refs: new Set() }); (pairs.get(k) as { names: Set<string>; refs: Set<string> })[why.kind].add(why.v); }; // set on the same line
   // A reference may name an earlier or a later task; one that would close a loop with the links made before it is not made. The links are made in this order: the stored ones this plan did not write,
   // the explicit references (in document order), the references to other plans, and last the links read from backticked names, which are only inferred.
-  const depsOf = (t: SpTask): ConsumesRef[] => t.deps ?? t.refs.map((ref) => ({ kind: 'task', ref, why: '' }));
+  const keys = new Set(tickets.map((t) => t.key));
+  const known = new Set([...ex.tickets.map((t) => String(t.key)), ...keys]);
+  const viaXref = new Map<string, string>(); for (const x of ex.xrefs) if (jiraXref(x)) viaXref.set(String(x.xid), String(x.id));
+  for (const t of plan.tasks) if (t.ticket) viaXref.set(t.ticket, keyOf(t.id));
+  const projects = new Set<string>(); for (const k of [...known, ...viaXref.keys()]) { const m = /^([A-Z][A-Z0-9_]{0,23})-\d{1,9}$/.exec(k); if (m) projects.add(m[1] as string); } // group 1 is not optional
+  // a reference that resolves to a task of this plan (a tracker key its `**Ticket:**` names) is that task
+  const ownId = (ref: string): string | null => { const to = known.has(ref) ? ref : viaXref.get(ref), id = to?.startsWith(`${epic}/`) ? to.slice(epic.length + 1) : ''; return ids.has(id) ? id : null; };
+  const depsOf = (t: SpTask): ConsumesRef[] => (t.deps ?? t.refs.map((ref) => ({ kind: 'task' as const, ref, why: '' }))).map((d) => { const own = d.kind === 'key' ? ownId(d.ref) : null; return own === null ? d : { ...d, kind: 'task', ref: own }; });
+  const warn = (w: string): void => { if (!warnings.includes(w)) warnings.push(w); }; // one text may name a task in two ways
   const foreign = ex.edges.filter((e) => !(owned(e.consumer) && e.kind === EDGE_KIND && !tombstoned.has(e.consumer)));
   const replaced = replacedEdges(ex.edges), live = (e: { consumer: string; producer: string }): boolean => !replaced.has(`${e.consumer}>${e.producer}`); // a split task's edge was replaced by edges between its parts (record split): the document still names the whole task
   const needs = new Map<string, Set<string>>(), link = (c: string, p: string): void => { const set = needs.get(c) ?? new Set<string>(); set.add(p); needs.set(c, set); };
@@ -113,32 +121,34 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
   };
   for (const t of plan.tasks) for (const d of depsOf(t)) {
     const r = d.ref;
+    if (d.kind === 'unsure') {
+      const task = ids.has(r) || /^\d/.test(r);
+      if (r !== t.id && !depsOf(t).some((o) => o.kind !== 'unsure' && o.ref === r) && (task || r.startsWith('sp:') || projects.has(r.slice(0, r.indexOf('-'))))) warn(`task ${t.id}: Consumes may also name ${task ? 'Task ' : ''}${oneLine(r, 80)} (no edge: write ${task ? '`Task` before each task it needs' : 'it in a part of its own'})`);
+      continue;
+    }
     if (d.kind !== 'task' || r === t.id) continue;
-    if (!ids.has(r)) { warnings.push(`task ${t.id}: Consumes names Task ${oneLine(r, LIMITS.idChars)}, which ${inDocument.has(r) ? 'was dropped from the plan' : 'is not in this plan'} (no edge)`); continue; }
-    if (!tryLink(t.id, r)) { warnings.push(`task ${t.id}: Consumes names Task ${r}, which already needs Task ${t.id} (no edge: it would close a loop)`); continue; }
+    if (!ids.has(r)) { warn(`task ${t.id}: Consumes names Task ${oneLine(r, LIMITS.idChars)}, which ${inDocument.has(r) ? 'was dropped from the plan' : 'is not in this plan'} (no edge)`); continue; }
+    if (!tryLink(t.id, r)) { warn(`task ${t.id}: Consumes names Task ${r}, which already needs Task ${t.id} (no edge: it would close a loop)`); continue; }
     addEdge(t.id, r, { kind: 'refs', v: d.why ? `Task ${r} (${d.why})` : `Task ${r}` });
   }
   // the solver schedules by points and blockers: a title that names a wait (`72-hour soak`, `60-day stabilisation`) with no `**Lag:**` would be squeezed into the sprints of its neighbours
   for (const t of plan.tasks) if (!t.lag && /\b\d{1,4}[- ]?(?:hour|day|week|month)s?\b/i.test(t.title)) warnings.push(`task ${t.id}: its title names a duration and it has no **Lag:** (whole sprints after what it consumes); the schedule does not wait for it`);
   const lagOf = new Map(plan.tasks.flatMap((t) => (t.lag ? [[t.id, t.lag] as const] : [])));
-  const keys = new Set(tickets.map((t) => t.key));
   // Extends: a task builds on a task of another plan or on a tracker key. A key resolves through a stored node, else the xref table (a
   // tracked_by xref names the plan task that tracks it); otherwise it is UNRESOLVED, a warning with no edge.
-  const known = new Set([...ex.tickets.map((t) => String(t.key)), ...keys]);
-  const viaXref = new Map<string, string>(); for (const x of ex.xrefs) if (jiraXref(x)) viaXref.set(String(x.xid), String(x.id));
-  for (const t of plan.tasks) if (t.ticket) viaXref.set(t.ticket, keyOf(t.id));
   const crossEdges: Edge[] = [];
   for (const t of plan.tasks) for (const ref of t.extends ?? []) {
     const to = known.has(ref) ? ref : viaXref.get(ref);
     if (to === undefined || !known.has(to)) { warnings.push(`task ${t.id}: UNRESOLVED Extends ${oneLine(ref, 80)} (no such task or ticket; no edge)`); continue; }
     if (to === keyOf(t.id)) continue;
+    const own = ownId(ref);
+    if (own !== null && !tryLink(t.id, own)) { warn(`task ${t.id}: Extends names Task ${own}, which already needs Task ${t.id} (no edge: it would close a loop)`); continue; }
     if (!crossEdges.some((e) => e.consumer === keyOf(t.id) && e.producer === to)) crossEdges.push({ consumer: keyOf(t.id), producer: to, kind: EDGE_KIND, note: 'Extends', ...(t.lag ? { lag: t.lag } : {}) });
   }
   // Consumes: the same two kinds of reference written in a task's Consumes text. A key-shaped token counts as a tracker key only when its project is one the plan or the store already names
   // (so `UTF-8` in a sentence is never a reference); a reference that names nothing known is UNRESOLVED, a warning with no edge.
-  const projects = new Set<string>(); for (const k of [...known, ...viaXref.keys()]) { const m = /^([A-Z][A-Z0-9_]{0,23})-\d{1,9}$/.exec(k); if (m) projects.add(m[1] as string); } // group 1 is not optional
   for (const t of plan.tasks) for (const d of depsOf(t)) {
-    if (d.kind === 'task' || (d.kind === 'key' && !projects.has(d.ref.slice(0, d.ref.indexOf('-'))))) continue;
+    if (d.kind === 'task' || d.kind === 'unsure' || (d.kind === 'key' && !projects.has(d.ref.slice(0, d.ref.indexOf('-'))))) continue;
     const ref = d.kind === 'plan' ? planTaskKey(d.ref) : d.ref, to = known.has(ref) ? ref : viaXref.get(ref);
     if (to === undefined || !known.has(to)) { warnings.push(`task ${t.id}: UNRESOLVED Consumes ${oneLine(d.ref, 80)} (no such task or ticket; no edge)`); continue; }
     if (to === keyOf(t.id)) continue;
