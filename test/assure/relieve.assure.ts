@@ -5,7 +5,7 @@
 //   to relieve. Movable: the cell's tickets that are not frozen (oracle.ts isFrozenForWindow: closed, an sp: task with impl_status done,
 //   config.frozen_statuses as listed (no default), N below config.frozen_before_sprint). Slots of a movable
 //   ticket: PERSON in every sprint N+1..end; with allowEarlier PERSON in first..N-1; with allowOwnerChange every other person (an owner in the
-//   schedule or a caps key other than default) in N..end (first..end with allowEarlier). first = first_sprint ?? 1, end = end_sprint ?? the
+//   schedule or a caps key other than default) in N..end (first..end with allowEarlier). first = first_sprint ?? 1, end = the later of end_sprint and the
 //   last sprint used. Frozen history (oracle.ts): the cell needs relief only when its FREE load does not fit in max(0, cap - stay load),
 //   stay load = the story points of its tickets that are not movable; a cell above cap by those alone needs none. A set of moves (each
 //   movable ticket stays or takes one slot) is VALID when, applied together: the free load left fits in max(0, cap - stay load); every live
@@ -86,7 +86,7 @@ export function oracleRelieve(inst: Instance, flags: RelieveFlags): OracleRelief
   const cfg = inst.config || {}, cap = capFor(cfg, P), load = cellLoad(inst, inst.sched, P, N);
   if (!needsRelief(inst, inst.sched)) return { status: 'none_needed' };
   let used = 0; for (const p of inst.sched.values()) if (p.sprint > used) used = p.sprint;
-  const first = cfg.first_sprint ?? 1, end = cfg.end_sprint ?? used;
+  const first = cfg.first_sprint ?? 1, end = Math.max(cfg.end_sprint ?? 0, used); // the later of the configured end and the last sprint used
   const cell = inst.tickets.map((t) => t.key).filter((k) => { const p = inst.sched.get(k); return validPlacement(p) && p.owner === P && p.sprint === N; }).sort();
   const movable = cell.filter((k) => !frozenOf(inst, k)), others = [...personsOf(inst)].filter((q) => q !== P).sort();
   const slots: Placement[] = [];

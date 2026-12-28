@@ -10,6 +10,10 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 - `check`, `status` and `maintain build` no longer read every history file again after a plan write: the store check keeps its history scan until a history file changes (13.5 s down to 1.8 s on the same graph).
 - A read that starts while a build is committing waits for it (about three seconds at most) instead of failing with `the index has a SQLite journal file beside it`. This is true of plangraph's own index readers, not of `bin/plangraph-solve`, which still refuses at once.
 
+### Fixed
+
+- `try` and `record repair` refused a sprint the schedule already used when `end_sprint` in `config.json` was lower (`OUT_OF_RANGE`). The range now ends at the later of `end_sprint` and the last placed sprint, as `forecast` already did.
+
 ## [4.6.2] - 2026-12-24
 
 ### Fixed

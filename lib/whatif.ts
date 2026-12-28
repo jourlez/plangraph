@@ -1,6 +1,6 @@
 // Safe reassignment: whatif (dry run), proposeMove (minimal repair search), relieve (fewest moves to bring one cell under cap), renderWhatif and renderRelieve (token-lean text).
 // Pure functions over the model; nothing is mutated. Handoff rule: sprint[c] >= sprint[p] + (owner[c] !== owner[p] ? 1 : 0).
-// Extra reason codes beyond the contract spec: OUT_OF_RANGE (sprint outside first_sprint..end_sprint), NO_REPAIR (proposeMove only).
+// Extra reason codes beyond the contract spec: OUT_OF_RANGE (sprint outside first_sprint..the later of end_sprint and the last placed sprint), NO_REPAIR (proposeMove only).
 // CAPACITY is a NEW violation only (as lib/verify.ts counts them): the target cell ends over its capacity AND the move added load to it, so a
 // 0-SP ticket may move into a cell that is already over capacity (its load and its verify violation are unchanged).
 // Gate and slot (0.5.0): BLOCKED (the moved ticket has an open held_by item or a verdict other than READY: a warning, a stop under opts.strict;
@@ -113,7 +113,7 @@ function range(model: Model, opts: { allowOverflow?: boolean; overflowLimit?: nu
   const cfg = model.config || {};
   const first = cfg.first_sprint ?? 1;
   let used = 0; for (const p of (model.sched as SchedView).values()) if (p.sprint > used) used = p.sprint; // schedule rows are read as placed slots: a null owner or sprint is compared and printed as before (unchecked, pre-existing)
-  const end = cfg.end_sprint ?? used;
+  const end = Math.max(cfg.end_sprint ?? 0, used); // the later of the configured end and the last placed sprint, as forecast does (src/commands/analysis.ts): a ticket already placed past end_sprint is inside the range it is judged by
   return { first, end, max: opts.allowOverflow ? end + (opts.overflowLimit ?? 12) : end };
 }
 

@@ -5,8 +5,8 @@
 //   1. key is a ticket (else UNKNOWN_TICKET) with a current placement (else NOT_PLACED);
 //   2. `to`, when given, names a person: an owner in the schedule, a capacity person (caps key other than `default`) or opts.people, matched
 //      exactly, else by a unique case-insensitive match, else by a unique first name (else UNKNOWN_PERSON);
-//   3. the target sprint (default: the current one) is a whole number in first_sprint (default 1) .. end_sprint (default: the last sprint
-//      used in the schedule) (else OUT_OF_RANGE);
+//   3. the target sprint (default: the current one) is a whole number in first_sprint (default 1) .. the later of end_sprint and the last sprint
+//      used in the schedule (else OUT_OF_RANGE);
 //   4. the target differs from the current slot (else SAME_SLOT);
 //   5. the ticket is not frozen as history (oracle.ts: closed, a key of opts.frozen, a current sprint below frozen_before_sprint: always a
 //      stop); In Progress, and any status listed in config.frozen_statuses, only warns, and stops under opts.strict (STARTED);
@@ -79,7 +79,7 @@ function handoffOk(inst: Instance, sched: Map<string, Placement>, moved: Set<str
 function windowOf(inst: Instance): { first: number; end: number } {
   const cfg = inst.config || {};
   let used = 0; for (const p of inst.sched.values()) if (p.sprint > used) used = p.sprint;
-  return { first: cfg.first_sprint ?? 1, end: cfg.end_sprint ?? used };
+  return { first: cfg.first_sprint ?? 1, end: Math.max(cfg.end_sprint ?? 0, used) }; // the later of the configured end and the last sprint used
 }
 
 /** The oracle verdict: { yes, codes:Set, owner, sprint, hard } */

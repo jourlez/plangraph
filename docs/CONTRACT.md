@@ -155,7 +155,7 @@ Relieve (`plangraph try --relieve NAME --sprint N [--earlier] [--owner-change]`,
 `--write` are usage errors; `--slip` is implied and `--strict` has no effect: frozen tickets never move): `lib/whatif.ts` `relieve` (behind `try --relieve`).
 The name resolves like `try --to`. Move space: only the tickets of that cell move, each once, to one slot: the same owner in a later
 sprint; with `--earlier` an earlier one; with `--owner-change` another person (an owner or a caps person) in sprint N or later (earlier too
-with both flags); every sprint in first_sprint..end_sprint. Frozen tickets stay (the one predicate of `lib/frozen.ts`: closed statuses,
+with both flags); every sprint from first_sprint to the later of end_sprint and the last placed sprint. Frozen tickets stay (the one predicate of `lib/frozen.ts`: closed statuses,
 an `sp:` task with impl_status done, frozen_statuses as config lists them, N below frozen_before_sprint). Frozen history: only the free load of the cell must fit in max(0, cap -
 frozen load), so a cell over cap by frozen tickets alone needs no relief (`OK: ... over capacity (L/C) only by frozen tickets, which are
 history: nothing to relieve`). A set is valid when, applied together, the free load left fits, every link with a moved ticket at either end
@@ -180,7 +180,7 @@ first_sprint); `OK:
 Find (`plangraph try KEY --find [--earlier] [--owner-change] [--strict]`, read-only; `--to`, `--sprint`, `--relieve`, `--apply-plan` and
 `--write` are usage errors; `--slip` is implied): `lib/whatif.ts` `findSlots`. Slot space (relieve's for one ticket): the same owner in
 every later sprint; with `--earlier` an earlier one; with `--owner-change` every other person (an owner or a caps person) in the current
-sprint or later (earlier too with both); sprints first_sprint..end_sprint; at most `FIND_MAX` (5000) slots are tried. A slot is valid when
+sprint or later (earlier too with both); sprints from first_sprint to the later of end_sprint and the last placed sprint; at most `FIND_MAX` (5000) slots are tried. A slot is valid when
 `try` says OK (a STARTED warning keeps it, marked; `--strict` makes it a stop) and, applied to a copy, verifyPlan finds nothing it did not
 already find (an internal error otherwise). Ranked by |to sprint - current sprint|, the same owner first, the least load on the target cell,
 owner name, sprint. Text: `FIND KEY (O Sn): V valid slots of T tried (space); best: S5 Ana (no change), ...`, the best 5 (`-v` 20) with

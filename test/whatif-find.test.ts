@@ -42,7 +42,8 @@ test('lib: later sprints of the same owner by default; --owner-change and --earl
 });
 
 test('lib: none valid gives the reason groups; a closed ticket never moves; strict turns the In Progress warning into a stop; unknown key', () => {
-  const none = findSlots(buildModel({ tickets: TICKETS, edges: EDGES, schedule: SCHEDULE, config: { ...CONFIG, end_sprint: 3 } }), 'A-1');
+  const short = SCHEDULE.filter((r) => r.key !== 'C-1'); // C-1 (S5) left unplaced, so nothing is placed after S3: the range ends at the later of end_sprint and the last placed sprint
+  const none = findSlots(buildModel({ tickets: TICKETS, edges: EDGES, schedule: short, config: { ...CONFIG, end_sprint: 3 } }), 'A-1');
   assert.deepEqual([none.status, none.tried, none.reasons], ['none', 1, { CAPACITY: 1 }]);
   assert.deepEqual(renderFind(none, { cmd: () => null }), ['FIND A-1 (Ana S2): no valid slot among 1 tried (later sprints, same owner): CAPACITY 1', 'try: --earlier, --owner-change, or plangraph record repair A-1 --sprint M --slip --dry-run to shift other tickets too']);
   const done = findSlots(model(), 'P-1', { allowOwnerChange: true, allowEarlier: true });
