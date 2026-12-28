@@ -78,3 +78,16 @@ test('the file form takes no other argument, --dry-run belongs to it, and a file
   assert.equal(empty.code, 0);
   assert.match(empty.out.join('\n'), /0 entries: 0 to add/);
 });
+
+test('a producer that is Done only in the tracker breaks no ordering rule, as plangraph check says', async () => {
+  const w = await makeWorld({ tickets: [{ key: 'sp:w/1', sp: 3, sprint: 1 }, { key: 'sp:w/3', sp: 1, sprint: 3, tracker: { xid: 'W-3', status: 'Done' } }] });
+  const f = links(w.root, [{ consumer: 'sp:w/1', producer: 'sp:w/3' }]);
+  const dry = await w.run(['record', 'link', 'needs', '--from', f, '--dry-run']);
+  assert.equal(dry.code, 0, dry.err.join('\n'));
+  assert.doesNotMatch(dry.out.join('\n'), /breaks:/);
+  assert.match(dry.out.join('\n'), /0 ordering rules broken/);
+  assert.equal((await w.run(['record', 'link', 'needs', '--from', f])).code, 0);
+  assert.doesNotMatch(await w.text(['check']), /HANDOFF/);
+  const t = readStoreAt(w.dir).readKind('ticket', { defaults: false }).find((x) => x.key === 'sp:w/3') as Record<string, unknown>;
+  assert.equal(t.jira_status, undefined, 'the derived status is never written');
+});

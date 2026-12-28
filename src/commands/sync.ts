@@ -7,6 +7,7 @@ import { withHistoryObs } from './history-obs.ts';
 import { openStore } from '../../lib/planstore.ts';
 import { effectiveStatuses, planTierStatuses } from './done-source.ts';
 import { closedStatuses } from '../../lib/frozen.ts';
+import { withDerivedStatus } from '../../lib/status-derive.ts';
 import type { Ctx, Args } from '../context.ts';
 import { buildModel } from '../../lib/model.ts';
 import type { Model } from '../../lib/model.ts';
@@ -240,7 +241,8 @@ function manyNeeds(ctx: Ctx, file: string, dry: boolean): number {
   });
   // the ordering rules the links break in the schedule as it is now
   const schedule = store.readKind('schedule', { defaults: false }) as Row[], config = ctx.config();
-  const handoffs = (rows: Row[]): Set<string> => new Set(verifyPlan(buildModel({ tickets, edges: rows, schedule, config } as never)).filter((v) => v.code === 'HANDOFF').map((v) => `HANDOFF ${ident(String(v.key), 120)}: ${oneLine(v.detail, 200)}`));
+  const seen = withDerivedStatus(ctx.dir, store, tickets as Array<Row & { key: string }>, closedStatuses(config)); // the status is derived, never stored: a producer Done in the tracker binds nothing, as in check. Read-only: never written
+  const handoffs = (rows: Row[]): Set<string> => new Set(verifyPlan(buildModel({ tickets: seen, edges: rows, schedule, config } as never)).filter((v) => v.code === 'HANDOFF').map((v) => `HANDOFF ${ident(String(v.key), 120)}: ${oneLine(v.detail, 200)}`));
   const before = handoffs(edges), breaks = [...handoffs(next)].filter((v) => !before.has(v)).sort();
   const head = `links file: ${input.length} entries: ${fresh.length} to add, ${removes.size} to remove, ${regap.length} lag change${regap.length === 1 ? '' : 's'}, ${same} already recorded`;
   for (const b of breaks.slice(0, MAX_BREAKS)) ctx.io.out(`breaks: ${b}`);
