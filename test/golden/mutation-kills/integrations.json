@@ -923,7 +923,7 @@
  ],
  "sp-limits": [
   "d3c6f520938bb488",
-  "2966c73d573e641c",
+  "667ffa02b01b01f5",
   "0346248e0748c0b9"
  ],
  "sp-merge-ledgers": [
@@ -1540,6 +1540,10 @@
      "points": null,
      "coverage": [],
      "enabling": false,
+     "slotLines": {
+      "assignee": [],
+      "sprint": []
+     },
      "deps": []
     },
     {
@@ -1563,6 +1567,10 @@
      "points": null,
      "coverage": [],
      "enabling": false,
+     "slotLines": {
+      "assignee": [],
+      "sprint": []
+     },
      "deps": []
     },
     {
@@ -1587,6 +1595,10 @@
      "points": null,
      "coverage": [],
      "enabling": false,
+     "slotLines": {
+      "assignee": [],
+      "sprint": []
+     },
      "deps": []
     },
     {
@@ -1614,6 +1626,10 @@
      "points": null,
      "coverage": [],
      "enabling": false,
+     "slotLines": {
+      "assignee": [],
+      "sprint": []
+     },
      "deps": [
       {
        "kind": "task",
@@ -2022,6 +2038,10 @@
      "points": null,
      "coverage": [],
      "enabling": false,
+     "slotLines": {
+      "assignee": [],
+      "sprint": []
+     },
      "deps": []
     },
     {
@@ -2046,6 +2066,10 @@
      "points": null,
      "coverage": [],
      "enabling": false,
+     "slotLines": {
+      "assignee": [],
+      "sprint": []
+     },
      "deps": []
     },
     {
@@ -2073,6 +2097,10 @@
      "points": null,
      "coverage": [],
      "enabling": false,
+     "slotLines": {
+      "assignee": [],
+      "sprint": []
+     },
      "deps": [
       {
        "kind": "task",
@@ -2634,6 +2662,10 @@
     "points": null,
     "coverage": [],
     "enabling": false,
+    "slotLines": {
+     "assignee": [],
+     "sprint": []
+    },
     "deps": []
    },
    {
@@ -2658,6 +2690,10 @@
     "points": null,
     "coverage": [],
     "enabling": false,
+    "slotLines": {
+     "assignee": [],
+     "sprint": []
+    },
     "deps": []
    },
    {
@@ -2685,6 +2721,10 @@
     "points": null,
     "coverage": [],
     "enabling": false,
+    "slotLines": {
+     "assignee": [],
+     "sprint": []
+    },
     "deps": [
      {
       "kind": "task",
@@ -2709,97 +2749,97 @@
   }
  },
  "sp-plan-sweep": [
-  "drop0 445e0939b18919fa",
-  "drop1 269ddf0e1c5dfc20",
-  "drop2 9e6f2cff3536b41c",
-  "drop3 269ddf0e1c5dfc20",
-  "drop4 852a97403f71fabc",
-  "drop5 269ddf0e1c5dfc20",
-  "drop6 e48571de6421bf73",
-  "drop7 269ddf0e1c5dfc20",
-  "drop8 c509933674a34db0",
-  "drop9 269ddf0e1c5dfc20",
-  "drop10 9be72108704c9a58",
-  "drop11 269ddf0e1c5dfc20",
-  "drop12 e7903a3d8c204241",
-  "drop13 269ddf0e1c5dfc20",
-  "drop14 dfa694a589ff8f5b",
-  "drop15 49fe140c6f31d917",
-  "drop16 932e9daf015c197e",
-  "drop17 269ddf0e1c5dfc20",
-  "drop18 67315b0a240b2bb6",
-  "drop19 269ddf0e1c5dfc20",
-  "drop20 62112a3bcbf5f02c",
-  "drop21 269ddf0e1c5dfc20",
-  "drop22 269ddf0e1c5dfc20",
-  "drop23 269ddf0e1c5dfc20",
-  "drop24 091e2da50fe14303",
-  "drop25 d9fe74edd181770f",
-  "drop26 68f08c09ea74319e",
-  "drop27 6352753145175384",
-  "drop28 b12c32bb6f10bfd2",
-  "drop29 d9fe74edd181770f",
-  "drop30 3db6e1f279487421",
-  "drop31 719638be10801382",
-  "drop32 acd63762aa8333ca",
-  "drop33 d9fe74edd181770f",
-  "drop34 47731c38778794e3",
-  "drop35 d9fe74edd181770f",
+  "drop0 9e13a7c039f59fcc",
+  "drop1 2504ad85d5e4392e",
+  "drop2 50cd5ebb861681ea",
+  "drop3 2504ad85d5e4392e",
+  "drop4 652f7bbde7edd952",
+  "drop5 2504ad85d5e4392e",
+  "drop6 c881d32c49354836",
+  "drop7 2504ad85d5e4392e",
+  "drop8 c48dd3a247d05434",
+  "drop9 2504ad85d5e4392e",
+  "drop10 42ea71d4dc82d624",
+  "drop11 2504ad85d5e4392e",
+  "drop12 caa993c4ba792865",
+  "drop13 2504ad85d5e4392e",
+  "drop14 07897d26ae7494a6",
+  "drop15 4074e9e802dd6bc7",
+  "drop16 7a92ebd190f5467f",
+  "drop17 2504ad85d5e4392e",
+  "drop18 9312f3596b2907cb",
+  "drop19 2504ad85d5e4392e",
+  "drop20 3c016d57b31eac26",
+  "drop21 2504ad85d5e4392e",
+  "drop22 2504ad85d5e4392e",
+  "drop23 2504ad85d5e4392e",
+  "drop24 81f4bc2b58741b4f",
+  "drop25 8fecbc9f8a2d505d",
+  "drop26 9aca34545e928f2b",
+  "drop27 6618703c5cf7f2c7",
+  "drop28 d9be77917e28420d",
+  "drop29 8fecbc9f8a2d505d",
+  "drop30 7db009ce3669405a",
+  "drop31 b0ab957951e3a9a1",
+  "drop32 2693902dc370bab3",
+  "drop33 8fecbc9f8a2d505d",
+  "drop34 ba766eecb6c44f1c",
+  "drop35 8fecbc9f8a2d505d",
   "drop36 7b3f59509189f99e",
-  "drop37 d9fe74edd181770f",
-  "drop38 d9fe74edd181770f",
-  "drop39 d9fe74edd181770f",
+  "drop37 8fecbc9f8a2d505d",
+  "drop38 8fecbc9f8a2d505d",
+  "drop39 8fecbc9f8a2d505d",
   "drop40 4477729ab8380710",
-  "drop41 d9fe74edd181770f",
-  "drop42 47731c38778794e3",
-  "drop43 d9fe74edd181770f",
-  "drop44 d9fe74edd181770f",
-  "drop45 d9fe74edd181770f",
-  "drop46 d9fe74edd181770f",
-  "drop47 47731c38778794e3",
-  "drop48 d9fe74edd181770f",
-  "drop49 47731c38778794e3",
-  "drop50 d9fe74edd181770f",
-  "drop51 d9fe74edd181770f",
-  "drop52 d9fe74edd181770f",
-  "drop53 d9fe74edd181770f",
-  "drop54 47731c38778794e3",
-  "drop55 d9fe74edd181770f",
-  "drop56 b5c10c3ad06b9243",
-  "drop57 aa33e5416a4f7561",
-  "drop58 6f43f4704937c14c",
-  "drop59 6751df5e944a00b6",
-  "drop60 484f3a7154c342fc",
-  "drop61 aa33e5416a4f7561",
-  "drop62 d4fcf999380c5f6e",
-  "drop63 18565b154fa5016b",
-  "drop64 eb320b2949a0ca71",
-  "drop65 aa33e5416a4f7561",
-  "drop66 41100b1cb819ee98",
-  "drop67 41100b1cb819ee98",
-  "drop68 41100b1cb819ee98",
-  "drop69 41100b1cb819ee98",
-  "drop70 41100b1cb819ee98",
-  "drop71 aa33e5416a4f7561",
-  "drop72 249fdf2d259bac1e",
-  "drop73 fa241d2614428b04",
-  "drop74 3694244576ab4564",
-  "drop75 b2852cd608c903fe",
-  "drop76 96b60c410257839f",
-  "drop77 fa241d2614428b04",
-  "drop78 9b92193c054440f7",
-  "drop79 f1271bc8ef308f00",
-  "drop80 6f56ec21028684df",
-  "drop81 fa241d2614428b04",
-  "drop82 a3d1635abfebe8a6",
-  "drop83 a3d1635abfebe8a6",
-  "drop84 a3d1635abfebe8a6",
-  "drop85 a3d1635abfebe8a6",
-  "drop86 a3d1635abfebe8a6",
-  "drop87 fa241d2614428b04",
-  "crlf fa241d2614428b04",
+  "drop41 8fecbc9f8a2d505d",
+  "drop42 ba766eecb6c44f1c",
+  "drop43 8fecbc9f8a2d505d",
+  "drop44 8fecbc9f8a2d505d",
+  "drop45 8fecbc9f8a2d505d",
+  "drop46 8fecbc9f8a2d505d",
+  "drop47 ba766eecb6c44f1c",
+  "drop48 8fecbc9f8a2d505d",
+  "drop49 ba766eecb6c44f1c",
+  "drop50 8fecbc9f8a2d505d",
+  "drop51 8fecbc9f8a2d505d",
+  "drop52 8fecbc9f8a2d505d",
+  "drop53 8fecbc9f8a2d505d",
+  "drop54 ba766eecb6c44f1c",
+  "drop55 8fecbc9f8a2d505d",
+  "drop56 5f68da6ab35bfb26",
+  "drop57 fb8485106c542bf8",
+  "drop58 27693e2a0816d48f",
+  "drop59 8b91fdfc36ba0f8e",
+  "drop60 0076cdf701b4b3f7",
+  "drop61 fb8485106c542bf8",
+  "drop62 db3281fd279814b9",
+  "drop63 c68a9f3111e584e3",
+  "drop64 74c6caef79170126",
+  "drop65 fb8485106c542bf8",
+  "drop66 32930448b236c588",
+  "drop67 32930448b236c588",
+  "drop68 32930448b236c588",
+  "drop69 32930448b236c588",
+  "drop70 32930448b236c588",
+  "drop71 fb8485106c542bf8",
+  "drop72 fd911b57ec54be33",
+  "drop73 818c7800b220559f",
+  "drop74 7d594fa11d09ddae",
+  "drop75 00deee5ff8363fde",
+  "drop76 b3b2a62e7bb24ba7",
+  "drop77 818c7800b220559f",
+  "drop78 e6a8e875d67991c7",
+  "drop79 54011d1360623a5b",
+  "drop80 6f97ebddb76bd876",
+  "drop81 818c7800b220559f",
+  "drop82 b682259e283d4275",
+  "drop83 b682259e283d4275",
+  "drop84 b682259e283d4275",
+  "drop85 b682259e283d4275",
+  "drop86 b682259e283d4275",
+  "drop87 818c7800b220559f",
+  "crlf 818c7800b220559f",
   "double 527ea4a175789636",
-  "half 01b22c009180cdc8",
+  "half fd9deb40073c545e",
   "empty bd16c1aa6129e99b"
  ],
  "sp-read": [
@@ -3034,6 +3074,10 @@
     "points": null,
     "coverage": [],
     "enabling": false,
+    "slotLines": {
+     "assignee": [],
+     "sprint": []
+    },
     "deps": []
    },
    {
@@ -3051,6 +3095,10 @@
     "points": null,
     "coverage": [],
     "enabling": false,
+    "slotLines": {
+     "assignee": [],
+     "sprint": []
+    },
     "deps": []
    },
    {
@@ -3068,6 +3116,10 @@
     "points": null,
     "coverage": [],
     "enabling": false,
+    "slotLines": {
+     "assignee": [],
+     "sprint": []
+    },
     "deps": []
    }
   ],
