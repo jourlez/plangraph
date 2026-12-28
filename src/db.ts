@@ -694,6 +694,7 @@ function patchInPlace(dir: string, file: string, p: InPlace): ReturnType<typeof 
   }
   const hist = { shards: p.histLoad.length, rows: 0 };
   using h = openIndex(file, { readOnly: false }); // verifies the schema and the content digest first: a tampered index is never patched
+  fs.chmodSync(file, 0o600); // the index embeds identity refs (docs/FORMAT.md): private before new rows and the journal, which takes its mode, are written; by path, because closing a descriptor of this file would drop SQLite's locks
   h.exec('BEGIN IMMEDIATE');
   try {
     if (touched.length) {

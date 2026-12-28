@@ -187,6 +187,14 @@ test('a reopening proof that disappears (a branch switch, a revert): the in-plac
   }
 });
 
+test('an index whose mode was widened is private again after an in-place update', { skip: process.platform === 'win32' && 'Windows has no file modes' }, () => {
+  const w = world();
+  fs.chmodSync(w.file, 0o644);
+  readStoreAt(w.dir).addRows('edge', [{ consumer: 'T-30', producer: 'T-4', kind: 'manual', note: '' }]);
+  inPlace(w);
+  assert.equal(fs.statSync(w.file).mode & 0o777, 0o600);
+});
+
 test('a reader that meets the journal of a running build waits for it; a journal with no build running is refused at once', async () => {
   const w = world(), journal = `${w.file}-journal`, lock = path.join(w.dir, '.txn', 'index-build.lock');
   fs.mkdirSync(path.dirname(lock), { recursive: true });
