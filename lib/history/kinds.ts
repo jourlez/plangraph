@@ -260,6 +260,20 @@ const KINDS_LIST: readonly KindDef[] = [
     checkId: eq((r) => `${str(r.index)}#${str(r.symbol)}`, '"<index>#<symbol>"'), shard: (r) => `${slugOf(str(r.index))}/${hexOf(str(r.id), 2)}`,
     columns: [col('index'), col('name'), col('symbol_kind'), col('file'), col('repo'), col('language')], indexes: [['index'], ['name'], ['repo']],
   }),
+  def({
+    name: 'deployment', idRule: '`<resource id>@<native deployment id>`, for example `azure:0000aaaa/prod-app@5f2c9d0e`',
+    fields: [f('resource', 'id', R), f('at', 'time', R), f('finished', 'time'), f('tool', S), f('author', 'person'), f('state', S), f('active', 'boolean'), f('commit', S), f('branch', S),
+      f('build', obj(f('system', S, R), f('org', S), f('project', S), f('id', S, R), f('number', S), f('release', S))), f('message', 'text')],
+    checkId: (r) => (str(r.id).startsWith(`${str(r.resource)}@`) && str(r.id).length > str(r.resource).length + 1 ? null : 'id must be "<resource>@<native deployment id>"'),
+    shard: (r) => `${slugOf(str(r.resource).split('/')[0] as string)}/${hexOf(str(r.resource), 2)}`,
+    columns: [col('resource'), col('at'), col('tool'), col('author'), col('commit')], indexes: [['resource', 'at'], ['commit']],
+  }),
+  def({
+    name: 'pipeline_run', idRule: '`<system>:<native id>`, for example `azure-devops:<org>/<project>/run/2001`',
+    fields: [f('pipeline', 'id', R), f('project', S, R), f('org', S), f('build', S, R), f('number', S), f('result', S), f('started', 'time'), f('finished', 'time', R), f('commit', S), f('branch', S), f('reason', S), f('requested_for', 'person')],
+    checkId: sysId('a pipeline run'), shard: (r) => `${slugOf(str(r.project))}/${month(r.finished)}-${hex1(str(r.id))}`,
+    columns: [col('pipeline'), col('org'), col('build'), col('finished'), col('commit'), col('result')], indexes: [['pipeline', 'finished'], ['build'], ['commit']],
+  }),
 ];
 
 /** Every kind, in the order docs/HISTORY.md lists them. */
