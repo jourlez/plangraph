@@ -38,3 +38,16 @@ test('a project load stores every finished build of the window as a pipeline_run
   assert.deepEqual(sink.gone('pipeline_run'), [], 'a run that left the 90-day window stays');
   assert.equal(new Set(w.calls.filter((u) => u.includes('/build/builds'))).size, 1, 'the runs come from the one builds list the totals already read');
 });
+
+test('a build the service lists twice (a page that moved) is one run row and counts once in the totals of its pipeline', async () => {
+  const load = async (twice: boolean) => {
+    const w = adoWorld(), sink = memorySink(), batches: string[][] = [];
+    const get: typeof w.get = async (u, o) => { const r = await w.get(u, o); if (!twice || !u.includes('/build/builds')) return r; const j = r.json as { value: unknown[] }; return { ...r, json: { ...j, value: [...j.value, ...j.value.slice(-2)] } }; };
+    const spy = { ...sink, put: async (...a: Parameters<typeof sink.put>) => { if (a[0] === 'pipeline_run') batches.push(a[1].map((r) => r.id)); return sink.put(...a); } };
+    const run = await adoSource({ org: ORG, get }).load({ id: 'project:platform', label: 'x' }, spy, ctxFor());
+    return { run, ids: batches.flat(), pipelines: sink.rows('pipeline') };
+  };
+  const once = await load(false), two = await load(true);
+  assert.equal(new Set(two.ids).size, two.ids.length, 'no id is handed to the sink twice: it refuses such a batch');
+  assert.deepEqual([two.ids, two.pipelines, two.run.excluded], [once.ids, once.pipelines, []]);
+});

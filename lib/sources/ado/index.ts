@@ -45,6 +45,12 @@ export interface AdoOptions {
 
 /** A source run plus what the caller stores for the next load. `complete` is true when every request of the unit succeeded: only then may rows be marked gone. */
 export interface AdoRun extends SourceRun { complete: boolean; mode: 'full' | 'delta'; watermark?: string }
+/** The items without the repeats of an id (the first of each stays); an item without an id is kept. */
+function oncePerId(items: readonly J[]): J[] {
+  const seen = new Set<unknown>();
+  return items.filter((i) => i.id === undefined || (!seen.has(i.id) && seen.add(i.id) !== undefined));
+}
+
 export interface AdoSource extends Source { load(unit: SourceUnit, sink: HistorySink, ctx: SourceContext): Promise<AdoRun> }
 
 const ZERO: PutResult = { added: 0, changed: 0, same: 0 };
@@ -124,7 +130,8 @@ export function adoSource(o: AdoOptions): AdoSource {
 
     // pipelines: the list, then one definition each (triggers, repository, YAML path), then the YAML text and the build aggregates
     const defs = (await t.guard(pid, 'the pipeline list', 'Read access to builds and pipelines of the project', () => api.pipelines(project))) ?? [];
-    const builds = defs.length === 0 ? [] : await t.guard(pid, 'the builds', 'Read access to builds of the project', () => api.builds(project, new Date(now.getTime() - 90 * DAY).toISOString(), o.maxBuildPages ?? 100));
+    const answered = defs.length === 0 ? [] : await t.guard(pid, 'the builds', 'Read access to builds of the project', () => api.builds(project, new Date(now.getTime() - 90 * DAY).toISOString(), o.maxBuildPages ?? 100));
+    const builds = answered === undefined ? undefined : oncePerId(answered); // the list moves while its pages are read: a build may come twice
     const runs = builds === undefined ? undefined : aggregateRuns(builds, now, caps.recentRuns);
     const pipelineRows: (HistoryRowDraft | undefined)[] = [];
     const pipelinesOfRepo = new Map<string, string[]>();
