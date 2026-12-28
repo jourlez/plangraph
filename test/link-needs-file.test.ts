@@ -129,3 +129,11 @@ test('a file that changes nothing says so and reports written false: every link 
     assert.match(j.out.join('\n'), /"written": ?false/);
   }
 });
+
+test('restating a link of a loop the plan already holds is not refused', async () => {
+  const w = await W();
+  openStore({ dir: w.dir, root: w.root }).addRows('edge', [{ consumer: 'sp:w/1', producer: 'sp:w/2', kind: 'manual', note: 'a' }, { consumer: 'sp:w/2', producer: 'sp:w/1', kind: 'manual', note: 'b' }]);
+  const r = await w.run(['record', 'link', 'needs', '--from', links(w.root, [{ consumer: 'sp:w/1', producer: 'sp:w/2' }, { consumer: 'sp:w/2', producer: 'sp:w/1', lag: 2 }])]);
+  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.deepEqual(edges(w.dir), ['sp:w/1>sp:w/2:manual:a:', 'sp:w/2>sp:w/1:manual:b:2']);
+});

@@ -214,11 +214,11 @@ function manyNeeds(ctx: Ctx, file: string, dry: boolean): number {
       removes.set(pair(c, p), { consumer: c, producer: p });
     } else adds.push({ n: i + 1, consumer: c, producer: p, why: typeof r.why === 'string' ? r.why : '', lag: r.lag as number | undefined });
   });
-  // loops: the links that stay, then each new link in file order (a link whose producer already needs its consumer would close one)
+  // loops: the links that stay, then each new link in file order (a link whose producer already needs its consumer would close one); a restated link adds nothing, so it closes none
   const needs = new Map<string, Set<string>>(), link = (c: string, p: string): void => { const set = needs.get(c) ?? new Set<string>(); set.add(p); needs.set(c, set); };
   for (const [k, e] of stored) if (!removes.has(k)) link(String(e.consumer), String(e.producer));
   const reaches = (from: string, to: string): boolean => { const seen = new Set([from]), stack = [from]; while (stack.length) { const u = stack.pop() as string; if (u === to) return true; for (const p of needs.get(u) ?? []) if (!seen.has(p)) { seen.add(p); stack.push(p); } } return false; };
-  for (const a of adds) { if (reaches(a.producer, a.consumer)) problems.push(`entry ${a.n}: ${ident(a.consumer, 120)} needs ${ident(a.producer, 120)} would close a loop (${ident(a.producer, 120)} already needs ${ident(a.consumer, 120)})`); else link(a.consumer, a.producer); }
+  for (const a of adds.filter((x) => !stored.has(pair(x.consumer, x.producer)))) { if (reaches(a.producer, a.consumer)) problems.push(`entry ${a.n}: ${ident(a.consumer, 120)} needs ${ident(a.producer, 120)} would close a loop (${ident(a.producer, 120)} already needs ${ident(a.consumer, 120)})`); else link(a.consumer, a.producer); }
   if (problems.length) {
     problems.sort((x, y) => Number(/^entry (\d+)/.exec(x)?.[1]) - Number(/^entry (\d+)/.exec(y)?.[1]));
     for (const p of problems) ctx.io.out(p);
