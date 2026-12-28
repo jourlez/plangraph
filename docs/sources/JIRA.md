@@ -52,7 +52,7 @@ Rows keep metadata only: id, file name, size, mime type, author, time, content a
 
 `plangraph ingest source jira --saved FILE...` loads issues another tool already fetched (the answer of the Atlassian connector, or of a REST search, written to a file) through this same adapter and the same mappers: `lib/sources/jira/saved.ts` stands where the client is and answers the adapter's reads from the file. It sends nothing, reads no credential and needs no trusted site. The rows are filed under the alias `jira.tenant` names, the site address comes from the `webUrl` of the issues (else `sources.jira.site_url`), and `sources.jira.projects` still limits the projects.
 
-Accepted shapes: `{issues: {nodes: [..]}}` (the connector), `{issues: [..]}`, `{nodes: [..]}`, a bare array, one issue. The connector nests custom fields under `fields.customFields` by display name, each `{id, value}`: they are put back under their ids, and the names are the field catalog of the run (the Sprint field is the entry named `Sprint`, story points `Story Points` or `Story point estimate`, the epic `Epic Link`). An issue's `changelog.histories`, `fields.comment.comments` and `fields.worklog.worklogs` are the whole list unless their `total` is higher. An issue that is in the input more than once is one issue: the newest copy stands and the others fill what it leaves out.
+Accepted shapes: `{issues: {nodes: [..]}}` (the connector), `{issues: [..]}`, `{nodes: [..]}`, a bare array, one issue. The connector nests custom fields under `fields.customFields` by display name, each `{id, value}`: they are put back under their ids, and the names are the field catalog of the run (the Sprint field is the entry named `Sprint`, story points `Story Points` or `Story point estimate`, the epic `Epic Link`). An issue's `changelog.histories`, `fields.comment.comments` and `fields.worklog.worklogs` are the whole list unless their `total` is higher. The copies of an issue that is in the input more than once are applied oldest first, each under the rules below, so an old full copy beside a newer slim one overwrites nothing that was stored between them. A copy without an `updated` counts as the oldest and is left out when the issue is stored.
 
 An issue needs a summary, a status, a created and an updated time to become a row. Given the same issues with every field, their comments and their change history, the work item, detail, sprint, edge and person rows are the ones a read with a token writes (`test/jira-saved-loader.test.ts` compares them row for row).
 
@@ -73,7 +73,7 @@ What the file cannot say is listed, never left out silently: one `gap CODE` line
 | Code | Meaning |
 |---|---|
 | `incomplete` | issues without a summary, a status, a created or an updated time: no history row (`plangraph ingest saved --sys jira FILE` still puts what they say in the cache) |
-| `older` | issues whose stored row is newer than the copy in the file: nothing of the copy is stored |
+| `older` | issues whose stored row is newer than a copy in the file: nothing of that copy is stored |
 | `changelog`, `changelog_cut` | issues with no change history in the file, or with fewer entries than Jira reports: the stored entries stay (the ones in the file are added), and so do time in status and cycle time until the history is whole |
 | `comments`, `comments_cut` | issues with no comment list, or with fewer comments than Jira reports: the stored comments stay, the ones in the file are added |
 | `worklog_cut` | the same for worklogs (no worklog list at all is in `fields`) |

@@ -38,7 +38,7 @@ export interface JiraSourceOptions {
   maxPages?: number;
   /** The client answers from a saved result (saved.ts): a field an issue of it does not carry keeps its stored value, the gaps of the result are open items of the
    * unit, remote links are not asked for and the catalog unit is not planned. */
-  saved?: Pick<SavedJira, 'settle' | 'gaps'>;
+  saved?: Pick<SavedJira, 'copies' | 'settle' | 'gaps'>;
 }
 export interface JiraSource extends Source {
   /** The newest `updated` seen by the last clean load of a unit: the watermark for the next delta load. */
@@ -148,10 +148,10 @@ export function createJiraSource(opts: JiraSourceOptions): JiraSource {
     return out;
   }
 
-  /** The issues of a saved result as they are to be stored: each settled against its stored rows, a copy older than the stored row left out. */
-  async function settled(page: readonly IssueRows[], sink: HistorySink, env: MapEnv, said: Pick<SavedJira, 'settle'>): Promise<IssueRows[]> {
-    const ids = page.map((r) => r.item.id), items = await sink.stored('work_item', ids), details = await sink.stored('work_item_detail', ids);
-    return page.flatMap((r) => { const id = r.item.id, kept = said.settle(id.slice(SYSTEM.length + 1), r, { item: items.get(id), detail: details.get(id) }, env.statusCategory); return kept ? [{ ...r, ...kept }] : []; });
+  /** The issues of a saved result as they are to be stored: each settled against its stored rows, a copy older than the stored row left out. An entry of `page` is the copies of one issue. */
+  async function settled(page: readonly (readonly IssueRows[])[], sink: HistorySink, env: MapEnv, said: Pick<SavedJira, 'settle'>): Promise<IssueRows[]> {
+    const idOf = (copies: readonly IssueRows[]): string => (copies[0] as IssueRows).item.id, ids = page.map(idOf), items = await sink.stored('work_item', ids), details = await sink.stored('work_item_detail', ids);
+    return page.flatMap((r) => { const id = idOf(r), kept = said.settle(id.slice(SYSTEM.length + 1), r, { item: items.get(id), detail: details.get(id) }, env.statusCategory); return kept ? [kept] : []; });
   }
   /** The category of each status name the stored workflows give (a saved result carries no workflow); a name two of them put in different categories is left out. */
   async function storedCategories(sink: HistorySink): Promise<Map<string, string>> {
@@ -230,24 +230,28 @@ export function createJiraSource(opts: JiraSourceOptions): JiraSource {
       const returned = new Set<string>(), mirrorOpen: string[] = [], unknownAdf = new Set<string>();
       let maxUpdated: string | undefined;
       const readAll = await searchAll(where, { fields: ['*all'], expand: 'changelog' }, async (page) => {
-        const read: IssueRows[] = [], edges = new Map<string, HistoryRowDraft>(), sprints = new Map<string, Rec>();
+        const read: IssueRows[][] = [], edges = new Map<string, HistoryRowDraft>(), sprints = new Map<string, Rec>();
         for (const raw of page) {
           const k = str(raw.key) as string;
           returned.add(k);
           run.fetched++;
           try {
             if (!ISSUE_KEY_RE.test(k)) throw new Error('unusable key');
-            const rows = mapIssue(raw, await completeIssue(raw), env);
-            if (!rows) throw new Error('the answer lacks a summary, status or time');
-            const problem = validateRow('work_item', rows.item, { draft: true }) ?? validateRow('work_item_detail', rows.detail, { draft: true });
-            if (problem) throw new Error(problem);
-            read.push(rows);
+            const copies: IssueRows[] = [];
+            for (const one of opts.saved?.copies(k) ?? [raw]) { // a saved result can hold an issue more than once
+              const rows = mapIssue(one, await completeIssue(one), env);
+              if (!rows) throw new Error('the answer lacks a summary, status or time');
+              const problem = validateRow('work_item', rows.item, { draft: true }) ?? validateRow('work_item_detail', rows.detail, { draft: true });
+              if (problem) throw new Error(problem);
+              copies.push(rows);
+            }
+            read.push(copies);
           } catch (e) {
             if (FATAL.has(code(e))) throw e;
             bad('work_item', `jira:${k}`, msg(e));
           }
         }
-        const keep = opts.saved ? await settled(read, sink, env, opts.saved) : read;
+        const keep = opts.saved ? await settled(read, sink, env, opts.saved) : read.flat();
         for (const rows of keep) {
           for (const e of rows.edges) edges.set(e.id, e);
           for (const s of rows.sprints) { const sid = idStr(s.id); if (sid && !sprintIds.has(sid)) sprints.set(sid, s); }

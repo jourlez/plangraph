@@ -346,3 +346,34 @@ test('the same issue twice in the input: the newer copy stands and the other one
     assert.deepEqual([k.item().summary, k.item().type, k.item().custom.Team, k.detail().comments.length, k.detail().changelog.length], ['A newer title', 'Task', 'Blue', 2, 4]);
   }
 });
+
+test('an old full copy beside a newer slim one never overwrites what was stored between them, in one file or in two, in any order', async () => {
+  const mid = whole(), old = whole(), U0 = '2026-04-07T10:00:00.000Z', slim = slimIssue({ summary: 'The newest title', status: status('Done', 'done', '5') });
+  Object.assign(mid.fields, { priority: { name: 'High' }, assignee: { displayName: 'Ana Diaz' }, labels: ['kept'], description: 'The stored text' });
+  Object.assign(old.fields, { updated: U0, priority: { name: 'Low' }, assignee: { displayName: 'Ben Ito' }, labels: ['old'], description: 'An old text', comment: { comments: [note('1', '03', 'one'), note('9', '03', 'deleted since')], total: 2 }, worklog: { worklogs: [work('9', 5)], total: 1 }, issuelinks: [{ type: { name: 'Blocks' }, outwardIssue: { key: 'ACME-77' } }] });
+  old.fields.customFields.Team.value = 'Red';
+  old.changelog = { histories: HISTORY.slice(0, 1), total: 1 };
+  for (const files of [[[old, slim]], [[slim, old]], [[old], [slim]], [[slim], [old]]]) {
+    const k = await stored(mid), item = k.item(), detail = k.detail(), names = files.map((issues, n) => k.r.put(`c${n}.json`, { issues }));
+    const x = await k.r.run(['ingest', 'source', 'jira', ...names.flatMap((n) => ['--saved', n]), '--json']);
+    assert.equal(x.code, 0, show(x));
+    assert.deepEqual([k.item().summary, k.item().status, k.item().updated], ['The newest title', 'Done', U2]);
+    for (const f of ['priority', 'assignee', 'labels', 'custom', 'derived', 'counts', 'links', 'x']) assert.deepEqual(k.item()[f], item[f], f);
+    for (const f of ['description', 'comments', 'worklogs', 'changelog']) assert.deepEqual(k.detail()[f], detail[f], f);
+    assert.deepEqual(k.item().workflow, { status_id: '5' }, 'no history of the file reaches the newer status');
+    assert.ok(!k.r.live('edge').some((e) => e.to === 'jira:ACME-77'));
+    assert.deepEqual([gapOf(x, 'older'), gapOf(x, 'changelog'), gapOf(x, 'comments')], [1, 1, 1]);
+  }
+});
+
+test('two copies of an issue that is not stored yet: a slim one without the required fields is completed, and a link the newer copy took out is not written', async () => {
+  const old = whole(); old.fields.issuelinks = [{ type: { name: 'Blocks' }, outwardIssue: { key: 'ACME-77' } }];
+  const newer = { key: 'ACME-1', fields: { status: status('Done', 'done', '5'), updated: U2, issuelinks: [] } };
+  const k = await stored(newer, old);
+  assert.deepEqual([k.item().summary, k.item().status, k.item().updated, k.item().links, k.detail().comments.length], ['Export the invoices', 'Done', U2, [], 2]);
+  assert.ok(!k.r.live('edge').some((e) => e.to === 'jira:ACME-77'));
+  // a newer copy without a summary leaves the stored one, not the one of an old copy beside it
+  const k2 = await stored(), before = whole(); Object.assign(before.fields, { updated: '2026-04-07T10:00:00.000Z', summary: 'An old title', status: status('To Do', 'new', '1') });
+  await k2.load(before, { key: 'ACME-1', fields: { updated: U2, priority: { name: 'High' } } });
+  assert.deepEqual([k2.item().summary, k2.item().status, k2.item().status_category, k2.item().priority, k2.item().workflow.status_since], ['Export the invoices', 'In Progress', 'indeterminate', 'High', '2026-04-08T09:00:00.000Z']);
+});

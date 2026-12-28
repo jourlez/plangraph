@@ -154,3 +154,36 @@ test('the copy held under another alias of the same site counts: an older or sli
     assert.deepEqual(rows(d).map((r) => [r.sys, r.fields.summary, r.fields.status, r.links[0]?.sys]), [['jira:acme-two', 'Export the invoices', 'Done', 'jira:acme-two']]);
   } finally { fs.rmSync(reg); }
 });
+
+test('an old full copy beside a newer slim one never overwrites what was cached between them, in one file or in two, in any order', () => {
+  const mid = one({ ...full.issues[0]?.fields, ...custom }), slimNew = one({ status: { name: 'Done' }, updated: NEWER });
+  const old = one({ ...full.issues[0]?.fields, summary: 'An old title', assignee: { displayName: 'Ben Ito' }, resolutiondate: null, issuelinks: [], updated: OLDER, [POINTS]: 1, customFields: { Sprint: { id: SPRINT, value: [] }, 'Story Points': { id: POINTS, value: 1 } } });
+  for (const files of [[[old, slimNew]], [[slimNew, old]], [[old], [slimNew]], [[slimNew], [old]]]) {
+    const d = repo(); put(d, 'mid.json', mid);
+    assert.equal(saved(d, 'mid.json').status, 0);
+    const was = rowOf(d, 'ABC-931'), names = files.map((f, n) => { put(d, `c${n}.json`, { issues: f.flatMap((x) => x.issues) }); return `c${n}.json`; });
+    const r = saved(d, names[0] as string, ...names.slice(1), '--json');
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(rowOf(d, 'ABC-931').fields, { ...was.fields, status: 'Done', updated: NEWER });
+    assert.deepEqual(rowOf(d, 'ABC-931').links, was.links);
+    assert.ok(JSON.parse(r.stdout).data.gaps.map((g: { code: string; count: number }) => `${g.code} ${g.count}`).includes('older 1'));
+  }
+});
+
+test('one field under its id in one copy and under its name in the other: the newer copy stands', () => {
+  const d = repo();
+  put(d, 'a.json', { sprintField: SPRINT, storyPointsField: POINTS, issues: [...one({ summary: 's', updated: OLDER, ...custom }).issues, ...one({ updated: NEWER, [SPRINT]: [{ id: 8, name: 'Sprint 8', state: 'active' }], [POINTS]: 3 }).issues] });
+  assert.equal(saved(d, 'a.json').status, 0);
+  assert.deepEqual([rowOf(d, 'ABC-931').fields.sprint_name, rowOf(d, 'ABC-931').fields.story_points, rowOf(d, 'ABC-931').fields.summary], ['Sprint 8', '3', 's']);
+});
+
+test('a pull snapshot that holds story points clears the ones it leaves out; one that holds none keeps them', () => {
+  const line = (key: string, more: object = {}) => JSON.stringify({ key, summary: 's', status: 'Done', assignee: '', updated: NEWER, resolutiondate: '', issuelinks: [], ...more });
+  const meta = JSON.stringify({ schema: 1, meta: { jql: 'project = ABC', fetched_at: '2026-11-21T00:00:00.000Z', mode: 'scoped', complete: true, pull: 'full' } });
+  for (const [points, want] of [[{ story_points: 2 }, undefined], [{}, '5']] as const) {
+    const d = repo();
+    put(d, 'full.json', one({ ...full.issues[0]?.fields, ...custom })); put(d, 'snap.jsonl', `${[meta, line('ABC-931'), line('ABC-932', points)].join('\n')}\n`);
+    assert.equal(saved(d, 'full.json').status, 0); assert.equal(saved(d, 'snap.jsonl').status, 0);
+    assert.equal(rowOf(d, 'ABC-931').fields.story_points, want);
+  }
+});

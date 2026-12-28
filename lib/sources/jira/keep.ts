@@ -1,5 +1,6 @@
 // lib/sources/jira/keep.ts: the rows of a saved issue settled against the rows already stored, so that a partial result never blanks or downgrades a stored value
 // (docs/sources/JIRA.md, "A saved result"). Pure. A row marked gone counts as stored: an issue that comes back keeps what the file does not say about it.
+import type { HistoryRowDraft } from '../port.ts';
 import { byTime, derive } from './map.ts';
 import type { IssueRows } from './map.ts';
 import type { Rec } from './shape.ts';
@@ -21,6 +22,20 @@ export interface Said {
 }
 /** The stored rows of an issue. */
 export interface Stored { item?: Rec | undefined; detail?: Rec | undefined }
+
+// the row field each edge of an issue comes from (a `supersedes` edge comes from the change history, which only grows)
+const EDGE_FIELDS = ['links', 'parent', 'subtasks', 'sprints', 'fix_versions'];
+const edgeField = (e: HistoryRowDraft, id: string): string | undefined => (e.type === 'supersedes' ? undefined : e.type === 'in_sprint' ? 'sprints' : e.type === 'fixed_in' ? 'fix_versions' : e.type !== 'parent_of' ? 'links' : e.from === id ? 'subtasks' : 'parent');
+/** The copies of one issue that were stored, oldest first, as the rows of one issue: `kept` as settled, and the links and sprints of the newest copy that says them. */
+export function joinCopies(kept: Pick<IssueRows, 'item' | 'detail'>, used: readonly { rows: IssueRows; said: Said }[]): IssueRows {
+  const last = (used.at(-1) as { rows: IssueRows }).rows, edges = new Map<string, HistoryRowDraft>(), sprints = new Map<unknown, Rec>(), told = new Set<string>();
+  for (const { rows, said } of [...used].reverse()) {
+    for (const e of rows.edges) { const f = edgeField(e, rows.item.id); if ((f === undefined || !told.has(f)) && !edges.has(e.id)) edges.set(e.id, e); }
+    if (!told.has('sprints')) for (const s of rows.sprints) sprints.set(s.id, s);
+    for (const f of EDGE_FIELDS) if (!said.item.includes(f)) told.add(f);
+  }
+  return { ...last, ...kept, edges: [...edges.values()], sprints: [...sprints.values()], mirror: used.findLast((c) => !c.said.detail.includes('attachments'))?.rows.mirror ?? [], unknownAdf: [...new Set(used.flatMap((c) => c.rows.unknownAdf))] };
+}
 
 const byId = (stored: Rec[], fresh: Rec[]): Rec[] => [...new Map([...stored, ...fresh].map((x) => [x.id, x])).values()];
 const union = (a: unknown, b: unknown): unknown[] => [...new Set([...arr(a), ...arr(b)])];
@@ -58,15 +73,15 @@ export function settleIssue(rows: IssueRows, said: Said, was: Stored, statusCate
   }
 
   // status, its category, its id and the time it was entered
-  const flow = rec(item.workflow), oldFlow = rec(old?.workflow), same = old?.status === item.status;
+  const flow = rec(item.workflow), oldFlow = rec(old?.workflow), same = old?.status === item.status, noStatus = old !== undefined && said.item.includes('status'); // a copy that does not say the status was read with a borrowed one
   const known = said.category ?? statusCategory.get(String(item.status));
-  if (known !== undefined) item.status_category = known === 'done' || known === 'indeterminate' ? known : 'new';
+  if (known !== undefined && !noStatus) item.status_category = known === 'done' || known === 'indeterminate' ? known : 'new';
   else if (same) item.status_category = old?.status_category;
   const history = changes.map((h) => ({ created: h.created, items: recs(h.items).map((i) => ({ field: i.field, fromString: i.from, toString: i.to })) }) as Rec);
   const { derived, statusSince } = derive(history, str(item.created), str(item.resolved), statusCategory);
   const last = changes.flatMap((h) => recs(h.items).filter((i) => str(i.field)?.toLowerCase() === 'status').map((i) => ({ at: str(h.created), to: i.to }))).at(-1);
   const since = whole ? statusSince ?? str(item.created) : last?.to === item.status ? last?.at : same ? str(oldFlow.status_since) : old ? undefined : str(flow.status_since);
-  item.workflow = compact({ status_id: flow.status_id ?? (same ? oldFlow.status_id : undefined), status_since: since });
+  item.workflow = compact({ status_id: (noStatus ? undefined : flow.status_id) ?? (same ? oldFlow.status_id : undefined), status_since: since });
   // values derived from the change history: computed again from a whole one, else as stored (a category this result does not know can hide a reopening, never undo one)
   if (whole) item.derived = { ...derived, reopen_count: Math.max(Number(derived.reopen_count), Number(rec(old?.derived).reopen_count ?? 0)) };
   else if (old?.derived !== undefined) item.derived = old.derived;
