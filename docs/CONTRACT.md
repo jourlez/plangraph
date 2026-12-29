@@ -19,7 +19,9 @@ coverage group does not), `static` (typecheck, lint, plugin layout), `macos` (ev
 split, and a file joins the no-coverage group only after measuring that the coverage group alone keeps the same coverage.
 
 Mutation testing: `npm run mutate` runs the hand-written mutants of known past defects (`--list` prints them; all must be killed; they run
-in parallel on min(cores, 4) workers, `--jobs N` overrides; the required CI `mutation` job runs it on every push). `npm run mutate:all`
+in parallel on min(cores, 4) workers, `--jobs N` overrides; the required CI `mutation` job runs it on every push). The run of a mutant stops at the
+first test that fails by itself, and the output names that test for every mutant; a run that only passed a time limit (`TIMEOUT`) or ended with no named
+failure (`ERROR`) is not a kill and fails the gate. `--control` runs the same tests with no mutation applied, to show that load alone fails none of them. `npm run mutate:all`
 (`scripts/mutate-all.ts`, long run) generates every mutant of `lib/`, `lib/integrations/`, `src/` and `mcp/` (relational, arithmetic,
 logical, boolean, condition negation, return value, string literal, off-by-one, guard and throw removal; never comments, JSDoc, regex
 literals or import specifiers), applies each to a temporary copy of the repository, syntax-checks it and runs the test files mapped to
