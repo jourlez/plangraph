@@ -628,7 +628,7 @@ Id: `<resource id>@<native deployment id>`, for example `azure:0000aaaa/prod-app
 | `commit` | string | no | the commit a pipeline task wrote into the record, lower-case hex |
 | `branch` | string | no | without `refs/heads/` |
 | `build` | object {system: string, org?: string, project?: string, id: string, number?: string, release?: string} | no | the build a pipeline task wrote into the record: `system` is `azure-devops`, `id` the build id, `release` the id of a classic release |
-| `message` | text | no | the message of the record when it is plain text (text that starts with `{` or `[` is not), without what can be a credential or an address: the user info, query and fragment of a URL, e-mail addresses, named secrets and token-like text (long keys, GUIDs and full commit hashes too); then cut to 300 characters |
+| `message` | text | no | the message of the record when it is plain text (text that starts with `{` or is a JSON list is not), without what can be a credential or an address: the user info, query and fragment of a URL, e-mail addresses, named secrets and token-like text (long keys, GUIDs and full commit hashes too); then cut to 300 characters |
 
 Index columns: `resource`, `at`, `tool`, `author`, `commit`. Indexes: `shard`, `resource + at`, `commit`.
 

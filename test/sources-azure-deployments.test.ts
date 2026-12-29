@@ -170,6 +170,46 @@ test('a message keeps no credential and no address: URL user info and query, e-m
   assert.equal(of(`${'word '.repeat(5000)}`)?.length, 300);
 });
 
+test('a message keeps no secret of a name and value pair: arrows, JSON pairs in either order, escaped JSON, XML attributes and elements', () => {
+  const of = (message: string): string | undefined => deploymentFact(item({ start_time: T, message }))?.message;
+  for (const [raw, want] of [
+    ['set password => hunter-two done', 'set password => [redacted] done'],
+    ['set "api_key" => "hunter two" done', 'set "api_key" => [redacted] done'],
+    ['token := hunter-two', 'token := [redacted]'],
+    ['settings {"name":"DB_PASSWORD","slotSetting":false,"value":"hunter two"}', 'settings {"name":"DB_PASSWORD","slotSetting":false,"value":[redacted]}'],
+    ['settings {"value": "hunter two", "name": "ApiKey"}', 'settings {"value": [redacted], "name": "ApiKey"}'],
+    ['settings [{"name":"COLOR","value":"blue"},{"name":"DB_PASSWORD","value":"hunter"}]', 'settings [{"name":"COLOR","value":"blue"},{"name":"DB_PASSWORD","value":[redacted]}]'],
+    ['settings {"password":"hun\\"ter two","color":"blue"}', 'settings {"password":[redacted],"color":"blue"}'],
+    ['settings {\\"password\\":\\"hunter two\\",\\"color\\":\\"blue\\"}', 'settings {\\"password\\":[redacted],\\"color\\":\\"blue\\"}'],
+    ['settings {\\"name\\":\\"DB_PASSWORD\\",\\"value\\":\\"hunter two\\"}', 'settings {\\"name\\":\\"DB_PASSWORD\\",\\"value\\":[redacted]}'],
+    ['conf <add key="DbPassword" value="hunter two"/><add key="Color" value="blue"/>', 'conf <add key="DbPassword" value=[redacted]/><add key="Color" value="blue"/>'],
+    ["conf <add value='hunter two' name='client-secret'/>", "conf <add value=[redacted] name='client-secret'/>"],
+    ['conf <user password="hunter two" color="blue"/>', 'conf <user password=[redacted] color="blue"/>'],
+    ['conf <dbPassword>hunter two</dbPassword> end', 'conf <dbPassword>[redacted]</dbPassword> end'],
+    ['conf <setting name="Password" serializeAs="String"><value>hunter two</value></setting>', 'conf <setting name="Password" serializeAs="String"><value>[redacted]</value></setting>'],
+    ['- name: COLOR value: blue - name: DB_PASSWORD value: hunter-two', '- name: COLOR value: blue - name: DB_PASSWORD value: [redacted]'],
+    ['password="hunter two never closed', 'password=[redacted]'],
+  ] as const) assert.equal(of(raw), want, raw);
+  for (const kept of ['set name => shop, value => 5', 'key: ACME-12 value: high', 'use <token> here and there', 'if a => b then c']) assert.equal(of(kept), kept);
+});
+
+test('a message that starts with a bracket is dropped only when it is a JSON list', () => {
+  const of = (message: string): string | undefined => deploymentFact(item({ start_time: T, message }))?.message;
+  for (const kept of ['[ACME-1] fix the cart', '[skip ci] docs only', '[1234] fix', '[main 9a4f8be] fix']) assert.equal(of(kept), kept);
+  for (const list of ['[]', '[1, 2]', '[{"password":"x"}]', '["a"]', '[ {"a":1', '["a', '[', '[1, 2', '{"a":1}', '{"a']) assert.equal(of(list), undefined, list);
+  assert.equal(of('[ACME-1] password => hunter-two'), '[ACME-1] password => [redacted]');
+});
+
+test('a hostile message costs a bounded time, whatever it repeats', () => {
+  const parts = ['a', '-', '"', '\\"', "'", '<', '[', ' ', ':', '=', '@', 'a@', 'a.', 'a:', 'password', 'password=', '--password ', 'name=', 'value=', 'value="', 'name="password" ', 'value=a name=', '<a', '<password', '<password>', '="password', 'https://', 'https://a:', 'http://a@', 'key', 'access', '\n'];
+  for (const p of [...parts, ...parts.map((x) => `[ACME-1] ${x}`)]) for (const end of ['', '!', '<', '"', '@']) {
+    const raw = p.repeat(Math.ceil(200_000 / p.length)) + end, t0 = performance.now();
+    deploymentFact(item({ start_time: T, message: raw }));
+    const ms = performance.now() - t0;
+    assert.ok(ms < 1500, `${JSON.stringify(p)} then ${JSON.stringify(end)}: ${Math.round(ms)} ms`);
+  }
+});
+
 const JOBS_LIST = `${SITES}/prod-acme-jobs/deployments`, ETL_LIST = `${SITES}/prod-acme-etl/deployments`;
 const rec = (n: string, props: Record<string, unknown> = {}): unknown => ({ id: `x/deployments/${n}`, properties: { start_time: T, ...props } });
 
