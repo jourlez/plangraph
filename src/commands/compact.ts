@@ -7,7 +7,7 @@ import { compactFingerprints } from '../../lib/store2/fingerprints.ts';
 import { openStore } from '../../lib/planstore.ts';
 import { PlangraphError } from '../errors.ts';
 import { needBrain } from './shared.ts';
-import { pruneVersions } from '../graph-size.ts';
+import { pruneVersions, versionState } from '../graph-size.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
@@ -25,6 +25,11 @@ async function run(ctx: Ctx, args: Args<{ ci?: boolean; dropped?: boolean; 'keep
   needBrain(ctx);
   const keep = args.values['keep-versions'];
   if (keep !== undefined) {
+    const at = versionState(ctx.dir);
+    if (!at.current) { // nothing says which version is the current one, so none is removed
+      ctx.io.out(at.count === 0 ? 'nothing removed: there is no schedule version on disk' : `nothing removed: schedules/CURRENT does not name a schedule version that is on disk, so all ${at.count} are kept (plangraph check says how to repair it)`);
+      return 0;
+    }
     let r: ReturnType<typeof pruneVersions>;
     try { r = pruneVersions(ctx.dir, keep); } catch (e) { throw new PlangraphError('DATA', 'compact --keep-versions needs the schedules in a git repository with a commit', { cause: e }); }
     ctx.io.out(`removed ${r.removed} old schedule version${r.removed === 1 ? '' : 's'}, kept the current one and the newest ${keep}${r.uncommitted ? `; ${r.uncommitted} not committed to git yet and left in place` : ''}`);

@@ -22,6 +22,12 @@ function keepVersionsOf(config: unknown): number {
   return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : KEEP_VERSIONS;
 }
 
+/** How many schedule versions are on disk, and whether schedules/CURRENT names one of them. */
+export function versionState(dir: string): { count: number; current: boolean } {
+  const names = versionFiles(dir), current = currentVersion(dir);
+  return { count: names.length, current: current !== null && names.includes(`${current}.jsonl`) };
+}
+
 /** Removes old schedule versions from the disk of the graph directory `dir`, keeping the current one and the `keep` newest. Only a version git holds unchanged is removed, so it
  * stays recoverable (`git log -- <graph>/schedules`). Nothing is removed unless schedules/CURRENT holds one version name and that version is on disk: with merge conflict markers
  * in it, or a name without a file, no one can say which version is the current one. Nothing reads a version file that is not the current one: every version file holds the whole schedule with its archives
