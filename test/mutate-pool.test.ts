@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { pool, parseJobs } from '../scripts/mutate-pool.ts';
+import { defaultJobs, pool, parseJobs } from '../scripts/mutate-pool.ts';
 
 const ROOT = path.join(import.meta.dirname, '..');
 const tick = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -67,6 +67,13 @@ test('parseJobs: a positive integer, else the default; bad values throw', () => 
   assert.equal(parseJobs(['--list', '--jobs', '1'], 4), 1);
   for (const bad of ['0', '-1', '1.5', 'x', '']) assert.throws(() => parseJobs(['--jobs', bad], 3), /--jobs/);
   assert.throws(() => parseJobs(['--jobs'], 3), /--jobs/);
+});
+
+test('defaultJobs: half the processors up to 16, never fewer than a small machine had; MUTATE_JOBS overrides', () => {
+  assert.deepEqual([1, 2, 4, 8, 12, 32, 64].map((c) => defaultJobs(c, undefined)), [1, 2, 4, 4, 6, 16, 16]);
+  assert.equal(defaultJobs(32, '5'), 5);
+  assert.equal(defaultJobs(4, ''), 4);
+  for (const bad of ['0', '-1', 'x', '1.5']) assert.throws(() => defaultJobs(4, bad), /MUTATE_JOBS/);
 });
 
 test('mutate.ts: --list prints one line per mutant and runs nothing; a bad --jobs exits 2 before copying anything', () => {

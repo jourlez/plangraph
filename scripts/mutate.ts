@@ -2,7 +2,7 @@
 // runs the relevant test files against each, and prints which test killed it and the counts. A mutation is killed when a test fails by itself; the run of a
 // mutant stops at that first failure. A mutant whose tests only ran out of time, or ended with no named failure, is NOT killed: it is reported apart and fails the run (scripts/mutate-run.ts).
 // The mutants run in parallel, one repository copy per worker (scripts/mutate-pool.ts); the report lists survivors in mutant order.
-// Usage: node scripts/mutate.ts [--list] [--stale] [--jobs N] [--files a.ts,b.ts] [--shard I/N] [--dry-run] [--control] [--json FILE] (default jobs: min(available cores, 4)). --stale only checks that every entry still matches its file.
+// Usage: node scripts/mutate.ts [--list] [--stale] [--jobs N] [--files a.ts,b.ts] [--shard I/N] [--dry-run] [--control] [--json FILE] (default jobs: half the cores, between min(cores, 4) and 16; MUTATE_JOBS sets it too, --jobs wins). --stale only checks that every entry still matches its file.
 // --files runs only the mutants of those source files (a pre-push check of what you changed); --shard runs slice I of N, balanced by the recorded duration of each mutant's tests
 // (the CI mutation job runs the slices in parallel; together they are exactly the full run). --stale and --list always cover every entry.
 // --control runs the same tests in the same way with NO mutation applied: every run must pass, which shows that the load of N workers fails no test by itself. --json writes the outcome of each mutant to FILE.
@@ -11,8 +11,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { pool, parseJobs, parseSelect, selectMutants } from './mutate-pool.ts';
+import { defaultJobs, pool, parseJobs, parseSelect, selectMutants } from './mutate-pool.ts';
 import { killAll, limitMs, runTests } from './mutate-run.ts';
+import type { Outcome } from './mutate-run.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const ST = 'test/stale.test.ts', OI = 'test/openitems.test.ts';
@@ -327,7 +328,7 @@ if (process.argv.includes('--list')) { for (const [f, a, b] of MUTATIONS) consol
 let jobs = 1, ACTIVE = MUTATIONS, timings: Record<string, number> = {}, jsonFile: string | null = null;
 const control = process.argv.includes('--control');
 try {
-  jobs = parseJobs(process.argv, Math.min(os.availableParallelism(), 4));
+  jobs = parseJobs(process.argv, defaultJobs(os.availableParallelism(), process.env.MUTATE_JOBS));
   const sel = parseSelect(process.argv);
   timings = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'test-timings.json'), 'utf8')) as Record<string, number>;
   const js = process.argv.indexOf('--json');
@@ -362,12 +363,16 @@ try {
   else if (await (async () => { const b = await runBaseline(copies[0], [...new Set(ACTIVE.flatMap((m) => m[3]))]); if (b.code !== 0) console.error(b.timedOut ? `baseline timed out after ${BASELINE_TIMEOUT_MS / 1000} s (the listed test files take longer than the limit): refusing to mutate; last output lines:\n${b.tail}` : `baseline is red: refusing to mutate (exit ${b.code}); last output lines:\n${b.tail}`); return b.code; })() !== 0) process.exitCode = 2;
   else {
     // worker w owns copies[w]: it applies one mutant, runs that mutant's tests and restores the file before taking the next mutant
-    const results = await pool(ACTIVE, copies.length, async ([file, from, to, tests], _k, w) => {
+    // the mutants with the longest tests start first, so none of them runs alone at the end; the report keeps the order of the list
+    const seconds = (k: number): number => ACTIVE[k][3].reduce((n, f) => n + (timings[f] ?? 0), 0);
+    const order = ACTIVE.map((_, k) => k).sort((a, b) => seconds(b) - seconds(a) || a - b), results: Outcome[] = new Array(ACTIVE.length);
+    await pool(order, copies.length, async (k, _i, w) => {
+      const [file, from, to, tests] = ACTIVE[k];
       const p = path.join(copies[w], file), orig = fs.readFileSync(p, 'utf8');
       if (!control) fs.writeFileSync(p, orig.replace(from, () => to));
       const own = path.join(tmp, `tmp-${w}`); // the fixtures of this mutant's tests
       fs.mkdirSync(own);
-      try { return await runTests(copies[w], tests, limitMs(tests, timings), own); } finally { fs.writeFileSync(p, orig); fs.rmSync(own, RM); }
+      try { results[k] = await runTests(copies[w], tests, limitMs(tests, timings), own); } finally { fs.writeFileSync(p, orig); fs.rmSync(own, RM); }
     });
     if (jsonFile) fs.writeFileSync(jsonFile, `${JSON.stringify(ACTIVE.map(([file, from], k) => ({ file, from, ...results[k] })), null, 1)}\n`);
     const show = (k: number): string => { const by = results[k].by; return by ? `${by.file} > ${by.name} (${by.message})` : `after ${Math.round(results[k].ms / 1000)} s, no test named`; };

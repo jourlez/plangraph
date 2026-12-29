@@ -29,6 +29,13 @@ export function parseJobs(argv: string[], dflt: number): number {
   return Number(v);
 }
 
+/** The default number of workers: `MUTATE_JOBS` when set, else one per two processors and at least min(cores, 4), at most 16. Measured on 32 processors: with 16 workers the same test kills
+ * every mutant as with 4, and a `--control` run fails no test; 24 workers were hardly faster. A 4-core CI runner keeps its 4 workers. */
+export function defaultJobs(cores: number, env: string | undefined): number {
+  if (env !== undefined && env !== '') { if (!/^[1-9]\d*$/.test(env)) throw new Error(`MUTATE_JOBS needs a positive integer, got ${JSON.stringify(env)}`); return Number(env); }
+  return Math.max(Math.min(cores, 4), Math.min(16, Math.floor(cores / 2)));
+}
+
 type Mutant = readonly [file: string, from: string, to: string, tests: readonly string[]];
 
 /** `--files a,b` and `--shard I/N` from argv; null when absent, an Error for a bad value. */
