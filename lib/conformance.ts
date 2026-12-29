@@ -29,7 +29,7 @@ const RULES = ['load', 'handoff', 'epics', 'parent', 'one_to_one', 'max_points',
 
 const res = (rule: string, checked: number, violations: string[], proves: string, cannot: string): RuleResult => ({ rule, ran: true, checked, violations, proves, cannot });
 
-interface TitleOptions { verbs: ReadonlySet<string>; words: ReadonlyArray<readonly [string, RegExp]>; forbid: readonly RegExp[]; maxLen: number }
+interface TitleOptions { verbs: ReadonlySet<string>; exempt: ReadonlySet<string>; words: ReadonlyArray<readonly [string, RegExp]>; forbid: readonly RegExp[]; maxLen: number }
 type Ticket = Pick<ConfTask, 'key' | 'title' | 'sp'>;
 /** The options of `max_points` and `titles` (null: the rule does not run), with one text per option that cannot be read. Such an option is left out and the others still count. */
 function ticketOptions(cfg: Rec): { max: number | null; titles: TitleOptions | null; problems: string[] } {
@@ -53,7 +53,9 @@ function ticketOptions(cfg: Rec): { max: number | null; titles: TitleOptions | n
       const words = plain('titles.forbid_words', o.forbid_words).map((w) => [w, new RegExp(`(?<![\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu')] as const);
       // only a list replaces the default pattern: a forbid that cannot be read is named and changes nothing
       const forbid = ((given(o.forbid) ? texts('titles.forbid', o.forbid) : null) ?? ['\\(part \\d+ of \\d+\\)']).flatMap((x) => { try { return [new RegExp(x, 'i')]; } catch (e) { bad('titles.forbid', x, `is not a valid pattern: ${e instanceof Error ? e.message : String(e)}`); return []; } });
-      titles = { verbs, words, forbid, maxLen: (given(o.max_length) ? number('titles.max_length', o.max_length) : null) ?? 100 };
+      // verbs_except: tickets the verb rule does not judge (the ones that existed when the rule was switched on); every other rule still does
+      const exempt = new Set(plain('titles.verbs_except', o.verbs_except));
+      titles = { verbs, exempt, words, forbid, maxLen: (given(o.max_length) ? number('titles.max_length', o.max_length) : null) ?? 100 };
     }
   }
   return { max, titles, problems };
@@ -62,11 +64,13 @@ function maxPointsRule(tasks: readonly Ticket[], max: number): RuleResult {
   const v = tasks.filter((t) => t.sp !== null && t.sp > max).map((t) => `${t.key}: ${t.sp} points`).sort();
   return res('max_points', tasks.length, v, `no task has more than ${max} points`, 'that a task of 8 points or less is small enough');
 }
-function titlesRule(tasks: readonly Ticket[], { verbs, words, forbid, maxLen }: TitleOptions): RuleResult {
+// a title may start with the key of its ticket (`ABC-12 Add the export`, `TMP-A10: Decide ...`): the verb is the word after it
+const LEAD_KEY = /^[A-Z][A-Z0-9_]*-[A-Z]{0,2}\d+[a-z]?:?\s+/;
+function titlesRule(tasks: readonly Ticket[], { verbs, exempt, words, forbid, maxLen }: TitleOptions): RuleResult {
   const v: string[] = [];
   for (const t of tasks) {
-    const title = t.title.normalize('NFC'), w = title.trim().split(/\s+/)[0]?.toLowerCase() ?? '', word = words.find(([, r]) => r.test(title))?.[0];
-    const why = verbs.size > 0 && !verbs.has(w) ? `starts with "${w}", not a listed verb` : word !== undefined ? `holds the word "${word}", which may not appear in a title` : forbid.some((r) => r.test(t.title)) ? 'holds a forbidden pattern' : title.length > maxLen ? `is ${title.length} characters, the limit is ${maxLen}` : /[.:;,]$/.test(t.title.trim()) ? 'ends with punctuation' : '';
+    const title = t.title.normalize('NFC'), w = title.trim().replace(LEAD_KEY, '').split(/\s+/)[0]?.toLowerCase() ?? '', word = words.find(([, r]) => r.test(title))?.[0];
+    const why = verbs.size > 0 && !exempt.has(t.key) && !verbs.has(w) ? `starts with "${w}", not a listed verb` : word !== undefined ? `holds the word "${word}", which may not appear in a title` : forbid.some((r) => r.test(t.title)) ? 'holds a forbidden pattern' : title.length > maxLen ? `is ${title.length} characters, the limit is ${maxLen}` : /[.:;,]$/.test(t.title.trim()) ? 'ends with punctuation' : '';
     if (why !== '') v.push(`${t.key} "${t.title.slice(0, 80)}" ${why}`);
   }
   return res('titles', tasks.length, v, 'every title starts with a listed verb, holds no forbidden pattern, fits the length limit and has no trailing punctuation', 'that a title is clear or true to the work');
