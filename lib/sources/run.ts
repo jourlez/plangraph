@@ -108,7 +108,7 @@ export async function runIngest(input: IngestInput): Promise<IngestResult> {
   const sink = historySink(ctx), replace = historySink(ctx, { mergeKinds: [] });
   const sctx: SourceContext = { now, person: (o) => input.identity.person(o) };
   const result: IngestResult = { dryRun: input.dryRun, sources: [], planned: [], skipped: [], refusals: [], identity: null, coverage: null, unchanged: true, failed: 0, noUnit: false, missing: [], unsure: [] };
-  const found: Found[] = [], covered = new Map<string, { full: boolean; units: Set<string> }>();
+  const found: Found[] = [], covered = new Map<string, { full: boolean; units: Set<string> }>(), unseen: Array<{ source: string; unit: string; item: NonNullable<SourceRun['unseen']> }> = [];
   const only = input.units === undefined ? undefined : new Set(input.units), hit = new Set<string>();
   // who may not have been seen (for the identity pass): what was planned per source, and why a unit or a source was not read whole
   const planned = new Map<string, readonly string[]>(), unread: string[] = [];
@@ -164,6 +164,7 @@ export async function runIngest(input: IngestInput): Promise<IngestResult> {
         runs.push({ unit: unit.id, run, delta });
         prepared.after?.(unit, run);
         if (!delta) loadedUnits.add(unit.id); // a delta read does not look at everything: it may not repeat an item a full read found, so it closes nothing
+        if (run.unseen !== undefined) unseen.push({ source: step.id, unit: unit.id, item: run.unseen });
         for (const d of run.openItems) found.push({ draft: insightDraft(d), origin: { source: step.id, unit: unit.id } });
         if (run.errors.length > 0) { failedUnits++; result.failed++; }
         const why = run.errors.length > 0 ? 'failed' : run.openItems.some((d) => d.class === 'access') ? 'access was denied' : run.complete === false ? 'not read completely' : delta ? 'only what changed was read' : undefined;
@@ -223,7 +224,7 @@ export async function runIngest(input: IngestInput): Promise<IngestResult> {
     if (bad === null) drafts.set(`${f.draft.class}\0${f.draft.subject}`, f); else say(`warning: an open item (${f.draft.class}) was left out: ${bad}`);
   }
   const mergedItems = mergeOpenItems(stored.map((s) => s.item), [...drafts.values()].map((f) => f.draft), at, {
-    covers: (item: InsightOpenItem) => { const o = originOf.get(item.id); if (o === null || o === undefined) return false; const c = covered.get(o.source); return c !== undefined && (c.full || c.units.has(o.unit)); },
+    covers: (item: InsightOpenItem) => { const o = originOf.get(item.id); if (o === null || o === undefined || unseen.some((u) => u.source === o.source && u.unit === o.unit && u.item(item))) return false; const c = covered.get(o.source); return c !== undefined && (c.full || c.units.has(o.unit)); },
   });
   const itemRows = mergedItems.map((item) => {
     const f = [...drafts.values()].find((d) => d.draft.class === item.class && d.draft.subject === item.subject);

@@ -170,6 +170,7 @@ export function azureSource(deps: AzureSourceDeps): Source {
           ? { class: 'access', subject: account, text: `subscription ${displayName ?? sub} is unreadable: AuthorizationFailed, needs Reader`, needs: `Reader on subscription ${sub} for the signed-in Azure CLI identity (Microsoft.Resources/subscriptions/resources/read)` }
           : { class: 'gap', subject: account, text: `subscription ${displayName ?? sub}: the resource list could not be read, nothing was changed (${code(listError)})`, needs: 'run the load again' });
         if (!denied) run.errors.push(`resource list: ${msg(listError)}`);
+        run.unseen = (i) => i.subject !== account; // no app was looked at, so nothing about one is resolved
         return run; // nothing is marked gone: an unreadable or partial list says nothing about what exists
       }
 
@@ -283,6 +284,9 @@ export function azureSource(deps: AzureSourceDeps): Source {
       // (the log cannot be filtered by operation, and a whole subscription holds tens of thousands of other events). One app at a time: the log allows 50 requests in 30 seconds.
       const withSlot = new Set(entries.filter((e) => e.ltype === SLOT).map((e) => parentArmId(e.arm)?.toLowerCase()));
       const swapApps = deps.swaps === false ? [] : sites.filter((e) => withSlot.has(e.lower) && !/['\s]/.test(e.arm));
+      // an app whose log was not read: what was open about its swaps stays open. A `gap` item says only that the log could not be read, and this load says that itself
+      const notRead = new Set(swapApps.map((e) => swapsSubject(e.rowId)));
+      run.unseen = (i) => i.class !== 'gap' && notRead.has(i.subject);
       const floor = new Date(now.getTime() - LOG_DAYS * 86_400_000 + LOG_EDGE_MS).toISOString();
       for (const e of swapApps) {
         const key = azureSwapsMark(e.rowId), mark = toTime(deps.swapsSince?.(key)), back = mark === undefined ? undefined : new Date(Date.parse(mark) - LOG_OVERLAP_MS).toISOString();
@@ -298,6 +302,7 @@ export function azureSource(deps: AzureSourceDeps): Source {
           open({ class: 'gap', subject: swapsSubject(e.rowId), text: `slot swaps of ${e.name} could not be read (${code(err)})`, needs: 'run the load again' });
           continue;
         }
+        notRead.delete(swapsSubject(e.rowId));
         if (since !== floor) run.complete = false; // the callers of the swaps before it were not seen: without the identity cache the identity pass must not take them for gone
         if (mark !== undefined && lastRead !== undefined && lastRead < floor) open({ class: 'limit', subject: swapsSubject(e.rowId), text: `slot swaps of ${e.name} between ${lastRead.slice(0, 10)} and ${floor.slice(0, 10)} were not read: the last read is older than the ${LOG_DAYS} days the activity log keeps`, needs: 'nothing: the log no longer holds them; a load at least every 90 days misses none' });
         let unplaced = 0, held = at; // held: the oldest swap that could not be placed, so the next read covers it again (until it is older than the log)

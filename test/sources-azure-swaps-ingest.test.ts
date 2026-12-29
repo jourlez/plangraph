@@ -139,3 +139,25 @@ test('a lost identity cache with the watermarks still there: the caller of an ol
   await r.go('2026-06-18T00:00:00.000Z', true);
   assert.deepEqual([r.people(), r.lines], [people, []]);
 });
+
+test('a log that could not be read resolves nothing: the item of a swap that was not placed stays open, whether one app, the whole log or the resource list was refused; the next good read decides', async () => {
+  const fail = (codeOf: 'http' | 'forbidden', status: number): AzError => new AzError(codeOf, `the service answered ${status}`, status);
+  const state = (r: ReturnType<typeof rig>): string[] => r.rows('open_item').filter((o) => /swap/.test(o.text)).map((o) => `${o.class} ${o.subject === `${SHOP}:swaps` ? 'app' : 'account'} ${o.status}`).sort();
+  const lists = `/subscriptions/${SWAP_SUB}/resources`;
+  for (const [name, broken, during] of [
+    ['one app', { log: () => fail('http', 503) }, ['gap app open', 'unverified app open']],
+    ['the log of the subscription', { log: () => fail('forbidden', 403) }, ['access account open', 'unverified app open']],
+    ['the resource list', { override: { [lists]: fail('forbidden', 403) } }, ['unverified app open']],
+  ] as const) {
+    const r = rig({ events: swapEvents(C1, '2026-06-02T10:00:00.000Z', 'shop', 'staging', 'blue', BEN), slots: ['staging'] });
+    await r.go('2026-06-15T00:00:00.000Z');
+    assert.deepEqual(state(r), ['unverified app open'], name);
+    Object.assign(r.w, broken);
+    await r.go('2026-06-16T00:00:00.000Z');
+    assert.deepEqual(state(r), during, `${name}: nothing was read, so nothing is resolved`);
+    delete r.w.log; delete r.w.override;
+    r.w.slots = ['staging', 'blue'];
+    await r.go('2026-06-17T00:00:00.000Z');
+    assert.deepEqual(state(r).filter((x) => x.endsWith('open')), [], `${name}: the swap is placed now, and the log was read`);
+  }
+});
