@@ -7,7 +7,7 @@ import path from 'node:path';
 import { makeWorld } from './helpers/world.ts';
 import type { World } from './helpers/world.ts';
 import { parsePlan } from '../lib/integrations/superpowers.ts';
-import { marksOf } from '../lib/plan-marks.ts';
+import { marksOf, renameMarks, renameNote, withMarks } from '../lib/plan-marks.ts';
 import { openStore, readStoreAt } from '../lib/planstore.ts';
 
 const task = (n: number, body = '', sprint = n): string => `### Task ${n}: t${n}\n\n**Assignee:** Ana\n**Sprint:** ${sprint}\n${body}Points: 1\n\n**Interfaces:**\n- Consumes: none\n- Produces: nothing\n\n- [ ] **Step 1: x**\n\n`;
@@ -316,4 +316,18 @@ test('a renamed or renumbered plan keeps its marks: the task stays out while mar
     assert.ok(placed(w).includes(key), `${how}: its slot is back`);
     assert.equal((readStoreAt(w.dir).readKind('ticket', { defaults: false }) as Array<Record<string, unknown>>).find((t) => t.key === key)?.epic, `sp:${name}`, how);
   }
+});
+
+test('a key rename moves the marks, their merge targets and the (was KEY) notes; rows that are not marks are kept', () => {
+  const rows = [{ k: 'other', v: 'kept' }, { k: 'plan_state:sp:a/2', v: '{"kind":"parked"}' }, { k: 'plan_state:sp:a/1', v: '{"kind":"removed","into":"sp:a/3"}' }];
+  const marks = marksOf(rows);
+  assert.equal(renameMarks(marks, new Map([['sp:b/1', 'ABC-1']])), marks, 'no mark names a renamed key');
+  const renamed = renameMarks(marks, new Map([['sp:a/2', 'ABC-2'], ['sp:a/3', 'ABC-3']]));
+  assert.deepEqual([...renamed], [['ABC-2', { kind: 'parked' }], ['sp:a/1', { kind: 'removed', into: 'ABC-3' }]]);
+  assert.equal(renameNote('reads it (was sp:a/1) and (was sp:a/9)', new Map([['sp:a/1', 'ABC-1']])), 'reads it (was ABC-1) and (was sp:a/9)');
+  assert.deepEqual(withMarks(rows, renamed), [
+    { k: 'other', v: 'kept' },
+    { k: 'plan_state:ABC-2', v: '{"kind":"parked"}' },
+    { k: 'plan_state:sp:a/1', v: '{"kind":"removed","into":"ABC-3"}' },
+  ]);
 });

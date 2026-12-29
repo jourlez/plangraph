@@ -4,6 +4,8 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [4.7.0] - 2026-12-28
+
 ### Added
 
 - `schedules.keep_versions` in `config.json` (default 20; `0` keeps all): after a command that writes and is not a hook, the schedule versions past the current one and the newest 20 are removed from disk, each only when git holds it unchanged, and none unless `schedules/CURRENT` names a version that is on disk. Nothing reads them: every version file holds the whole schedule with its archived plans. One line on stderr says how many were removed.
