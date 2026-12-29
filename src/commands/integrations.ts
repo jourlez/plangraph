@@ -377,8 +377,7 @@ async function spSplit(ctx: Ctx, args: Args<{ from?: string; 'from-tracker'?: bo
       raw = built.items;
     } else { try { raw = JSON.parse(SP.readSpFile(spFile(ctx, v.from as string, 'split list').real, { max: 8 << 20 })); } catch { throw usage('--from needs a JSON list of {"task": "sp:SLUG/N", "parts": [{"title", "points", "jira"}]}'); } }
     if (!Array.isArray(raw)) throw usage('--from needs a JSON list');
-    const JIRA = /^[A-Z][A-Z0-9_]{0,23}-\d{1,9}$/, refs = spRead(ctx, 'ref'), planOf = new Map<string, string>();
-    for (const r of refs) { const p = Array.isArray(r.plans) ? (r.plans as Array<{ plan?: unknown; task?: unknown }>)[0] : undefined; if (p !== undefined && typeof p.plan === 'string') planOf.set(String(r.key), p.plan); }
+    const JIRA = /^[A-Z][A-Z0-9_]{0,23}-\d{1,9}$/, planOf = (await import('./plan-slots.ts')).planOf(ctx);
     const byPlan = new Map<string, Array<{ id: string; key: string; parts: Array<{ title: string; points: number | null; jira: string | null; steps?: [number, number] }> }>>();
     for (const it of raw as Rec[]) {
       const key = String(it.task ?? ''), plan = planOf.get(key), m = /^sp:[^/]+\/(.+)$/.exec(key);
@@ -434,8 +433,7 @@ async function spRetitle(ctx: Ctx, args: Args<{ from?: string; write?: boolean }
     const SP = await import('../../lib/integrations/superpowers.ts'), { retitlePlanText } = await import('../../lib/retitle-plan.ts');
     let raw: unknown; try { raw = JSON.parse(SP.readSpFile(spFile(ctx, v.from, 'title list').real, { max: 16 << 20 })); } catch { throw usage('--from needs a JSON object {"sp:SLUG/ID": "title"}'); }
     if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw usage('--from needs a JSON object {"sp:SLUG/ID": "title"}');
-    const planOf = new Map<string, string>();
-    for (const r of spRead(ctx, 'ref')) { const p = Array.isArray(r.plans) ? (r.plans as Array<{ plan?: unknown }>)[0] : undefined; if (p !== undefined && typeof p.plan === 'string') planOf.set(String(r.key), p.plan); }
+    const planOf = (await import('./plan-slots.ts')).planOf(ctx);
     const byPlan = new Map<string, Map<string, string>>();
     for (const [key, title] of Object.entries(raw as Rec)) {
       const plan = planOf.get(key), m = /^sp:[^/]+\/(.+)$/.exec(key);

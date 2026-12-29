@@ -33,3 +33,23 @@ test('a plan of a ticket that is also linked to a second plan is read again; a s
   assert.notEqual(refused.code, 0);
   assert.match(refused.err.join('\n'), /one key slug/);
 });
+
+test('record retitle and record split write the own document of a ticket linked to a second plan', async () => {
+  const { w, read } = await linked(), before = read(OTHER);
+  fs.writeFileSync(path.join(w.root, 'titles.json'), JSON.stringify({ 'sp:2026-02-02-own/1': 'Add the money helpers' }));
+  await ok(w, ['record', 'retitle', '--from', 'titles.json', '--write']);
+  assert.match(read(OWN), /### Task 1: Add the money helpers\n/);
+  assert.equal(read(OTHER), before);
+  fs.writeFileSync(path.join(w.root, 'split.json'), JSON.stringify([{ task: 'sp:2026-02-02-own/1', parts: [{ title: 'Add money', points: 1 }, { title: 'Format money', points: 2 }] }]));
+  await ok(w, ['record', 'split', '--from', 'split.json', '--write']);
+  assert.match(read(OWN), /Format money/);
+  assert.equal(read(OTHER), before);
+});
+
+test('check --conformance counts a ticket linked to a second plan under its own document', async () => {
+  const { w } = await linked();
+  await ok(w, ['maintain', 'build']);
+  const r = await w.run(['check', '--conformance', '-v']);
+  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.match(r.out.join('\n'), /ok +epics: 0 violation/);
+});
