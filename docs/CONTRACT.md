@@ -269,7 +269,7 @@ Every name below is registered (`plangraph explain --json`) and covered by a tes
 | `record archive TYPE ID --reason TEXT [--undo] [--dry-run]` | archive an extension node (`valid_to`, `archived_reason`) or restore it | 0, 2 for an unknown node or a missing reason |
 | `record delete TYPE ID [--dry-run]` | delete an extension node and its own links | 0, 2 while another row links to it or the node is unknown |
 | `setup reset [--yes] [--config]` | wipe the graph (nodes, events, runs, schedules, meta, cache, index); keeps `format.json` and `config.json` unless `--config` | 0 |
-| `record drop KEY\|EPIC --reason TEXT [--dry-run] [--undo]` | remove scope from the plan, keep the nodes | 0 |
+| `record drop KEY\|EPIC --reason TEXT [--dry-run] [--undo]` | remove scope from the plan, keep the nodes; also takes a key that has only xrefs or links | 0 |
 | `record capacity PERSON --sprint N[-M] --cap POINTS [--note TEXT]` | per-sprint capacity row | 0 |
 | `record sprint N [--start DATE --end DATE] [--state S]` | sprint row without a tracker | 0 |
 | `status --versions`, `status --changes [--since NAME\|DATE] [--tracker\|--plain]` | schedule versions and what changed between two of them | 0 |

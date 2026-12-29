@@ -56,7 +56,7 @@ export interface SpProblem { code: 'UNPLACED_ASSIGNEE' | 'XREF_DUPLICATE'; key: 
 /** ingestPlan's summary. */
 export interface SpIngestReport {
   key: string; format: string; tasks: number; edges: number; findings: number; statuses: number; ledger: boolean; kept: number; unclassified: number; firstUnclassified: number;
-  removed: number; moved: number; seeded: number; seededPoints: number; seededWithPoints: number; orphanSchedule: number; released: Array<{ key: string; sys: string; xid: string }>; links: number; xrefs: number; problems: SpProblem[]; warnings: string[]; planWarnings: string[]; ledgerWarnings: string[];
+  removed: number; moved: number; seeded: number; seededPoints: number; seededWithPoints: number; orphanSchedule: number; links: number; xrefs: number; problems: SpProblem[]; warnings: string[]; planWarnings: string[]; ledgerWarnings: string[];
   /** the tasks the text marks as out of the plan (by key), and the keys that have a stored mark (lib/plan-marks.ts) and none in the text: src/commands/plan-state.ts applies both */ states: Array<{ key: string } & PlanState>; restored: string[];
 }
 /** What the store says about the tasks the plan text took out (lib/plan-marks.ts), by ticket key: the command passes it to ingestPlan as `existing.marks`. */

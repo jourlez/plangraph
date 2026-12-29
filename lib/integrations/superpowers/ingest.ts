@@ -278,11 +278,8 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
   // links and xrefs: tracked_by xref per Ticket (one to one), touches per Repo (conf 1, why plan), satisfies per Requirement, touches per Files line
   // (as `repo link --auto`: conf 0.7, why files). Plan-level fields attach to the epic. No node is created for a Jira key or a requirement.
   const planLink = (r: GraphRow): boolean => r.rel !== undefined && owned(r.from) && (r.attrs as { why?: unknown } | undefined)?.why === 'plan';
-  // a task that is gone from the document (and has no tombstone) has no node: what names it goes too, which also frees its tracker key. This repairs a graph that already holds such rows.
-  const orphan = (type: unknown, id: unknown): boolean => type === 'ticket' && String(id).startsWith(epic + '/') && !keys.has(String(id)) && !tombstoned.has(String(id));
-  const links: GraphRow[] = ex.links.filter((l) => !(planLink(l) && (l.rel === 'touches' || l.rel === 'satisfies')) && !orphan(l.from_type, l.from) && !orphan(l.to_type, l.to));
-  const xrefs: GraphRow[] = ex.xrefs.filter((x) => !orphan(x.type, x.id));
-  const released = ex.xrefs.filter((x) => orphan(x.type, x.id)).map((x) => ({ key: String(x.id), sys: String(x.sys), xid: String(x.xid) }));
+  const links: GraphRow[] = ex.links.filter((l) => !(planLink(l) && (l.rel === 'touches' || l.rel === 'satisfies')));
+  const xrefs: GraphRow[] = [...ex.xrefs];
   const hasLink = (from: string, rel: string, to: string): boolean => links.some((l) => l.from === from && l.rel === rel && l.to === to);
   const addLink = (from: string, rel: string, to: string, to_type: string, attrs: Record<string, unknown>): void => { if (!hasLink(from, rel, to)) links.push({ from, from_type: 'ticket', rel, to, to_type, attrs }); };
   const jiraX = (x: GraphRow): boolean => x.type === 'ticket' && String(x.sys).split(':')[0] === 'jira';
@@ -321,7 +318,7 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
       statuses: ledger ? plan.tasks.filter((t) => status.has(t.id)).length : 0, ledger: !!ledger,
       kept: ledger ? 0 : tickets.filter((t) => t.key !== epic && t.impl_status !== undefined).length, // previous impl_status left in place
       unclassified: ledger?.unclassified || 0, firstUnclassified: ledger?.firstUnclassified || 0,
-      removed: prevOwned.filter((k) => !keys.has(k)).length, moved, seeded, seededPoints, seededWithPoints, orphanSchedule, released,
+      removed: prevOwned.filter((k) => !keys.has(k)).length, moved, seeded, seededPoints, seededWithPoints, orphanSchedule,
       links: links.filter((l) => owned(l.from)).length, xrefs: xrefs.filter((x) => owned(x.id)).length, problems,
       warnings: [...warnings, ...(ledger?.warnings || [])], planWarnings: warnings, ledgerWarnings: ledger?.warnings || [], states, restored,
     },

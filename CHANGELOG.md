@@ -18,7 +18,7 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 - A renamed plan file is detected (`--was`) also when one of its tickets is linked to a second plan that still exists. Before, it was ingested as a new plan and every task was there twice.
 - `record split`, `record retitle` and `check --conformance` take the plan document of a ticket that is linked to a second one from the ticket's own entry (the file whose name makes its key), not from the first entry. Before, they could rewrite or count the linked plan.
 - `ingest plan` of a graph with flow events no longer stops with `the index is stale` on a plan that marks a task removed, cancelled or parked, or brings one back, after that plan or an earlier one of the folder changed the text.
-- `ingest plan` removes the xrefs and links of a task that was deleted from the document and prints the tracker keys it frees. Before, they stayed on a node that was gone, `check` failed with `XREF_MISSING_NODE` and the key could not be linked again. The next `ingest plan` of the plan repairs a graph that already holds such rows.
+- A task that left its plan document with xrefs or links recorded for it no longer leaves `check` failing for good: `record drop KEY --reason TEXT` takes such a key and keeps the rows on a tombstone (`--undo` reverses it), and the `XREF_MISSING_NODE` and `LINK_MISSING_NODE` lines of a ticket name the command. `ingest plan` deletes none of those rows.
 - `ingest source` does not mark a person gone while a history row still names them. Before, after the identity cache was lost, a full read marked gone the people named only by deployments or pipeline runs the service no longer lists.
 
 ## [4.7.0] - 2026-12-28

@@ -1,6 +1,7 @@
 // plangraph record drop KEY|EPIC --reason TEXT [--dry-run] [--by WHO]  and  record drop KEY|EPIC --undo [--reason TEXT]: remove scope from the plan without breaking the graph.
 // A dropped ticket becomes a tombstone (see the task text): its ticket row leaves the `tickets` kind, its node file keeps its links and xrefs, and its `ref` row records
 // state, day, reason, the removed row and the slot. The index, the solver input, verify, readiness and capacity then never see it. Done tickets are never dropped.
+// A key that has no ticket row but xrefs or links (its task left the plan document) gets a tombstone with no `dropped_row`, so those rows name a node again; --undo only takes it away.
 // Run `plangraph maintain build` after it: the text changed, the index did not.
 import { openStore } from '../../lib/planstore.ts';
 import { marksOf, mergeTarget, withMarks } from '../../lib/plan-marks.ts';
@@ -55,23 +56,27 @@ function recordDrop(ctx: Ctx, args: Args<{ reason?: string; 'dry-run'?: boolean;
     const tombs = refs.filter((r) => isDropped(r) && (r.key === key || droppedRow(r)?.epic === key));
     if (!tombs.length) { out(`nothing to restore: ${ident(key, 120)} is not dropped`); return 1; }
     const live = new Set(tickets.map((t) => String(t.key))), back: Row[] = [], slots: Row[] = [], nextRefs = refs.filter((r) => !tombs.includes(r));
+    const bare: string[] = []; // tombstones of a key that had no ticket
     for (const r of tombs) {
-      const t = droppedRow(r); if (!t || live.has(String(r.key))) continue;
-      back.push(t);
+      const t = droppedRow(r); if (live.has(String(r.key)) || (!t && r.dropped_row !== undefined)) continue;
+      if (t) back.push(t); else bare.push(String(r.key));
       const rest: Row = Object.fromEntries(Object.entries(r).filter(([k]) => !(COLS as readonly string[]).includes(k)));
       if (Object.keys(rest).length > 1) nextRefs.push(rest); // the ref row had columns of its own (plans, files, ...): they stay
       if (typeof r.dropped_owner === 'string' && Number.isInteger(r.dropped_sprint) && !cur.has(String(r.key))) slots.push({ version: 'current', key: r.key, owner: r.dropped_owner, sprint: r.dropped_sprint });
     }
     store.writeChangedWithDelta([{ kind: 'ref', rows: nextRefs as never, old: refs as never }, ...forgetMarks(store, back.map((t) => String(t.key)))], { kind: 'ticket', old: tickets as never, next: [...tickets, ...back] as never }, { validate: true });
     if (slots.length) writeScheduleText(ctx, [...sched, ...slots], meta);
-    out(`restored ${back.length}`); out('run plangraph maintain build: the index must follow the text');
-    ctx.io.data?.({ restored: back.length, keys: back.slice(0, 50).map((t) => oneLine(t.key, 120)) }, { next: [] });
-    return back.length ? 0 : 1;
+    const keys = [...back.map((t) => t.key), ...bare];
+    out(`restored ${keys.length}`); out('run plangraph maintain build: the index must follow the text');
+    ctx.io.data?.({ restored: keys.length, keys: keys.slice(0, 50).map((k) => oneLine(k, 120)) }, { next: [] });
+    return keys.length ? 0 : 1;
   }
 
   const members = tickets.filter((t) => t.epic === key), epicRow = tickets.find((t) => t.key === key);
-  if (!members.length && !epicRow) throw new PlangraphError('DATA', `unknown ticket or epic ${oneLine(key, 80)}`, { hint: 'plangraph status lists the epics' });
-  const pool = members.length ? members : [epicRow as Row], model = buildModel({ tickets: withDerivedStatus(ctx.dir, store, tickets as Array<Row & { key: string }>, closedStatuses(ctx.config())) as never, // format 6: the status is derived, so "done" is read from the derived value, never from the stored row
+  const names = (kind: 'xref' | 'link'): Row[] => store.readKind(kind, { defaults: false }) as Row[]; // a key with no ticket can still be named
+  const bare = !members.length && !epicRow && !refs.some((r) => r.key === key && isDropped(r)) && (names('xref').some((x) => x.type === 'ticket' && x.id === key) || names('link').some((l) => (l.from_type === 'ticket' && l.from === key) || (l.to_type === 'ticket' && l.to === key)));
+  if (!members.length && !epicRow && !bare) throw new PlangraphError('DATA', `unknown ticket or epic ${oneLine(key, 80)}`, { hint: 'plangraph status lists the epics' });
+  const pool = members.length ? members : [epicRow ?? { key }], model = buildModel({ tickets: withDerivedStatus(ctx.dir, store, tickets as Array<Row & { key: string }>, closedStatuses(ctx.config())) as never, // format 6: the status is derived, so "done" is read from the derived value, never from the stored row
     schedule: sched as never, config: ctx.config() }), flow = flowMarks(ctx, pool.map((t) => String(t.key)));
   const targets = pool.filter((t) => !(isClosed(model, String(t.key)) || flow.get(String(t.key))?.state === 'done')), kept = pool.length - targets.length;
   const withEpic = members.length && epicRow && targets.length && !kept ? [...targets, epicRow] : targets;
@@ -81,9 +86,9 @@ function recordDrop(ctx: Ctx, args: Args<{ reason?: string; 'dry-run'?: boolean;
 
   const byKey = new Map(refs.map((r) => [String(r.key), r])), nextRefs = new Map(byKey), gone = new Set(withEpic.map((t) => String(t.key)));
   for (const t of withEpic) {
-    const text = JSON.stringify(t), s = cur.get(String(t.key));
+    const text = bare ? '' : JSON.stringify(t), s = cur.get(String(t.key));
     if (text.length > 6000) throw dataError(`ticket ${oneLine(t.key, 80)} is too large to keep as a tombstone (over 6000 characters)`);
-    nextRefs.set(String(t.key), { ...(byKey.get(String(t.key)) ?? { key: t.key }), state: 'dropped', dropped_at: day, dropped_reason: meta.reason, dropped_row: text, ...(s && typeof s.owner === 'string' && Number.isInteger(s.sprint) ? { dropped_owner: s.owner, dropped_sprint: s.sprint } : {}) });
+    nextRefs.set(String(t.key), { ...(byKey.get(String(t.key)) ?? { key: t.key }), state: 'dropped', dropped_at: day, dropped_reason: meta.reason, ...(bare ? {} : { dropped_row: text }), ...(s && typeof s.owner === 'string' && Number.isInteger(s.sprint) ? { dropped_owner: s.owner, dropped_sprint: s.sprint } : {}) });
   }
   // the ref rows and the ticket delta are written in ONE transaction (writeChangedWithDelta), so a crash leaves either the old plan or the new one
   store.writeChangedWithDelta([{ kind: 'ref', rows: [...nextRefs.values()] as never, old: refs as never }, ...forgetMarks(store, gone)], { kind: 'ticket', old: tickets as never, next: tickets.filter((t) => !gone.has(String(t.key))) as never }, { validate: true });

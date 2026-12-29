@@ -234,7 +234,6 @@ async function spIngestOne(ctx: Ctx, args: IngestArgs, again?: Set<string>): Pro
     if (p.xrefs) extra.push(`${n(p.xrefs, 'xref')} (tracked_by)`);
     if (p.warnings.length) extra.push(n(p.warnings.length, 'warning') + (V ? '' : ' (-v lists them)'));
     out(`ingested ${oneLine(p.key, 120)}: ${p.tasks} tasks, ${p.edges} edges, ${p.findings} findings${p.ledger || lo !== undefined || V ? `, ${p.statuses} statuses from ledger` : ''}${p.ledger || (lo === undefined && !V) ? '' : ` (${lo === 'none' ? '--ledger none' : 'no ledger found'}: ${p.kept ? `kept the previous impl_status of ${n(p.kept, 'task')}` : 'no impl_status set'}; plan checkboxes are never read as progress)`}${extra.length ? `; ${extra.join('; ')}` : ''}`);
-    for (const x of p.released) out(`released: ${ident(x.xid, 120)} (${ident(x.sys, 60)}) was the link of ${ident(x.key, 120)}, which is no longer in the plan`);
     if (out1) out(`out of the plan: ${keysOf(marks.dropped)}`);
     if (back1) out(`restored: ${keysOf(marks.restored)}`);
     for (const x of marks.ignored) out(`mark ignored: ${ident(x.key, 120)} stays in the plan (${x.why})`);
