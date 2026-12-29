@@ -7,14 +7,14 @@
 // one run, and a source that can find them without listing everything does (lib/sources/port.ts `plan`).
 // One run writes a graph at a time: a run that is not a dry run holds .txn/ingest-source.lock from before it reads its caches until its last write, because the watermarks and the identity
 // observations are read at the start and written at the end, and the people and the open items are decided from them. A second run waits for the first (it says so once), or with --no-wait
-// stops at once having read nothing. The lock is lib/store.ts acquireLock: a lock whose owner process is gone is taken over after 30 seconds.
+// stops at once having read nothing. The lock is lib/store.ts acquireLock: a lock whose owner process is gone is taken over once it is 30 seconds old, and until then the line says that the owner is gone.
 // Exit: 0 ok, 1 a unit failed, a count did not reconcile or a unit named was not found beside others that were, 2 bad usage or config, 3 a source that cannot be used here (no credential),
 // 4 a target that is not trusted, or --no-wait while another run holds the lock.
 import fs from 'node:fs';
 import path from 'node:path';
 import { readCapped } from '../../lib/jsonl.ts';
 import { writeAtomicSafe } from '../../lib/fsafe.ts';
-import { acquireLock, withLock } from '../../lib/store.ts';
+import { acquireLock, lockHeld, withLock } from '../../lib/store.ts';
 import { checkOut } from '../../lib/docs/registry.ts';
 import { realFs } from '../../lib/docs/realfs.ts';
 import { HistoryError } from '../../lib/history/index.ts';
@@ -52,17 +52,18 @@ const RUN_LOCK = 'ingest-source.lock', RUN_LOCK_POLL_MS = 500;
 const HELD = /^could not take lock [\w.-]+: locked(?: by pid (\d+))?$/;
 
 /** The run lock (one `ingest source` writes a graph at a time), taken before the caches are read and released when the command returns or throws. While another run holds it this one
- *  waits, saying so once, or with `wait` false refuses. The wait never blocks the process: the lock is tried, then the timer runs. */
+ *  waits, saying so once (and once more when the owner turns out to be gone: its lock is taken over when it is 30 seconds old), or with `wait` false refuses. The wait never blocks the process: the lock is tried, then the timer runs. */
 async function takeRunLock(ctx: Ctx, wait: boolean): Promise<Disposable> {
   const base = path.join(ctx.dir, '.txn'), file = path.join(base, RUN_LOCK);
   fs.mkdirSync(base, { recursive: true });
-  for (let said = false; ; ) {
+  for (let said = ''; ; ) {
     try { return acquireLock(file, { retries: 5, waitMs: 20 }); } catch (e) {
       const m = e instanceof Error ? HELD.exec(e.message) : null;
       if (m === null) throw e;
-      const who = `another ingest source run${m[1] ? ` (pid ${m[1]})` : ''} is writing this graph`;
-      if (!wait) throw new PlangraphError('REFUSED', `${who}: nothing was read`, { hint: `run it again without --no-wait to wait for that run; if no such run exists, remove its lock file ${oneLine(file, 400)}` });
-      if (!said) { said = true; ctx.io.err(`${who}: waiting for it to finish (--no-wait stops instead); its lock file is ${oneLine(file, 400)} (remove it only when no such run exists)`); }
+      const lock = oneLine(file, 400), gone = m[1] !== undefined && fs.existsSync(file) && !lockHeld(file); // the owner named in the lock is no process of this machine any more
+      const who = gone ? `an earlier ingest source run (pid ${m[1]}) ended without releasing its lock` : `another ingest source run${m[1] ? ` (pid ${m[1]})` : ''} is writing this graph`;
+      if (!wait) throw new PlangraphError('REFUSED', `${who}: nothing was read`, { hint: gone ? `run it again in 30 seconds, or without --no-wait: the lock is taken over once it is 30 seconds old; its lock file is ${lock}` : `run it again without --no-wait to wait for that run; if no such run exists, remove its lock file ${lock}` });
+      if (said !== who) { said = who; ctx.io.err(gone ? `${who}: waiting until the lock is 30 seconds old, then taking it over; its lock file is ${lock}` : `${who}: waiting for it to finish (--no-wait stops instead); its lock file is ${lock} (remove it only when no such run exists)`); }
       await new Promise((r) => setTimeout(r, RUN_LOCK_POLL_MS));
     }
   }

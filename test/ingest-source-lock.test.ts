@@ -83,6 +83,40 @@ test('the lock is released when a run fails, and one left by a process that is g
   assert.equal(fs.existsSync(s.lock), false);
 });
 
+test('a lock whose owner is gone is not called a running run: with --no-wait the refusal says when it is free, and a waiting run says it takes the lock over', async () => {
+  const s = await space(1), dead = 2 ** 22 + 12345;
+  fs.mkdirSync(path.dirname(s.lock), { recursive: true });
+  const leave = (ageMs: number): void => { fs.writeFileSync(s.lock, JSON.stringify({ pid: dead, token: 'x'.repeat(24) })); const at = new Date(Date.now() - ageMs); fs.utimesSync(s.lock, at, at); };
+  leave(0);
+  const refused = await s.run(['ingest', 'source', 'git', '--no-wait']), text = refused.err.join('\n');
+  assert.equal(refused.code, 4);
+  assert.match(text, new RegExp(`an earlier ingest source run \\(pid ${dead}\\) ended without releasing its lock: nothing was read`));
+  assert.match(text, /run it again in 30 seconds/);
+  assert.doesNotMatch(text, /is writing this graph/);
+  assert.ok(text.includes(s.lock));
+  leave(24_000);
+  const waited = await s.run(['ingest', 'source', 'git']);
+  assert.equal(waited.code, 0, waited.err.join('\n'));
+  assert.equal(waited.err.length, 1, 'said once');
+  assert.match(waited.err[0] as string, new RegExp(`^an earlier ingest source run \\(pid ${dead}\\) ended without releasing its lock: waiting until the lock is 30 seconds old, then taking it over`));
+  assert.deepEqual(reposOf(s), [idOf(0)]);
+});
+
+test('a run that dies while another waits for it: the waiting run says so too, then takes over', async () => {
+  const s = await space(1);
+  fs.mkdirSync(path.dirname(s.lock), { recursive: true });
+  const holder = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+  fs.writeFileSync(s.lock, JSON.stringify({ pid: holder.pid, token: 'x'.repeat(24) }));
+  const at = new Date(Date.now() - 22_000); fs.utimesSync(s.lock, at, at);
+  const waiting = s.start(['ingest', 'source', 'git']);
+  await until('the waiting line', () => waiting.err.length > 0);
+  assert.match(waiting.err[0] as string, /is writing this graph: waiting for it to finish/);
+  holder.kill('SIGKILL');
+  assert.equal(await waiting.done, 0, waiting.err.join('\n'));
+  assert.equal(waiting.err.length, 2);
+  assert.match(waiting.err[1] as string, /ended without releasing its lock: waiting until the lock is 30 seconds old/);
+});
+
 test('two processes: the command line waits for a lock another process holds, then runs; with --no-wait it exits 4', async () => {
   const s = await space(1);
   fs.mkdirSync(path.dirname(s.lock), { recursive: true });

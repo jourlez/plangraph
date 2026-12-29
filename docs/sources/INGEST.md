@@ -52,7 +52,7 @@ A run reads the watermarks and the identity observations from the cache when it 
 - A second run started meanwhile waits. It prints one line on the error stream (`another ingest source run (pid N) is writing this graph: waiting for it to finish (--no-wait stops instead); its lock file is FILE (remove it only when no such run exists)`), tries again twice a second, and then runs as usual: it reads the caches the first run wrote, so nothing of either is lost.
 - With `--no-wait` it stops at once with exit 4, names the lock file and has read nothing. A scheduled task that must not pile up uses this.
 - A dry run writes nothing, so it takes no lock and is never held up.
-- The lock is the store's own kind (`lib/store.ts` `acquireLock`: the process id and a token). A lock left by a run that was killed is taken over once its process is gone and the file is 30 seconds old; the lock of a live run is never taken, however long the run is, and the wait has no time limit. When the process id was given to another program after a crash, the lock looks live for ever: check that no `ingest source` runs, then remove the file the message names.
+- The lock is the store's own kind (`lib/store.ts` `acquireLock`: the process id and a token). A lock left by a run that was killed is taken over once its process is gone and the file is 30 seconds old; the lock of a live run is never taken, however long the run is, and the wait has no time limit. When the process id was given to another program after a crash, the lock looks live for ever: check that no `ingest source` runs, then remove the file the message names. While the lock of a dead run is younger than 30 seconds, the waiting line and the `--no-wait` refusal say that (`an earlier ingest source run (pid N) ended without releasing its lock`) and not that a run is writing.
 
 ## Loading some units
 
@@ -72,7 +72,7 @@ A failure while looking up the units named belongs to those units: a project of 
 
 1. Per source, in order: build the adapter (trust, client), `plan` its units, `load` each unit through the history sink. A unit that throws or reports errors does not stop the others.
 2. Per source, one `source_run` row (`run:<source>:<start>`): counts, mode (`delta` when any unit read only what changed), errors, and the reconciliation: the sum of what the units that read in full report (`expected`) against what they loaded, minus what the adapter left out (named). A delta unit is not compared.
-3. The open items found are merged into one register (`lib/insight/openitems.ts`, rows of kind `open_item`, id from class and subject, so a rerun updates instead of duplicating). An item is closed as `resolved` only when the unit that reported it was read **in full** again and no longer reports it; a unit that failed, a delta read or another source never closes it. `x["insight.source"]` and `x["insight.unit"]` remember where an item came from.
+3. The open items found are merged into one register (`lib/insight/openitems.ts`, rows of kind `open_item`, id from class and subject, so a rerun updates instead of duplicating). An item is closed as `resolved` only when the unit that reported it was read **in full** again and no longer reports it; a unit that failed, a delta read or another source never closes it, nor does a load that could not read the part the item is about (the slot swaps of an app whose activity log was refused). `x["insight.source"]` and `x["insight.unit"]` remember where an item came from.
 4. The identity pass (below), the coverage report and a rebuilt index.
 
 ## People
