@@ -16,6 +16,7 @@
   },
   "scripts": {
     "test": "node scripts/run-tests.ts nontiming && node scripts/run-tests.ts --serial timing",
+    "gates": "node scripts/gates.ts",
     "test:slow": "CI_SLOW=1 node --test --test-concurrency=1 $(node scripts/ci-tests.ts slow)",
     "smoke": "bash test/smoke.sh",
     "bench": "node test/bench-tokens.ts",
