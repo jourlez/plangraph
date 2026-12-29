@@ -30,6 +30,7 @@ export const POSIX_ONLY: Readonly<Record<string, string>> = Object.freeze({
   'test/evals-truth-2.test.ts': 'the cross-check builds the workspace of each case with its own POSIX shell script (scaffold.sh) and compares the generated truth with the answers of the CLI: the truth is platform-independent logic, so Linux and macOS prove it and Windows would only add about 800 billed seconds',
   'test/evals-truth-3.test.ts': 'the cross-check builds the workspace of each case with its own POSIX shell script (scaffold.sh) and compares the generated truth with the answers of the CLI: the truth is platform-independent logic, so Linux and macOS prove it and Windows would only add about 800 billed seconds',
   'test/evals-truth-4.test.ts': 'the cross-check builds the workspace of each case with its own POSIX shell script (scaffold.sh) and compares the generated truth with the answers of the CLI: the truth is platform-independent logic, so Linux and macOS prove it and Windows would only add about 800 billed seconds',
+  'test/mutate-run.test.ts': 'the runner of the listed mutants stops a run by signalling its process group, which Windows does not have; `npm run mutate` runs on Linux only (the CI mutation job)',
   'test/solver-launcher.test.ts': 'tests the POSIX sh launcher bin/plangraph-solve-run (exec, signals, umask); its Windows twin is tested by test/solver-launcher-node.test.ts',
 });
 
@@ -47,12 +48,6 @@ export type GroupName = 'coverage' | 'nocoverage' | 'portable' | 'windows' | 'wi
 export const GROUP_NAMES: readonly GroupName[] = ['coverage', 'nocoverage', 'portable', 'windows', 'windows-smoke', 'timing', 'nontiming', 'slow'];
 const ROOT = path.join(import.meta.dirname, '..');
 const readText = (f: string): string => { try { return fs.readFileSync(path.join(ROOT, f), 'utf8'); } catch { return ''; } };
-
-/** Every test file of the repository but the full-bounds suite of test/assure; test/differential holds the brute-force oracle tests (Task 7C). */
-export function testFiles(root = ROOT): string[] {
-  const ls = (d: string): string[] => (fs.existsSync(path.join(root, d)) ? fs.readdirSync(path.join(root, d)) : []).filter((f) => /\.test\.(mjs|ts)$/.test(f)).map((f) => `${d}/${f}`);
-  return [...ls('test'), ...ls('test/differential')];
-}
 
 /** Splits test file paths (test/*.test.mjs or .ts) into the groups above; each list is sorted. */
 export function groups(files: string[], read: (f: string) => string = readText): Record<GroupName, string[]> {
@@ -101,7 +96,10 @@ if (import.meta.main) {
     console.error('usage: node scripts/ci-tests.ts coverage|nocoverage|portable|windows|windows-smoke|timing|nontiming|slow [--shard I/N [--overhead N]]');
     process.exit(2);
   }
-  let g = groups(testFiles())[args[0] as GroupName]; // args[0] was checked against the group names above
+  const root = ROOT;
+  const ls = (d: string) => (fs.existsSync(path.join(root, d)) ? fs.readdirSync(path.join(root, d)) : []).filter((f) => /\.test\.(mjs|ts)$/.test(f)).map((f) => `${d}/${f}`);
+  const files = [...ls('test'), ...ls('test/differential')]; // test/differential/*.test.ts: the brute-force oracle tests (Task 7C)
+  let g = groups(files)[args[0] as GroupName]; // args[0] was checked against the group names above
   if (shard) {
     const timings = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'test-timings.json'), 'utf8')) as Record<string, number>;
     try { g = shardOf(g, timings, Number(shard[1]), Number(shard[2]), overhead); } catch (e) { console.error((e as Error).message); process.exit(2); }

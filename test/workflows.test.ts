@@ -276,7 +276,7 @@ test('ci.yml: six slices run the coverage group once between them, the unit job 
   for (const j of [s, u]) { assert.match(j, /c8@12\.0\.0 @bcoe\/v8-coverage@1\.0\.2/, 'the tools are pinned exactly'); assert.ok(!/npm test|npm run mutate|npm run smoke/.test(j)); }
   const script = fs.readFileSync(path.join(ROOT, 'scripts/coverage-shard.ts'), 'utf8');
   assert.match(script, /FLOORS = \{ lines: 99, branches: 94, functions: 98 \}/, 'the floors are not lowered');
-  assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).scripts.test, 'node scripts/run-tests.ts nontiming && node scripts/run-tests.ts --serial timing', 'local npm test: the non-timing files then the timing files');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).scripts.test, 'node --test $(node scripts/ci-tests.ts nontiming) && node --test --test-concurrency=1 $(node scripts/ci-tests.ts timing)', 'local npm test: the non-timing files then the timing files');
 });
 
 test('ci.yml: the mutation run is 4 slices on ubuntu, same Node and uv setup, 30 minute cap, never allowed to fail; `mutation` keeps the name of the required check', () => {

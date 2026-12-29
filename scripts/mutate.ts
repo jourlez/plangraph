@@ -338,12 +338,12 @@ try {
   if (!ACTIVE.length) { console.log(`mutants 0 selected (${sel.files ? `none is on ${sel.files.join(', ')}` : 'empty slice'}): nothing to run`); process.exit(0); }
 } catch (e) { console.error(String((e as Error).message)); process.exit(2); } // as Error: whatever the argument readers threw
 
-/** Run the test files for the unmutated baseline (scripts/run-tests.ts: the longest first), to the end, keeping the last 40 output lines so a red baseline says which test failed.
+/** Run `node --test files` for the unmutated baseline, to the end, keeping the last 40 output lines so a red baseline says which test failed.
  * @param {string} cwd @param {string[]} files @returns {Promise<{ code: number | null, tail: string }>} */
 const BASELINE_TIMEOUT_MS = 600000;
 const runBaseline = (cwd: string, files: string[]) => new Promise<{ code: number | null, tail: string, timedOut: boolean }>((resolve) => {
   const own = path.join(tmp, 'tmp-baseline'); fs.mkdirSync(own); // removed with `tmp`
-  const c = spawn(process.execPath, ['scripts/run-tests.ts', ...files], { cwd, env: { ...process.env, TMPDIR: own, TEMP: own, TMP: own }, stdio: ['ignore', 'pipe', 'pipe'], timeout: BASELINE_TIMEOUT_MS });
+  const c = spawn(process.execPath, ['--test', ...files], { cwd, env: { ...process.env, TMPDIR: own, TEMP: own, TMP: own }, stdio: ['ignore', 'pipe', 'pipe'], timeout: BASELINE_TIMEOUT_MS });
   let out = '';
   c.stdout.on('data', (d: Buffer) => { out = (out + d.toString()).slice(-60000); });
   c.stderr.on('data', (d: Buffer) => { out = (out + d.toString()).slice(-60000); });
