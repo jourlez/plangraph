@@ -4,6 +4,7 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
@@ -16,6 +17,8 @@ import './helpers/account-home.ts';
 
 const BRAIN = path.join(import.meta.dirname, '../bin/plangraph'), STORE = pathToFileURL(path.join(import.meta.dirname, '../lib/store.ts')).href; // a file URL: Windows rejects a drive path as an import specifier
 after(cleanup);
+/** the lock file as an error line names it: from the workspace folder on (src/errors.ts), whole */
+const NAMED_LOCK = `its lock file is .${path.sep}${path.join('.plangraph', '.txn', 'ingest-source.lock')}\n`;
 
 test('two runs: the second waits for the first, and the rows, the people and the watermarks of both are there afterwards', async () => {
   const s = await space(2), g = gate('repo-0');
@@ -54,7 +57,7 @@ test('--no-wait: a run started while another holds the lock stops with exit 4 be
   assert.equal(second.code, 4);
   assert.match(second.err.join('\n'), /another ingest source run \(pid \d+\) is writing this graph: nothing was read/);
   assert.match(second.err.join('\n'), /run it again without --no-wait to wait for that run/);
-  assert.ok(second.err.join('\n').includes(s.lock), 'the refusal names the lock file');
+  assert.ok(`${second.err.join('\n')}\n`.includes(NAMED_LOCK), 'the refusal names the lock file');
   assert.equal(s.calls.length, before, 'no git process was started');
   // a dry run writes nothing: it neither waits nor is refused
   const dry = await s.run(['ingest', 'source', 'git', '--dry-run']);
@@ -93,13 +96,28 @@ test('a lock whose owner is gone is not called a running run: with --no-wait the
   assert.match(text, new RegExp(`an earlier ingest source run \\(pid ${dead}\\) ended without releasing its lock: nothing was read`));
   assert.match(text, /run it again in 30 seconds/);
   assert.doesNotMatch(text, /is writing this graph/);
-  assert.ok(text.includes(s.lock));
+  assert.ok(text.includes(NAMED_LOCK), text);
   leave(24_000);
   const waited = await s.run(['ingest', 'source', 'git']);
   assert.equal(waited.code, 0, waited.err.join('\n'));
   assert.equal(waited.err.length, 1, 'said once');
   assert.match(waited.err[0] as string, new RegExp(`^an earlier ingest source run \\(pid ${dead}\\) ended without releasing its lock: waiting until the lock is 30 seconds old, then taking it over`));
   assert.deepEqual(reposOf(s), [idOf(0)]);
+});
+
+test('the refusal names the whole lock file, also in a folder with a long path, for a run that is there and for one that is gone', async (t) => {
+  const long = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pg-long-')), 'x'.repeat(100)), was = process.env.TMPDIR;
+  fs.mkdirSync(long);
+  process.env.TMPDIR = long; // os.tmpdir() reads it on each call
+  t.after(() => { if (was === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = was; fs.rmSync(path.dirname(long), { recursive: true, force: true }); });
+  const s = await space(1);
+  fs.mkdirSync(path.dirname(s.lock), { recursive: true });
+  for (const pid of [process.pid, 2 ** 22 + 12345]) {
+    fs.writeFileSync(s.lock, JSON.stringify({ pid, token: 'x'.repeat(24) }));
+    const r = await s.run(['ingest', 'source', 'git', '--no-wait']);
+    assert.equal(r.code, 4);
+    assert.ok(`${r.err.join('\n')}\n`.includes(NAMED_LOCK), r.err.join('\n'));
+  }
 });
 
 test('a run that dies while another waits for it: the waiting run says so too, then takes over', async () => {

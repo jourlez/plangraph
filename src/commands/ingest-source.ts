@@ -62,7 +62,8 @@ async function takeRunLock(ctx: Ctx, wait: boolean): Promise<Disposable> {
       if (m === null) throw e;
       const lock = oneLine(file, 400), gone = m[1] !== undefined && fs.existsSync(file) && !lockHeld(file); // the owner named in the lock is no process of this machine any more
       const who = gone ? `an earlier ingest source run (pid ${m[1]}) ended without releasing its lock` : `another ingest source run${m[1] ? ` (pid ${m[1]})` : ''} is writing this graph`;
-      if (!wait) throw new PlangraphError('REFUSED', `${who}: nothing was read`, { hint: gone ? `run it again in 30 seconds, or without --no-wait: the lock is taken over once it is 30 seconds old; its lock file is ${lock}` : `run it again without --no-wait to wait for that run; if no such run exists, remove its lock file ${lock}` });
+      // the lock file is in the message, not in the hint: a hint is cut at 200 characters, which can cut the path
+      if (!wait) throw new PlangraphError('REFUSED', `${who}: nothing was read; its lock file is ${lock}`, { hint: gone ? 'run it again in 30 seconds, or without --no-wait: the lock is taken over once it is 30 seconds old' : 'run it again without --no-wait to wait for that run; if no such run exists, remove its lock file' });
       if (said !== who) { said = who; ctx.io.err(gone ? `${who}: waiting until the lock is 30 seconds old, then taking it over; its lock file is ${lock}` : `${who}: waiting for it to finish (--no-wait stops instead); its lock file is ${lock} (remove it only when no such run exists)`); }
       await new Promise((r) => setTimeout(r, RUN_LOCK_POLL_MS));
     }
