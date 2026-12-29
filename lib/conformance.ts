@@ -36,7 +36,7 @@ function ticketOptions(cfg: Rec): { max: number | null; titles: TitleOptions | n
   const problems: string[] = [], bad = (at: string, v: unknown, why: string): void => { problems.push(`conformance.${at} ${JSON.stringify(v).slice(0, 80)} ${why}`); };
   const given = (v: unknown): boolean => v !== undefined && v !== null, on = (v: unknown): boolean => v !== undefined && v !== false, isObj = (v: unknown): boolean => typeof v === 'object' && !Array.isArray(v);
   const number = (at: string, v: unknown): number | null => { if (typeof v === 'number') return v; bad(at, v, 'is not a number'); return null; };
-  const texts = (at: string, v: unknown): string[] => { if (Array.isArray(v) && v.every((x) => typeof x === 'string' || typeof x === 'number')) return v.map(String); bad(at, v, 'is not a list of texts'); return []; };
+  const texts = (at: string, v: unknown): string[] | null => { if (Array.isArray(v) && v.every((x) => typeof x === 'string' || typeof x === 'number')) return v.map(String); bad(at, v, 'is not a list of texts'); return null; };
   let max: number | null = null, titles: TitleOptions | null = null;
   if (on(cfg.max_points)) {
     const v = cfg.max_points, inner = obj(v).max;
@@ -47,11 +47,12 @@ function ticketOptions(cfg: Rec): { max: number | null; titles: TitleOptions | n
     if (given(cfg.titles) && cfg.titles !== true && !isObj(cfg.titles)) bad('titles', cfg.titles, 'is not an object of options');
     else {
       // a letter with an accent has two spellings in Unicode: verbs, forbidden words and titles are compared in the composed one (NFC)
-      const plain = (at: string, v: unknown): string[] => (given(v) ? texts(at, v) : []).map((x) => x.trim().normalize('NFC')).filter(Boolean);
+      const plain = (at: string, v: unknown): string[] => ((given(v) ? texts(at, v) : null) ?? []).map((x) => x.trim().normalize('NFC')).filter(Boolean);
       const verbs = new Set(plain('titles.verbs', o.verbs).map((x) => x.toLowerCase()));
       // forbid_words: plain words or names that may not appear in a title (a whole word, any letter case); no pattern to write
       const words = plain('titles.forbid_words', o.forbid_words).map((w) => [w, new RegExp(`(?<![\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu')] as const);
-      const forbid = (given(o.forbid) ? texts('titles.forbid', o.forbid) : ['\\(part \\d+ of \\d+\\)']).flatMap((x) => { try { return [new RegExp(x, 'i')]; } catch (e) { bad('titles.forbid', x, `is not a valid pattern: ${e instanceof Error ? e.message : String(e)}`); return []; } });
+      // only a list replaces the default pattern: a forbid that cannot be read is named and changes nothing
+      const forbid = ((given(o.forbid) ? texts('titles.forbid', o.forbid) : null) ?? ['\\(part \\d+ of \\d+\\)']).flatMap((x) => { try { return [new RegExp(x, 'i')]; } catch (e) { bad('titles.forbid', x, `is not a valid pattern: ${e instanceof Error ? e.message : String(e)}`); return []; } });
       titles = { verbs, words, forbid, maxLen: (given(o.max_length) ? number('titles.max_length', o.max_length) : null) ?? 100 };
     }
   }
@@ -65,7 +66,7 @@ function titlesRule(tasks: readonly Ticket[], { verbs, words, forbid, maxLen }: 
   const v: string[] = [];
   for (const t of tasks) {
     const title = t.title.normalize('NFC'), w = title.trim().split(/\s+/)[0]?.toLowerCase() ?? '', word = words.find(([, r]) => r.test(title))?.[0];
-    const why = verbs.size > 0 && !verbs.has(w) ? `starts with "${w}", not a listed verb` : word !== undefined ? `holds the word "${word}", which may not appear in a title` : forbid.some((r) => r.test(t.title)) ? 'holds a forbidden pattern' : t.title.length > maxLen ? `is ${t.title.length} characters, the limit is ${maxLen}` : /[.:;,]$/.test(t.title.trim()) ? 'ends with punctuation' : '';
+    const why = verbs.size > 0 && !verbs.has(w) ? `starts with "${w}", not a listed verb` : word !== undefined ? `holds the word "${word}", which may not appear in a title` : forbid.some((r) => r.test(t.title)) ? 'holds a forbidden pattern' : title.length > maxLen ? `is ${title.length} characters, the limit is ${maxLen}` : /[.:;,]$/.test(t.title.trim()) ? 'ends with punctuation' : '';
     if (why !== '') v.push(`${t.key} "${t.title.slice(0, 80)}" ${why}`);
   }
   return res('titles', tasks.length, v, 'every title starts with a listed verb, holds no forbidden pattern, fits the length limit and has no trailing punctuation', 'that a title is clear or true to the work');

@@ -127,3 +127,12 @@ test('check --json carries the lines that make it fail', async () => {
   configure(w, {}); put(w, task(1, 'Add one', 13, SLOT), task(2, 'Add two', 1, ''));
   assert.deepEqual(Object.keys(await data()).filter((k) => /slotMis|ticketRule|configError/.test(k)), []);
 });
+
+test('ticketRules: a forbid that is not a list is named and the default pattern still counts; the length limit counts the composed letters', () => {
+  const r = ticketRules([T('A-1', 'Add x (part 1 of 2)')], { titles: { forbid: 'v2' } });
+  assert.deepEqual([r.problems, r.results.flatMap((x) => x.violations)], [['conformance.titles.forbid "v2" is not a list of texts'], ['A-1 "Add x (part 1 of 2)" holds a forbidden pattern']]);
+  assert.deepEqual(lines({ titles: { forbid: [] } }, T('A-1', 'Add x (part 1 of 2)')), [], 'a list, also an empty one, replaces the default');
+  const ten = `Add ${'e\u0301'.repeat(6)}`; // 10 letters as a person counts them, 16 code units
+  assert.deepEqual(lines({ titles: { max_length: 10 } }, T('A-1', ten)), []);
+  assert.deepEqual(lines({ titles: { max_length: 9 } }, T('A-1', ten)), [`titles: A-1 "${ten}" is 10 characters, the limit is 9`]);
+});
