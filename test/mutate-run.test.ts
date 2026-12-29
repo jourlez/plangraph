@@ -1,7 +1,7 @@
 // scripts/mutate-run.ts and scripts/mutate-reporter.ts: how the run of one mutant ends, on throwaway test files.
 // Covered: the run stops at the first test that fails by itself, also when it sits in the second file while the first one still runs, and names it; a nested failure is
 // named by the inner test; a test that ran past its own time limit, and a run past the limit, are `timeout` and never `killed`; a real failure after such a timeout still
-// kills; a run that names no failed test is `error`; passing, skipped and todo tests leave the mutant alive; the limit follows the recorded times.
+// kills; a run that names no failed test is `error`, and so is a test file that does not load, exits or is killed by a signal, unless a test of it, or of another file, failed by itself; passing, skipped and todo tests leave the mutant alive; the limit follows the recorded times.
 // NOT covered: the full mutation run (`npm run mutate`).
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { kindOf, limitMs, runTests } from '../scripts/mutate-run.ts';
+import type { Failure } from '../scripts/mutate-reporter.ts';
 
 const HEAD = "import test from 'node:test';\nimport assert from 'node:assert/strict';\nconst sleep = (ms) => new Promise((r) => setTimeout(r, ms));\n";
 function dir(t: TestContext, files: Record<string, string>): string {
@@ -47,16 +48,31 @@ test('survived: passing, skipped and todo tests; error: a run that names no fail
   assert.equal(e.by, null);
 });
 
-test('a file that cannot load is killed by the file itself', async (t) => {
-  const d = dir(t, { 'a.test.mjs': "throw new Error('broken');\n" });
-  const r = await runTests(d, ['a.test.mjs'], 50000, d);
-  assert.deepEqual([r.verdict, r.by?.file, r.by?.name], ['killed', 'a.test.mjs', 'a.test.mjs']);
+test('error: a test file that does not load, exits, or whose process is killed proves nothing', async (t) => {
+  const d = dir(t, {
+    'load.test.mjs': "throw new Error('broken');\n", 'syntax.test.mjs': 'const x = ;\n', 'exit.test.mjs': "test('ok', () => {});\ntest('leaves', () => { process.exit(7); });\n",
+    'signal.test.mjs': "test('ok', () => {});\ntest('dies', async () => { process.kill(process.pid, 'SIGKILL'); await sleep(60000); });\n",
+  });
+  const run = async (f: string) => { const r = await runTests(d, [f], 50000, d); return [r.verdict, r.by?.file, r.by?.exitCode, r.by?.signal]; };
+  assert.deepEqual(await run('load.test.mjs'), ['error', 'load.test.mjs', 1, null]);
+  assert.deepEqual(await run('syntax.test.mjs'), ['error', 'syntax.test.mjs', 1, null]);
+  assert.deepEqual(await run('exit.test.mjs'), ['error', 'exit.test.mjs', 7, null]);
+  if (process.platform !== 'win32') assert.deepEqual(await run('signal.test.mjs'), ['error', 'signal.test.mjs', null, 'SIGKILL']);
+});
+
+test('a crash beside a real failure: the failing test kills, in the same file or in another one', async (t) => {
+  const real = "test('real', () => { assert.fail('x'); });\n";
+  const d = dir(t, { 'a.test.mjs': "throw new Error('broken');\n", 'b.test.mjs': `test('wait', async () => { await sleep(1500); });\n${real}`, 'c.test.mjs': `${real}test('leaves', async () => { await sleep(200); process.exit(7); });\n` });
+  const two = await runTests(d, ['a.test.mjs', 'b.test.mjs'], 50000, d), one = await runTests(d, ['c.test.mjs'], 50000, d);
+  assert.deepEqual([two.verdict, two.by?.file, two.by?.name], ['killed', 'b.test.mjs', 'real']);
+  assert.deepEqual([one.verdict, one.by?.file, one.by?.name], ['killed', 'c.test.mjs', 'real']);
 });
 
 test('kindOf and limitMs', () => {
-  const f = (type: string, message = '') => kindOf({ file: 'f', name: 'n', type, message });
+  const f = (type: string, message = '', more: Partial<Failure> = {}) => kindOf({ file: 'f', name: 'n', type, message, exitCode: null, signal: null, ...more });
   assert.deepEqual([f('testCodeFailure'), f('hookFailed'), f('subtestsFailed'), f('testTimeoutFailure'), f('cancelledByParent', 'test did not finish before its parent and was cancelled')], ['fail', 'fail', 'echo', 'timeout', 'echo']);
   assert.equal(f('cancelledByParent', 'Promise resolution is still pending but the event loop has already resolved'), 'fail');
+  assert.deepEqual([f('testCodeFailure', 'test failed', { exitCode: 1 }), f('testCodeFailure', 'test failed', { signal: 'SIGKILL' }), f('testCodeFailure', '', { name: 'f' }), f('subtestsFailed', '', { name: 'f', exitCode: 1 })], ['crash', 'crash', 'crash', 'echo']);
   assert.equal(limitMs(['a', 'new'], { a: 5 }), 180000);
   assert.equal(limitMs(['a', 'b'], { a: 100, b: 20 }), 360000);
 });

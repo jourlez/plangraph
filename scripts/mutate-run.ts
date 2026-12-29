@@ -1,7 +1,8 @@
 // Runs the tests of one mutant for scripts/mutate.ts and says how the run ended:
 //   killed    a test failed by itself; `by` names it. The run stops there (the whole process group is killed), so a mutant costs the time to its first failure
 //   timeout   no test failed by itself, but the run passed its limit or a test passed its own `timeout`: a hang or a slow machine, not a proof
-//   error     the run ended badly and named no failed test (it could not start, or something killed it): not a proof either
+//   error     the run ended badly and no test failed: it could not start, a test file did not load, or its process crashed or was killed (out of memory). Not a proof either;
+//             `by` is the file and how its process ended, when there is one
 //   survived  every test passed
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
@@ -13,9 +14,11 @@ export type Verdict = 'killed' | 'timeout' | 'error' | 'survived';
 export interface Outcome { verdict: Verdict; by: Failure | null; ms: number }
 const REPORTER = path.join(import.meta.dirname, 'mutate-reporter.ts');
 
-/** 'fail' for a test that failed by itself, 'timeout' for one stopped by a time limit, 'echo' for a parent that only repeats the failure of its subtests. */
-export function kindOf(f: Failure): 'fail' | 'timeout' | 'echo' {
+/** 'fail' for a test that failed by itself, 'timeout' for one stopped by a time limit, 'echo' for a parent that only repeats the failure of its subtests, 'crash' for a test
+ *  file whose process ended badly with no failed test in it (`f.file` and `f.name` are then the same file, and the error holds the exit code or the signal). */
+export function kindOf(f: Failure): 'fail' | 'timeout' | 'echo' | 'crash' {
   if (f.type === 'subtestsFailed') return 'echo';
+  if (f.exitCode !== null || f.signal !== null || f.name === f.file) return 'crash';
   if (f.type === 'testTimeoutFailure') return 'timeout';
   // a promise that can never settle is a failure of the code; any other cancellation follows a parent that ended or ran out of time
   if (f.type === 'cancelledByParent') return /event loop/.test(f.message) ? 'fail' : 'echo';
@@ -39,22 +42,24 @@ export function runTests(cwd: string, files: readonly string[], timeout: number,
     const t0 = performance.now();
     const child = spawn(process.execPath, ['--test', `--test-reporter=${pathToFileURL(REPORTER).href}`, '--test-reporter-destination=stdout', ...files], { cwd, env, detached: GROUP, stdio: ['ignore', 'pipe', 'ignore'] });
     live.add(child);
-    let out: Outcome | null = null, buf = '', timedOut: Failure | null = null;
+    let out: Outcome | null = null, buf = '', timedOut: Failure | null = null, crashed: Failure | null = null;
     // the first verdict counts; the promise settles when the killed run is really gone, so nothing of it still reads the copy when the next mutant is applied
     const decide = (verdict: Verdict, by: Failure | null): void => { out ??= { verdict, by, ms: Math.round(performance.now() - t0) }; clearTimeout(timer); };
-    const end = (verdict: Verdict): void => { decide(verdict, timedOut); live.delete(child); kill(child); resolve(out as Outcome); }; // decide has set it
+    const end = (verdict: Verdict): void => { decide(verdict, verdict === 'error' ? crashed : timedOut); live.delete(child); kill(child); resolve(out as Outcome); }; // decide has set it
     const timer = setTimeout(() => { decide('timeout', timedOut); kill(child); }, timeout);
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (d: string) => {
       const lines = (buf + d).split('\n'); buf = lines.pop() ?? '';
       for (const l of lines) {
         if (out || !l.startsWith('{')) continue;
-        const f = JSON.parse(l) as Failure, k = kindOf(f);
-        f.file = path.relative(cwd, f.file).split(path.sep).join('/');
-        if (k === 'fail') { decide('killed', f); kill(child); } else if (k === 'timeout') timedOut ??= f;
+        const f = JSON.parse(l) as Failure, rel = (p: string): string => path.relative(cwd, path.resolve(cwd, p)).split(path.sep).join('/');
+        if (rel(f.name) === rel(f.file)) f.name = rel(f.name);
+        f.file = rel(f.file);
+        const k = kindOf(f);
+        if (k === 'fail') { decide('killed', f); kill(child); } else if (k === 'timeout') timedOut ??= f; else if (k === 'crash') crashed ??= { ...f, message: f.signal !== null ? `the process of the file was ended by ${f.signal}` : `the process of the file ended with exit code ${f.exitCode ?? 'unknown'} and no failed test` };
       }
     });
-    child.on('close', (code) => end(code === 0 ? 'survived' : timedOut ? 'timeout' : 'error'));
+    child.on('close', (code) => end(code === 0 ? 'survived' : crashed || !timedOut ? 'error' : 'timeout'));
     child.on('error', () => end('error'));
   });
 }

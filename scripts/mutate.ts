@@ -1,6 +1,6 @@
 // Tiny mutation runner: applies a fixed list of one-line source mutations to a COPY of the repo (the working tree is never touched),
 // runs the relevant test files against each, and prints which test killed it and the counts. A mutation is killed when a test fails by itself; the run of a
-// mutant stops at that first failure. A mutant whose tests only ran out of time, or ended with no named failure, is NOT killed: it is reported apart and fails the run (scripts/mutate-run.ts).
+// mutant stops at that first failure. A mutant whose tests only ran out of time, crashed, did not load or ended with no named failure is NOT killed: it is reported apart and fails the run (scripts/mutate-run.ts).
 // The mutants run in parallel, one repository copy per worker (scripts/mutate-pool.ts); the report lists survivors in mutant order.
 // Usage: node scripts/mutate.ts [--list] [--stale] [--jobs N] [--files a.ts,b.ts] [--shard I/N] [--dry-run] [--control] [--json FILE] (default jobs: half the cores, between min(cores, 4) and 16; MUTATE_JOBS sets it too, --jobs wins). --stale only checks that every entry still matches its file.
 // --files runs only the mutants of those source files (a pre-push check of what you changed); --shard runs slice I of N, balanced by the recorded duration of each mutant's tests
@@ -355,7 +355,7 @@ const runBaseline = (cwd: string, files: string[]) => new Promise<{ code: number
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-mutate-'));
 const copies = Array.from({ length: Math.min(jobs, ACTIVE.length) }, (_, k) => path.join(tmp, `repo-${k}`));
 const RM = { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }; // retries: a killed test's child can write one last file while its directory is removed
-for (const [sig, code] of [['SIGINT', 130], ['SIGTERM', 143]] as const) process.on(sig, () => { killAll(); fs.rmSync(tmp, RM); process.exit(code); });
+for (const [sig, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]] as const) process.on(sig, () => { killAll(); fs.rmSync(tmp, RM); process.exit(code); });
 try {
   for (const work of copies) fs.cpSync(ROOT, work, { recursive: true, filter: (s) => !/(^|\/)(\.git|node_modules)(\/|$)/.test(path.relative(ROOT, s)) });
   const stale = ACTIVE.find(([file, from]) => fs.readFileSync(path.join(copies[0], file), 'utf8').split(from).length !== 2);

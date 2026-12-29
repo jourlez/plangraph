@@ -48,20 +48,26 @@ async function main(argv: string[]): Promise<number> {
   const ram = argv.includes('--no-ram-disk') ? { dir: null, why: 'switched off' } : ramDir();
   console.log(ram.dir ? `fixtures on the RAM disk (${ram.dir})` : `fixtures in ${os.tmpdir()} (RAM disk: ${ram.why})`);
   const live = new Set<ChildProcess>(), t0 = performance.now(), secs = (t: number): string => `${Math.round((performance.now() - t) / 1000)} s`;
-  const clean = (): void => { if (ram.dir) fs.rmSync(ram.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); };
-  for (const [sig, code] of [['SIGINT', 130], ['SIGTERM', 143]] as const) process.on(sig, () => { for (const c of live) c.kill(sig); clean(); process.exit(code); });
+  // a directory that cannot be removed is said and left: it is no reason to skip the gates that follow
+  const remove = (dir: string): void => { try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch (e) { console.log(`warning: ${dir} is left behind: ${(e as Error).message}`); } };
+  const clean = (): void => { if (ram.dir) remove(ram.dir); };
+  // a closed terminal (SIGHUP) too: npm hands SIGTERM on to its script, but not SIGHUP
+  for (const [sig, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]] as const) process.on(sig, () => { for (const c of live) c.kill(sig === 'SIGHUP' ? 'SIGTERM' : sig); clean(); process.exit(code); });
+  // ASSURE_LEVEL=quick in the shell would run the reduced checks and still print PASS assure: a gate is always the full one
+  const { ASSURE_LEVEL: level, ...base } = process.env;
+  if (level !== undefined) console.log(`ASSURE_LEVEL=${level} is ignored: the gates run the full checks`);
   const gate = (name: string): Promise<boolean> => new Promise((resolve) => {
     const log = path.join(logs, `${name.replace(':', '-')}.log`), fd = fs.openSync(log, 'w'), t = performance.now();
     // each gate gets its own directory, removed when it ends, so the fixtures of one do not fill the disk for the next
     const own = ram.dir && path.join(ram.dir, name.replace(':', '-'));
     if (own) fs.mkdirSync(own, { recursive: true });
-    const c = spawn('npm', ['run', name], { cwd: ROOT, env: { ...process.env, ...(own ? { TMPDIR: own } : {}) }, stdio: ['ignore', fd, fd], shell: process.platform === 'win32' });
+    const c = spawn('npm', ['run', name], { cwd: ROOT, env: { ...base, ...(own ? { TMPDIR: own } : {}) }, stdio: ['ignore', fd, fd], shell: process.platform === 'win32' });
     live.add(c);
     let ended = false;
     const end = (ok: boolean, how: string): void => {
       if (ended) return;
       ended = true; live.delete(c); fs.closeSync(fd);
-      if (own) fs.rmSync(own, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      if (own) remove(own);
       console.log(`${ok ? 'PASS' : 'FAIL'} ${name} ${secs(t)}${ok ? '' : ` (${how}; ${log})`}`);
       resolve(ok);
     };
