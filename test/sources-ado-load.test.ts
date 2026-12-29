@@ -310,7 +310,7 @@ test('an empty repository is a warning, not an error: one gap open item names it
   const run = await make(w, { definitions: false }).load({ id: 'project:platform', label: 'x' }, sink, ctxFor());
   assert.deepEqual(run.errors, []);
   assert.deepEqual(run.excluded, []);
-  assert.deepEqual(run.openItems, [{ class: 'gap', subject: REPO('acme-empty'), text: 'The Azure DevOps repository is empty: nobody has pushed to it, so it has no branch, commit or file to read.', needs: 'A first push to the repository, or its removal when nobody uses it' }]);
+  assert.deepEqual(run.openItems, [{ class: 'gap', subject: REPO('acme-empty'), text: 'The Azure DevOps repository has no branch, so nothing of its code can be read: nobody has pushed a branch to it (it may hold tags).', needs: 'A first push of a branch, or the removal of the repository when nobody uses it' }]);
   assert.equal(run.complete, true, 'a warning does not make the load partial');
   assert.equal(run.fetched, run.expected);
   allValid(sink);

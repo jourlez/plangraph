@@ -404,9 +404,9 @@ test('an empty Azure DevOps repository is a warning: exit 0, no error, one open 
   assert.equal(ado.open_items, 1);
   assert.equal(ado.reconcile.ok, true);
   const open = (): Json[] => r.live('open_item').filter((x) => x.status === 'open' && x.subject === 'azure-devops/acme/platform/acme-empty');
-  assert.deepEqual(open().map((x) => [x.class, x.text]), [['gap', 'The Azure DevOps repository is empty: nobody has pushed to it, so it has no branch, commit or file to read.']]);
+  assert.deepEqual(open().map((x) => [x.class, x.text]), [['gap', 'The Azure DevOps repository has no branch, so nothing of its code can be read: nobody has pushed a branch to it (it may hold tags).']]);
   assert.match(coverage(r), /azure-devops\/acme\/platform\/acme-empty/);
-  assert.match(coverage(r), /The Azure DevOps repository is empty/);
+  assert.match(coverage(r), /The Azure DevOps repository has no branch/);
   assert.doesNotMatch(coverage(r), /\| ado \| [^|]+\| [^|]+\| [a-z]+ \| failed \|/);
   assert.equal(r.live('repo').some((x) => x.id === 'azure-devops/acme/platform/acme-empty'), true, 'the repository is in the graph');
   const text = await r.run(['ingest', 'source', 'ado', '--full']);
