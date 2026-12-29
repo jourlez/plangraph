@@ -20,10 +20,12 @@ after(() => { cleanupWorlds(); });
 const ISO = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', HOME: os.tmpdir() };
 const git = (cwd: string, ...a: string[]): string => execFileSync('git', a, { cwd, encoding: 'utf8', maxBuffer: 1 << 26, env: { ...process.env, ...ISO, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' }, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const counts = (dir: string): { loose: number; packs: number } => { const t = git(dir, 'count-objects', '-v'); return { loose: Number(/^count: (\d+)$/m.exec(t)?.[1]), packs: Number(/^packs: (\d+)$/m.exec(t)?.[1]) }; };
+// thousands of files: on a Windows runner one commit or one packing of them takes minutes, so these tests have their own limits
+const COMMAND_MS = 600_000, MANY_FILES = { timeout: 1_200_000 };
 const KEYS = ['T-1', 'T-2', 'T-3', 'T-4', 'T-5', 'T-6'], PEOPLE = ['ana', 'ben', 'cy'];
 /** a project of six tickets and three people; `workspace` makes the graph directory its own repository (as `setup init --workspace` does), `keep` sets schedules.keep_versions */
 function world({ workspace = false, keep }: { workspace?: boolean; keep?: number } = {}): World {
-  const w = makeWorld({ tickets: KEYS.map((key) => ({ key, sp: 2 })), people: PEOPLE.map((id) => ({ id })), config: keep === undefined ? {} : { schedules: { keep_versions: keep } } });
+  const w = makeWorld({ timeoutMs: COMMAND_MS, tickets: KEYS.map((key) => ({ key, sp: 2 })), people: PEOPLE.map((id) => ({ id })), config: keep === undefined ? {} : { schedules: { keep_versions: keep } } });
   if (workspace) initGraphRepo(w.dir, ISO);
   return w;
 }
@@ -42,7 +44,7 @@ function index(w: World): { rows: string; fingerprint: string; digest: string } 
 }
 const ok = (r: { status: number | null; stdout: string; stderr: string }): typeof r => { assert.equal(r.status, 0, r.stdout + r.stderr); return r; };
 
-test('a workspace graph with 7,000 loose objects is packed by the next writing command, which says so; a hook never packs', () => {
+test('a workspace graph with 7,000 loose objects is packed by the next writing command, which says so; a hook never packs', MANY_FILES, () => {
   const w = world({ workspace: true }), twin = world(); // the twin is not its own repository: nothing commits or packs there
   junk(w.dir, 7000); junk(twin.dir, 7000);
   const hook = ok(w.run('maintain', 'refresh', '--quiet')); ok(twin.run('maintain', 'refresh', '--quiet'));
@@ -64,7 +66,7 @@ test('a workspace graph with 7,000 loose objects is packed by the next writing c
   assert.match(git(w.dir, 'log', '-1', '--format=%s'), /^plangraph: maintain schedule \(/);
 });
 
-test('twelve schedule loads: the versions on disk and the loose objects stay under their bounds, and the plan reads as in a project that keeps everything', () => {
+test('twelve schedule loads: the versions on disk and the loose objects stay under their bounds, and the plan reads as in a project that keeps everything', MANY_FILES, () => {
   const w = world({ workspace: true, keep: 3 }), twin = world({ keep: 0 });
   junk(w.dir, 7000);
   assert.equal(versions(w).length, 1, 'the version the project starts with');
@@ -147,7 +149,7 @@ test('setup doctor: the size line, and a warning for a stopped build\'s temp fil
   assert.match(ok(w.run('setup', 'doctor')).stdout, /^graph size: 1\d MB \(cache 12 MB\)$/m);
 });
 
-test('setup doctor warns when the graph repository holds twice the loose objects packing starts at', () => {
+test('setup doctor warns when the graph repository holds twice the loose objects packing starts at', MANY_FILES, () => {
   const w = world({ workspace: true });
   junk(w.dir, 13400);
   ok(w.run('maintain', 'refresh', '--quiet'));
@@ -174,7 +176,7 @@ test('the commit and the packing of two plangraph processes never overlap: a sec
   assert.equal(git(w.dir, 'status', '--porcelain'), '');
 });
 
-test('a packing that fails is one warning: the command succeeds and its commit is made', () => {
+test('a packing that fails is one warning: the command succeeds and its commit is made', MANY_FILES, () => {
   const w = world({ workspace: true });
   junk(w.dir, 7000);
   ok(w.run('maintain', 'refresh', '--quiet'));

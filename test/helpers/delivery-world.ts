@@ -33,6 +33,8 @@ export interface WorldSpec {
   files?: Record<string, string>;
   /** the clock of every command, an ISO date-time; default 2026-12-09T12:00:00Z */
   now?: string;
+  /** the time limit of one command; default 120000 */
+  timeoutMs?: number;
 }
 export interface World {
   base: string; repo: string; dir: string;
@@ -60,7 +62,7 @@ export function makeWorld(spec: WorldSpec): World {
   const repo = path.join(base, 'repo'), dir = path.join(repo, '.plangraph');
   const env = (iso: string) => ({ PATH: process.env.PATH as string, HOME: path.join(base, 'home'), CLAUDE_PLUGIN_DATA: path.join(base, 'data'), LC_ALL: 'C', TZ: 'UTC', PLANGRAPH_DIR: '', TMPDIR: base, SOURCE_DATE_EPOCH: epochOf(iso), ...GIT });
   const now = spec.now ?? '2026-12-09T12:00:00Z';
-  const runAt = (iso: string, ...args: string[]) => spawnSync(process.execPath, [BRAIN, ...args], { cwd: repo, env: env(iso), encoding: 'utf8', timeout: 120000 });
+  const runAt = (iso: string, ...args: string[]) => spawnSync(process.execPath, [BRAIN, ...args], { cwd: repo, env: env(iso), encoding: 'utf8', timeout: spec.timeoutMs ?? 120000 });
   const run = (...args: string[]) => runAt(now, ...args);
   execFileSync('git', ['init', '-q'], { cwd: repo, env: env(now) });
   for (const [rel, text] of Object.entries(spec.files ?? {})) { fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true }); fs.writeFileSync(path.join(repo, rel), text); }

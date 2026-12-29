@@ -21,7 +21,11 @@ function dir(t: TestContext, files: Record<string, string>): string {
 }
 const SLOW = "test('slow', async () => { await sleep(60000); });\n";
 
-test('killed: stops at the first failing test, in whichever file, and names it', async (t) => {
+// before Node 26.3.0 the runner holds the events of a later file back until the files before it have ended, so a failure there is seen only then
+const [MAJOR = 0, MINOR = 0] = process.versions.node.split('.').map(Number);
+const HELD_BACK = MAJOR === 26 && MINOR < 3 ? 'this Node reports the events of the files in file order' : false;
+
+test('killed: stops at the first failing test, in whichever file, and names it', { skip: HELD_BACK }, async (t) => {
   const d = dir(t, { 'a.test.mjs': SLOW, 'b.test.mjs': "test('outer', async (t) => { await t.test('inner', () => { assert.equal(1, 2, 'one is not two'); }); });\n" });
   const r = await runTests(d, ['a.test.mjs', 'b.test.mjs'], 50000, d);
   assert.equal(r.verdict, 'killed');
