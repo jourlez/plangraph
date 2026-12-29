@@ -129,16 +129,18 @@ function applyRenumber(ctx: Ctx, SP: typeof import('../../lib/integrations/super
   try { rekey(ctx.dir, map, { alias: false }); } catch (e) { if (e instanceof RekeyError) throw usage(oneLine(e.message, 200)); throw e; }
   ctx.io.out(`renumbered ${map.size} task${map.size === 1 ? '' : 's'} of ${oneLine(epic, 120)}`);
 }
-function siblingPlan(ctx: Ctx, slug: string, rel: string, refs: readonly Rec[]): void {
+/** Refuses a plan whose tasks another file of the same key slug already holds. A ticket may also name plans of other slugs (`record link plan`): beside the ticket's own document such an entry is a link,
+ *  not a rival. The epic row never names a document of its own, so only a plan of its slug counts there. A ticket without a document of its slug (`record rename`) keeps every entry as its own. */
+function siblingPlan(ctx: Ctx, slug: string, rel: string, refs: readonly Rec[], slugOf: (plan: string) => string): void {
   const epic = `sp:${slug}`, here = normalized(rel);
   const real = (p: string): string | null => { try { return fs.realpathSync.native(path.resolve(ctx.root, checkRepoPath(p))); } catch { return null; } };
-  const mine = real(rel);
+  const mine = real(rel), ofSlug = (plan: string): boolean => { try { return slugOf(plan) === slug; } catch { return false; } }; // a file name that cannot be a key has no slug
   for (const r of refs) {
     const k = String(r.key);
     if (k !== epic && !k.startsWith(`${epic}/`) || !Array.isArray(r.plans)) continue;
-    for (const e of r.plans as Array<{ plan?: unknown } | null>) {
-      const other = typeof e?.plan === 'string' ? e.plan : '';
-      if (!other || normalized(other) === here) continue;
+    const named = (r.plans as Array<{ plan?: unknown } | null>).map((e) => (typeof e?.plan === 'string' ? e.plan : '')), linksOthers = k === epic || named.some(ofSlug);
+    for (const other of named) {
+      if (!other || normalized(other) === here || linksOthers && !ofSlug(other)) continue;
       const o = real(other);
       if (o !== null && o !== mine) throw new PlangraphError('DATA', `plan ${oneLine(rel, 120)} and the ingested plan ${oneLine(other, 120)} have one file name, so one key slug (${oneLine(epic, 60)}): ingesting it would overwrite the other's tasks. Keep one store per repository, give one of the plans another file name, or remove the other copy; nothing was written`);
     }
@@ -208,7 +210,7 @@ async function spIngestOne(ctx: Ctx, args: IngestArgs, again?: Set<string>): Pro
     if (sprintArg !== undefined && !/^\d{1,4}$/.test(sprintArg)) throw usage('--sprint needs a whole number');
     const names: Record<'tickets' | 'edges' | 'findings' | 'refs' | 'schedule' | 'links' | 'xrefs', Kind> = { tickets: 'ticket', edges: 'edge', findings: 'finding', refs: 'ref', schedule: 'schedule', links: 'link', xrefs: 'xref' };
     const existing = Object.fromEntries(Object.entries(names).map(([k, kind]) => [k, spReadTarget(ctx, kind)]));
-    siblingPlan(ctx, parsed.slug, plan.rel, existing.refs as Rec[]);
+    siblingPlan(ctx, parsed.slug, plan.rel, existing.refs as Rec[], SP.planSlugOf);
     const gone = (epic: string): boolean => { const ps = (existing.refs as Rec[]).filter((r) => String(r.key) === epic || String(r.key).startsWith(`${epic}/`)).flatMap((r) => (Array.isArray(r.plans) ? (r.plans as Array<{ plan?: unknown }>) : [])).map((p) => String(p?.plan ?? '')).filter(Boolean); return ps.length > 0 && ps.every((p) => !fs.existsSync(path.resolve(ctx.root, p))); };
     const sus = SP.findRenamedPlan(parsed, existing.tickets as Rec[], gone);
     if (sus) throw new PlangraphError('DATA', `${oneLine(parsed.slug, 60)}: ${sus.matched} of ${sus.total} task titles match ${oneLine(sus.epic, 120)}, whose plan file is gone (renamed?)`, { hint: 're-run with --was PATH_OF_THE_OLD_FILE to keep its tickets, or restore that file to keep both plans' });

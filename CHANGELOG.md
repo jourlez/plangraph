@@ -14,6 +14,7 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 - The verb rule of `conformance.titles` reads the first word after a leading ticket key (`ABC-12 Add ...`); before, the key was read as the verb and every such title broke the rule.
 - `ingest source` waits at most 60 minutes for another run, then exits 4 and names the lock file. Before, a lock left by a run whose process id another program had since taken was waited on for ever.
+- `ingest plan` reads a plan again after `record link plan` linked one of its tickets to a second plan document. Before, it was refused as two files with one key slug. Two files that give one key slug are still refused.
 
 ## [4.7.0] - 2026-12-28
 
