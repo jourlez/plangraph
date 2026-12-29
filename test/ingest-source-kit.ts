@@ -26,7 +26,7 @@ export interface Result { code: number; out: string[]; err: string[]; data: Json
 const PEOPLE = ['Ana Torres', 'Ben Okafor', 'Cy Lindqvist'];
 export const idOf = (i: number): string => `local/repo-${i}`;
 
-export interface Space { ws: string; dir: string; env: Record<string, string>; calls: Array<{ dir: string; args: readonly string[] }>; start(argv: string[], exec?: GitExec): Live; run(argv: string[], exec?: GitExec): Promise<Result>; live(kind: string): Json[]; marks(): Record<string, string>; lock: string }
+export interface Space { ws: string; dir: string; env: Record<string, string>; calls: Array<{ dir: string; args: readonly string[] }>; start(argv: string[], exec?: GitExec): Live; run(argv: string[], exec?: GitExec, extra?: Json): Promise<Result>; live(kind: string): Json[]; marks(): Record<string, string>; lock: string }
 /** A workspace with `n` clones `repo-0`..: each has one commit of its own author, so each run names a different person. */
 export async function space(n: number): Promise<Space> {
   const ws = tmp(), home = tmp(), cfgDir = tmp();
@@ -34,14 +34,14 @@ export async function space(n: number): Promise<Space> {
   for (let i = 0; i < n; i++) { const name = PEOPLE[i % PEOPLE.length] as string; commit(newRepo(ws, `repo-${i}`), `work of ${name}`, { 'a.txt': `${i}\n` }, { name, email: `${name.toLowerCase().replace(/ /g, '.')}@acme.example` }); }
   const env: Record<string, string> = { PATH: process.env.PATH ?? '', SYSTEMROOT: process.env.SYSTEMROOT ?? '', HOME: home, PLANGRAPH_CONFIG_DIR: cfgDir, PLANGRAPH_STRICT_OUT: '1', TZ: 'UTC', LC_ALL: 'C', ...GIT_ENV };
   const calls: Space['calls'] = [];
-  const start = (argv: string[], exec: GitExec = nodeGitExec): Live => {
+  const start = (argv: string[], exec: GitExec = nodeGitExec, extra: Json = {}): Live => {
     const out: string[] = [], err: string[] = [];
     const io = { out: (s: string) => out.push(s), err: (s: string) => err.push(s), raw: (s: string) => out.push(...String(s).split('\n')) };
     const deps: SourceDeps = { jira: async () => { throw new JiraError('bad_config', 'no Jira in this test'); }, proof: () => null, az: () => { throw new Error('no service in this test'); }, gitExec: (d, a, o) => { calls.push({ dir: d, args: a }); return exec(d, a, o); } };
-    const done = main(argv, { io, env, cwd: ws, makeContext: (c: ContextOptions) => ({ ...makeContext({ stdin: EMPTY_STDIN, ...c, now: () => new Date('2026-06-15T00:00:00.000Z') }), sourceDeps: deps }) } as never) as Promise<number>;
+    const done = main(argv, { io, env, cwd: ws, makeContext: (c: ContextOptions) => ({ ...makeContext({ stdin: EMPTY_STDIN, ...c, now: () => new Date('2026-06-15T00:00:00.000Z') }), sourceDeps: deps, ...extra }) } as never) as Promise<number>;
     return { out, err, done };
   };
-  const run = async (argv: string[], exec?: GitExec): Promise<Result> => { const l = start(argv, exec), code = await l.done; return { code, out: l.out.flatMap((x) => x.split('\n')), err: l.err, data: argv.includes('--json') ? (JSON.parse(l.out.join('\n')) as { data: Json }).data : {} }; };
+  const run = async (argv: string[], exec?: GitExec, extra?: Json): Promise<Result> => { const l = start(argv, exec, extra), code = await l.done; return { code, out: l.out.flatMap((x) => x.split('\n')), err: l.err, data: argv.includes('--json') ? (JSON.parse(l.out.join('\n')) as { data: Json }).data : {} }; };
   assert.equal((await run(['setup', 'init'])).code, 0);
   const dir = path.join(ws, '.plangraph'), cfg = path.join(dir, 'config.json');
   fs.writeFileSync(cfg, `${JSON.stringify({ ...JSON.parse(fs.readFileSync(cfg, 'utf8')), sources: { git: {} } }, null, 2)}\n`);

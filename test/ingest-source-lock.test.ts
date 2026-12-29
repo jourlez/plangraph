@@ -166,3 +166,14 @@ test('the lock holder is this process: acquireLock and the command agree on the 
   { using _held = acquireLock(s.lock); assert.equal((await s.run(['ingest', 'source', 'git', '--no-wait'])).code, 4); }
   assert.equal((await s.run(['ingest', 'source', 'git', '--no-wait'])).code, 0);
 });
+
+test('the wait for another run has an end: exit 4 that names the lock file, and nothing is read', async () => {
+  const s = await space(1);
+  fs.mkdirSync(path.dirname(s.lock), { recursive: true });
+  using _held = acquireLock(s.lock); // held by this process: alive, like a pid that another program has taken over
+  const before = s.calls.length;
+  const r = await s.run(['ingest', 'source', 'git'], undefined, { runLockMaxWaitMs: 0 });
+  assert.equal(r.code, 4, r.err.join('\n'));
+  assert.match(r.err.join('\n'), /gave up after waiting 0 minutes, nothing was read; its lock file is /);
+  assert.equal(s.calls.length, before);
+});

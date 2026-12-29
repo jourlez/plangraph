@@ -7,6 +7,7 @@ import { newestObs, sysName } from './tracker-obs.ts';
 import { closedTasks } from './done-source.ts';
 import { linkReport } from './check-links.ts';
 import { fenceBlock, usage } from './shared.ts';
+import { planOf } from './plan-slots.ts';
 import type { Ctx } from '../context.ts';
 
 type Rec = Record<string, unknown>;
@@ -32,11 +33,11 @@ async function conformanceInput(ctx: Ctx, wantReq: boolean): Promise<ConfInput> 
   const sched = new Map<string, { owner: string | null; sprint: number | null }>();
   for (const r of d.all(`SELECT "key", owner, sprint FROM schedule WHERE version='current'`) as Rec[]) sched.set(String(r.key), { owner: str(r.owner) || null, sprint: typeof r.sprint === 'number' ? r.sprint : null });
   const refs = new Map<string, { plan: string | null; files: number }>();
-  const noFilesOf = new Map<string, string>();
+  const noFilesOf = new Map<string, string>(), own = planOf(ctx); // a ticket may name a second plan document (`record link plan`): the rules count its own
   for (const r of d.all('SELECT "key", plans, files, extra FROM ref') as Rec[]) {
     let plan: string | null = null, files = 0;
     try { const x = JSON.parse(String(r.extra ?? '{}')) as Rec; if (typeof x.nofiles === 'string') noFilesOf.set(String(r.key), x.nofiles); } catch { /* no marker */ }
-    try { const p = JSON.parse(String(r.plans ?? '[]')) as Array<Rec>; plan = typeof p[0]?.plan === 'string' ? p[0].plan : null; } catch { /* none */ }
+    try { const p = JSON.parse(String(r.plans ?? '[]')) as Array<Rec>; plan = own.get(String(r.key)) ?? (typeof p[0]?.plan === 'string' ? p[0].plan : null); } catch { /* none */ }
     try { files = Object.keys(JSON.parse(String(r.files ?? '{}')) as Rec).length; } catch { /* none */ }
     refs.set(String(r.key), { plan, files });
   }

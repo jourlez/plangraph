@@ -48,7 +48,7 @@ const MARKS = 'source-watermarks.json', IDENTITIES = 'source-identities.json';
 const UNIT = /^[\x20-\x7e]{1,300}$/;
 const MAX_CACHE = 256 * 1024 * 1024;
 const MAX_ERRORS_SHOWN = 10;
-const RUN_LOCK = 'ingest-source.lock', RUN_LOCK_POLL_MS = 500;
+const RUN_LOCK = 'ingest-source.lock', RUN_LOCK_POLL_MS = 500, RUN_LOCK_MAX_WAIT_MS = 3_600_000;
 const HELD = /^could not take lock [\w.-]+: locked(?: by pid (\d+))?$/;
 
 /** The run lock (one `ingest source` writes a graph at a time), taken before the caches are read and released when the command returns or throws. While another run holds it this one
@@ -56,6 +56,8 @@ const HELD = /^could not take lock [\w.-]+: locked(?: by pid (\d+))?$/;
 async function takeRunLock(ctx: Ctx, wait: boolean): Promise<Disposable> {
   const base = path.join(ctx.dir, '.txn'), file = path.join(base, RUN_LOCK);
   fs.mkdirSync(base, { recursive: true });
+  // a lock whose pid was given to another program looks held for good: the wait has an end
+  const limit = (ctx as Ctx & { runLockMaxWaitMs?: number }).runLockMaxWaitMs ?? RUN_LOCK_MAX_WAIT_MS, start = Date.now(); // runLockMaxWaitMs: a test seam, never set by the shell
   for (let said = ''; ; ) {
     try { return acquireLock(file, { retries: 5, waitMs: 20 }); } catch (e) {
       const m = e instanceof Error ? HELD.exec(e.message) : null;
@@ -64,6 +66,7 @@ async function takeRunLock(ctx: Ctx, wait: boolean): Promise<Disposable> {
       const who = gone ? `an earlier ingest source run (pid ${m[1]}) ended without releasing its lock` : `another ingest source run${m[1] ? ` (pid ${m[1]})` : ''} is writing this graph`;
       // the lock file is in the message, not in the hint: a hint is cut at 200 characters, which can cut the path
       if (!wait) throw new PlangraphError('REFUSED', `${who}: nothing was read; its lock file is ${lock}`, { hint: gone ? 'run it again in 30 seconds, or without --no-wait: the lock is taken over once it is 30 seconds old' : 'run it again without --no-wait to wait for that run; if no such run exists, remove its lock file' });
+      if (Date.now() - start >= limit) throw new PlangraphError('REFUSED', `${who}: gave up after waiting ${Math.round(limit / 60_000)} minutes, nothing was read; its lock file is ${lock}`, { hint: 'if no such run exists, remove its lock file and run it again' });
       if (said !== who) { said = who; ctx.io.err(gone ? `${who}: waiting until the lock is 30 seconds old, then taking it over; its lock file is ${lock}` : `${who}: waiting for it to finish (--no-wait stops instead); its lock file is ${lock} (remove it only when no such run exists)`); }
       await new Promise((r) => setTimeout(r, RUN_LOCK_POLL_MS));
     }

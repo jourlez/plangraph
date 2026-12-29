@@ -48,6 +48,21 @@ function remap(v: Json, map: ReadonlyMap<string, string>): { value: Json; change
   return { value: v, changed: false };
 }
 
+/** The ids of `wanted` that a live row of a history kind (but `person` and `source_run`) still names. It stops reading once all are found. */
+export function namedPeople(ctx: HistoryCtx, wanted: ReadonlySet<string>): Set<string> {
+  const found = new Set<string>();
+  const walk = (v: Json): void => {
+    if (typeof v === 'string') { if (wanted.has(v)) found.add(v); return; }
+    if (v !== null && typeof v === 'object') for (const x of Object.values(v)) walk(x);
+  };
+  const first = ['deployment', 'pipeline_run']; // a source keeps only a recent part of these, so they are where an older person is named: read first
+  for (const kind of [...first, ...KIND_NAMES.filter((k) => !first.includes(k) && !SKIP_KINDS.has(k))]) {
+    if (found.size === wanted.size) break;
+    scanHistory(ctx, kind, (row: Row) => { if (row.gone === undefined || row.gone === null) walk(row); });
+  }
+  return found;
+}
+
 export interface RewriteResult { rows: number; edges: number }
 
 /** Rewrites every live row of every history kind (but `person` and `source_run`) that names a renamed person. `sink` must replace rows, not merge them (no `mergeKinds` for these kinds). */

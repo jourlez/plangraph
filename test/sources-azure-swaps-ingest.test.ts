@@ -161,3 +161,15 @@ test('a log that could not be read resolves nothing: the item of a swap that was
     assert.deepEqual(state(r).filter((x) => x.endsWith('open')), [], `${name}: the swap is placed now, and the log was read`);
   }
 });
+
+test('without the cache, a full read keeps a person only an older deployment row names, and no row is left naming a person who is gone', async () => {
+  const r = rig(byBen());
+  await r.go('2026-06-15T00:00:00.000Z');
+  const [id] = r.people();
+  r.w.events = []; // the service keeps its records for a while only; the row stays in the graph
+  r.kept.identity = emptyIdentityState(); r.kept.marks = null;
+  await r.go('2026-10-01T00:00:00.000Z', true);
+  await r.go('2026-10-02T00:00:00.000Z', true);
+  assert.equal(r.rows('deployment')[0]?.author, id);
+  assert.deepEqual(r.people(), [id]);
+});

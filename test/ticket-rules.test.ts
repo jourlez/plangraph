@@ -23,6 +23,13 @@ test('ticketRules: the point limit, the first word, the forbidden words and patt
     'titles: A-5 "Fix the V2 reader" holds the word "v2", which may not appear in a title', 'titles: A-6 "Add 4.6.2 notes" holds a forbidden pattern'], 'banana does not hold the word Ana');
 });
 
+test('ticketRules: a leading ticket key is skipped for the verb, and except leaves the listed tickets out of every title rule', () => {
+  const cfg = { titles: { verbs: ['add'], forbid_words: ['Ana'], max_length: 40, except: ['A-3', 'A-4', 'A-6'] } };
+  assert.deepEqual(lines(cfg, T('A-1', 'SE-355 Add the export'), T('A-2', 'TMP-A10: Export the rows'), T('A-3', 'Export the columns'), T('A-4', 'Show what Ana found'), T('A-5', 'AES keys are rotated'), T('A-6', 'Add the export of every row of every table there is.')), [
+    'titles: A-2 "TMP-A10: Export the rows" starts with "export", not a listed verb',
+    'titles: A-5 "AES keys are rotated" starts with "aes", not a listed verb']);
+});
+
 const task = (n: number, title: string, points: number, slot: string): string => `### Task ${n}: ${title}\n\n${slot}Points: ${points}\n\n**Interfaces:**\n- Consumes: none\n- Produces: nothing\n\n- [ ] **Step 1: x**\n\n`;
 const SLOT = '**Assignee:** Ana\n**Sprint:** 1\n';
 

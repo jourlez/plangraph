@@ -30,7 +30,7 @@ test('LINK_MISSING_NODE: a link endpoint that is no node; implicit nodes, open i
 
 test('XREF_MISSING_NODE and XREF_DUPLICATE', () => {
   const x = (id: string, xid = 'ABC-1') => ({ type: 'ticket', id, sys: 'jira:acme', xid }) as GraphFiles['xrefs'][number];
-  assert.deepEqual(lines({ xrefs: [x('T-9')] }), ['error: XREF_MISSING_NODE xrefs.jsonl: ticket T-9 is not a node (xref jira:acme ABC-1)']);
+  assert.deepEqual(lines({ xrefs: [x('T-9')] }), ['error: XREF_MISSING_NODE xrefs.jsonl: ticket T-9 is not a node (xref jira:acme ABC-1); if the task is gone for good: plangraph record drop T-9 --reason TEXT (keeps this row, --undo reverses it); if it left its plan by mistake, put it back and run plangraph ingest plan']);
   assert.deepEqual(lines({ xrefs: [x('T-1'), x('J-1')] }), ['error: XREF_DUPLICATE xrefs.jsonl: jira:acme ABC-1 is on 2 ticket nodes (J-1, T-1); keep one row, then run plangraph maintain build']);
   assert.deepEqual(lines({ xrefs: [x('T-1'), x('T-1', 'ABC-2')] }), []);
 });

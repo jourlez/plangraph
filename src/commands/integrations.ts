@@ -129,16 +129,20 @@ function applyRenumber(ctx: Ctx, SP: typeof import('../../lib/integrations/super
   try { rekey(ctx.dir, map, { alias: false }); } catch (e) { if (e instanceof RekeyError) throw usage(oneLine(e.message, 200)); throw e; }
   ctx.io.out(`renumbered ${map.size} task${map.size === 1 ? '' : 's'} of ${oneLine(epic, 120)}`);
 }
-function siblingPlan(ctx: Ctx, slug: string, rel: string, refs: readonly Rec[]): void {
+/** Whether a plan path gives this key slug. A file name that cannot be a key has no slug. */
+const ofSlug = (slugOf: (plan: string) => string, slug: string) => (plan: string): boolean => { try { return slugOf(plan) === slug; } catch { return false; } };
+/** Refuses a plan whose tasks another file of the same key slug already holds. A ticket may also name plans of other slugs (`record link plan`): beside the ticket's own document such an entry is a link,
+ *  not a rival. The epic row never names a document of its own, so only a plan of its slug counts there. A ticket without a document of its slug (`record rename`) keeps every entry as its own. */
+function siblingPlan(ctx: Ctx, slug: string, rel: string, refs: readonly Rec[], slugOf: (plan: string) => string): void {
   const epic = `sp:${slug}`, here = normalized(rel);
   const real = (p: string): string | null => { try { return fs.realpathSync.native(path.resolve(ctx.root, checkRepoPath(p))); } catch { return null; } };
-  const mine = real(rel);
+  const mine = real(rel), own = ofSlug(slugOf, slug);
   for (const r of refs) {
     const k = String(r.key);
     if (k !== epic && !k.startsWith(`${epic}/`) || !Array.isArray(r.plans)) continue;
-    for (const e of r.plans as Array<{ plan?: unknown } | null>) {
-      const other = typeof e?.plan === 'string' ? e.plan : '';
-      if (!other || normalized(other) === here) continue;
+    const named = (r.plans as Array<{ plan?: unknown } | null>).map((e) => (typeof e?.plan === 'string' ? e.plan : '')), linksOthers = k === epic || named.some(own);
+    for (const other of named) {
+      if (!other || normalized(other) === here || linksOthers && !own(other)) continue;
       const o = real(other);
       if (o !== null && o !== mine) throw new PlangraphError('DATA', `plan ${oneLine(rel, 120)} and the ingested plan ${oneLine(other, 120)} have one file name, so one key slug (${oneLine(epic, 60)}): ingesting it would overwrite the other's tasks. Keep one store per repository, give one of the plans another file name, or remove the other copy; nothing was written`);
     }
@@ -208,8 +212,8 @@ async function spIngestOne(ctx: Ctx, args: IngestArgs, again?: Set<string>): Pro
     if (sprintArg !== undefined && !/^\d{1,4}$/.test(sprintArg)) throw usage('--sprint needs a whole number');
     const names: Record<'tickets' | 'edges' | 'findings' | 'refs' | 'schedule' | 'links' | 'xrefs', Kind> = { tickets: 'ticket', edges: 'edge', findings: 'finding', refs: 'ref', schedule: 'schedule', links: 'link', xrefs: 'xref' };
     const existing = Object.fromEntries(Object.entries(names).map(([k, kind]) => [k, spReadTarget(ctx, kind)]));
-    siblingPlan(ctx, parsed.slug, plan.rel, existing.refs as Rec[]);
-    const gone = (epic: string): boolean => { const ps = (existing.refs as Rec[]).filter((r) => String(r.key) === epic || String(r.key).startsWith(`${epic}/`)).flatMap((r) => (Array.isArray(r.plans) ? (r.plans as Array<{ plan?: unknown }>) : [])).map((p) => String(p?.plan ?? '')).filter(Boolean); return ps.length > 0 && ps.every((p) => !fs.existsSync(path.resolve(ctx.root, p))); };
+    siblingPlan(ctx, parsed.slug, plan.rel, existing.refs as Rec[], SP.planSlugOf);
+    const gone = (epic: string): boolean => { const ps = (existing.refs as Rec[]).filter((r) => String(r.key) === epic || String(r.key).startsWith(`${epic}/`)).flatMap((r) => (Array.isArray(r.plans) ? (r.plans as Array<{ plan?: unknown }>) : [])).map((p) => String(p?.plan ?? '')).filter(Boolean), own = ps.filter(ofSlug(SP.planSlugOf, epic.slice(3))); return ps.length > 0 && (own.length ? own : ps).every((p) => !fs.existsSync(path.resolve(ctx.root, p))); };
     const sus = SP.findRenamedPlan(parsed, existing.tickets as Rec[], gone);
     if (sus) throw new PlangraphError('DATA', `${oneLine(parsed.slug, 60)}: ${sus.matched} of ${sus.total} task titles match ${oneLine(sus.epic, 120)}, whose plan file is gone (renamed?)`, { hint: 're-run with --was PATH_OF_THE_OLD_FILE to keep its tickets, or restore that file to keep both plans' });
     const r = SP.ingestPlan({ plan: parsed, ledger, existing: { ...existing, repos: spRead(ctx, 'repo'), marks: (await import('../../lib/plan-marks.ts')).marksOf(spRead(ctx, 'meta')) }, reassign: Boolean(v.reassign), owner, sprint: sprintArg !== undefined ? +sprintArg : undefined } as IngestOpts); // ingestPlan destructures owner and sprint without defaults: undefined and absent read the same
@@ -375,8 +379,7 @@ async function spSplit(ctx: Ctx, args: Args<{ from?: string; 'from-tracker'?: bo
       raw = built.items;
     } else { try { raw = JSON.parse(SP.readSpFile(spFile(ctx, v.from as string, 'split list').real, { max: 8 << 20 })); } catch { throw usage('--from needs a JSON list of {"task": "sp:SLUG/N", "parts": [{"title", "points", "jira"}]}'); } }
     if (!Array.isArray(raw)) throw usage('--from needs a JSON list');
-    const JIRA = /^[A-Z][A-Z0-9_]{0,23}-\d{1,9}$/, refs = spRead(ctx, 'ref'), planOf = new Map<string, string>();
-    for (const r of refs) { const p = Array.isArray(r.plans) ? (r.plans as Array<{ plan?: unknown; task?: unknown }>)[0] : undefined; if (p !== undefined && typeof p.plan === 'string') planOf.set(String(r.key), p.plan); }
+    const JIRA = /^[A-Z][A-Z0-9_]{0,23}-\d{1,9}$/, planOf = (await import('./plan-slots.ts')).planOf(ctx);
     const byPlan = new Map<string, Array<{ id: string; key: string; parts: Array<{ title: string; points: number | null; jira: string | null; steps?: [number, number] }> }>>();
     for (const it of raw as Rec[]) {
       const key = String(it.task ?? ''), plan = planOf.get(key), m = /^sp:[^/]+\/(.+)$/.exec(key);
@@ -432,8 +435,7 @@ async function spRetitle(ctx: Ctx, args: Args<{ from?: string; write?: boolean }
     const SP = await import('../../lib/integrations/superpowers.ts'), { retitlePlanText } = await import('../../lib/retitle-plan.ts');
     let raw: unknown; try { raw = JSON.parse(SP.readSpFile(spFile(ctx, v.from, 'title list').real, { max: 16 << 20 })); } catch { throw usage('--from needs a JSON object {"sp:SLUG/ID": "title"}'); }
     if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw usage('--from needs a JSON object {"sp:SLUG/ID": "title"}');
-    const planOf = new Map<string, string>();
-    for (const r of spRead(ctx, 'ref')) { const p = Array.isArray(r.plans) ? (r.plans as Array<{ plan?: unknown }>)[0] : undefined; if (p !== undefined && typeof p.plan === 'string') planOf.set(String(r.key), p.plan); }
+    const planOf = (await import('./plan-slots.ts')).planOf(ctx);
     const byPlan = new Map<string, Map<string, string>>();
     for (const [key, title] of Object.entries(raw as Rec)) {
       const plan = planOf.get(key), m = /^sp:[^/]+\/(.+)$/.exec(key);

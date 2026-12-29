@@ -4,6 +4,23 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [4.7.1] - 2026-12-29
+
+### Added
+
+- `conformance.titles.except`: ticket keys no title rule judges, so the rules can be switched on for new tickets without renaming old ones.
+
+### Fixed
+
+- The verb rule of `conformance.titles` reads the first word after a leading ticket key (`ABC-12 Add ...`); before, the key was read as the verb and every such title broke the rule.
+- `ingest source` waits at most 60 minutes for another run, then exits 4 and names the lock file. Before, a lock left by a run whose process id another program had since taken was waited on for ever.
+- `ingest plan` reads a plan again after `record link plan` linked one of its tickets to a second plan document. Before, it was refused as two files with one key slug. Two files that give one key slug are still refused.
+- A renamed plan file is detected (`--was`) also when one of its tickets is linked to a second plan that still exists. Before, it was ingested as a new plan and every task was there twice.
+- `record split`, `record retitle` and `check --conformance` take the plan document of a ticket that is linked to a second one from the ticket's own entry (the file whose name makes its key), not from the first entry. Before, they could rewrite or count the linked plan.
+- `ingest plan` of a graph with flow events no longer stops with `the index is stale` on a plan that marks a task removed, cancelled or parked, or brings one back, after that plan or an earlier one of the folder changed the text.
+- A task that left its plan document with xrefs or links recorded for it no longer leaves `check` failing for good: `record drop KEY --reason TEXT` takes such a key and keeps the rows on a tombstone (`--undo` reverses it), and the `XREF_MISSING_NODE` and `LINK_MISSING_NODE` lines of a ticket name the command. `ingest plan` deletes none of those rows.
+- `ingest source` does not mark a person gone while a history row still names them. Before, after the identity cache was lost, a full read marked gone the people named only by deployments or pipeline runs the service no longer lists.
+
 ## [4.7.0] - 2026-12-28
 
 ### Added

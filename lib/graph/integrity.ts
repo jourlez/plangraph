@@ -48,10 +48,11 @@ export function integrity(files: GraphFiles, v1: ModelRecords, items: readonly O
   const out: IntegrityViolation[] = [], nodes = nodeSet(files, v1, items);
   const put = (code: IntegrityCode, file: string, detail: string, warning = false) => out.push({ code, file, line: null, detail, warning });
   const known = (type: string, id: string): boolean => EXT_TYPE_RE.test(type) || nodes.has(`${type}\0${id}`); // an extension type is opaque: never missing
-  for (const l of files.links) for (const [id, type] of [[l.from, l.from_type], [l.to, l.to_type]] as const) if (!known(type, id)) put('LINK_MISSING_NODE', 'links.jsonl', `${s(type, 40)} ${s(id)} is not a node (link ${s(l.from)} ${s(l.rel, 40)} ${s(l.to)})`);
+  const fix = (type: string, id: string): string => (type === 'ticket' ? `; if the task is gone for good: plangraph record drop ${s(id, 120)} --reason TEXT (keeps this row, --undo reverses it); if it left its plan by mistake, put it back and run plangraph ingest plan` : '');
+  for (const l of files.links) for (const [id, type] of [[l.from, l.from_type], [l.to, l.to_type]] as const) if (!known(type, id)) put('LINK_MISSING_NODE', 'links.jsonl', `${s(type, 40)} ${s(id)} is not a node (link ${s(l.from)} ${s(l.rel, 40)} ${s(l.to)})${fix(type, id)}`);
   const byXid = new Map<string, Set<string>>();
   for (const x of files.xrefs) {
-    if (!known(x.type, x.id)) put('XREF_MISSING_NODE', 'xrefs.jsonl', `${s(x.type, 40)} ${s(x.id)} is not a node (xref ${s(x.sys, 60)} ${s(x.xid)})`);
+    if (!known(x.type, x.id)) put('XREF_MISSING_NODE', 'xrefs.jsonl', `${s(x.type, 40)} ${s(x.id)} is not a node (xref ${s(x.sys, 60)} ${s(x.xid)})${fix(x.type, x.id)}`);
     const k = `${x.type}\0${x.sys}\0${x.xid}`;
     (byXid.get(k) ?? byXid.set(k, new Set()).get(k) as Set<string>).add(x.id);
   }

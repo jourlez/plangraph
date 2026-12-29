@@ -58,15 +58,15 @@ export function resolveTask(ctx: Ctx, model: Model, raw: string): string {
   return r.key;
 }
 
-/** What flow events say about tasks: `done`, or held (claimed, in_progress, in_review) with the actor of the event that put it there. Other states are absent. */
-export function flowMarks(ctx: Ctx, keys: readonly string[]): Map<string, { state: string; by: string }> {
+/** What flow events say about tasks: `done`, or held (claimed, in_progress, in_review) with the actor of the event that put it there. Other states are absent.  `model`: pass one built from the text when this run already wrote plan text, which leaves the index stale. */
+export function flowMarks(ctx: Ctx, keys: readonly string[], model?: Model): Map<string, { state: string; by: string }> {
   const out = new Map<string, { state: string; by: string }>();
   if (!keys.length) return out;
   needBrain(ctx);
   // the events are the only extra a mark needs: loading them all (loadExtras) parses every node file, on a large plan seconds per command
   const events = readEvents(ctx.dir).map((e) => ({ ...e, evidence: Array.isArray(e.evidence) ? e.evidence.filter((x): x is string => typeof x === 'string') : [] }));
   if (!events.length) return out;
-  const st = deriveAll(keys, events, depsFromModel(modelFromDb(ctx)));
+  const st = deriveAll(keys, events, depsFromModel(model ?? modelFromDb(ctx)));
   for (const k of keys) {
     const state = st.get(k)?.state;
     if (state !== 'done' && state !== 'claimed' && state !== 'in_progress' && state !== 'in_review') continue;

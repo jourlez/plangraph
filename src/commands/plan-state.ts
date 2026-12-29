@@ -31,8 +31,8 @@ export function applyPlanStates(ctx: Ctx, states: ReadonlyArray<{ key: string } 
   const meta = store.readKind('meta', { defaults: false }) as Row[], marks = marksOf(meta), nextMarks = new Map(marks);
   const xrefs = store.readKind('xref', { defaults: false }) as Row[], tracked = new Map(xrefs.filter((x) => String(x.sys).split(':')[0] === 'jira').map((x) => [String(x.xid), String(x.id)]));
   const cur = new Map(sched.filter(isCurrent).map((r) => [String(r.key), r])), live = new Map(tickets.map((t) => [String(t.key), t])), byKey = new Map(refs.map((r) => [String(r.key), r]));
-  const model = buildModel({ tickets: withDerivedStatus(ctx.dir, store, tickets as Array<Row & { key: string }>, closedStatuses(ctx.config())) as never, schedule: sched as never, config: ctx.config() });
-  const flow = flowMarks(ctx, states.map((s) => s.key));
+  const model = buildModel({ tickets: withDerivedStatus(ctx.dir, store, tickets as Array<Row & { key: string }>, closedStatuses(ctx.config())) as never, edges: edges as never, schedule: sched as never, config: ctx.config() });
+  const flow = flowMarks(ctx, states.map((s) => s.key), model); // the model of the text: this run wrote the plan, so the index may be stale
   const nextRefs = new Map(byKey), gone = new Set<string>(), back: Row[] = [], slots: Row[] = [], into = new Map<string, string>(), { ignored, left } = none;
   const stored = (k: string): boolean => live.has(k) || isDropped(byKey.get(k) ?? {});
   for (const s of states) {
