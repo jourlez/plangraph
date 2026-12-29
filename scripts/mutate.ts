@@ -99,7 +99,7 @@ const MUTATIONS: Array<[string, string, string, string[]]> = [
   // 1.0 store2: the entity store (pg format, nodes, check, resolve, batches, txn, layout)
   ["lib/store2/batches.ts", "const at = wall > latest ? wall : latest;", "const at = wall < latest ? wall : latest;", ["test/store2-batches.test.ts"]],
   ["lib/store2/batches.ts", "if (s.at === at && s.seq > seq) seq = s.seq;", "if (s.seq > seq) seq = s.seq;", ["test/store2-batches.test.ts"]],
-  ["lib/store2/batches.ts", "const seen = new Set<string>();\n  return all.filter(", "const seen = new Set<string>();\n  return all.filter((e) => true || ", ["test/store2-batches.test.ts"]],
+  ["lib/store2/batches.ts", "if (seen.has(k)) return false;", "", ["test/store2-batches.test.ts"]],
   ["lib/store2/batches.ts", "|| a.seq - b.seq ||", "|| b.seq - a.seq ||", ["test/store2-batches.test.ts"]],
   ["lib/store2/batches.ts", "if (!opts.ci && process.env.CI !== 'true') throw", "if (false) throw", ["test/store2-batches.test.ts"]],
   ["lib/store2/batches.ts", "if (fl.some((f) => f.bad.length || f.unreadable || f.rows.some((r) => !eventOk(f, r.row)))) {", "if (false) {", ["test/store2-batches.test.ts"]],
