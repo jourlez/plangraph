@@ -15,7 +15,7 @@ import { PlangraphError } from '../errors.ts';
 import { aliasSites, dataError, needBrain, precheckTargets, readJiraInput, readJsonInput, refuseWrite, usage } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
-import type { Observation, ObsRow } from '../../lib/graph/provider.ts';
+import type { ObsRow, ProviderGap } from '../../lib/graph/provider.ts';
 
 const IGNORE = 'cache/'; // the plan dir's .gitignore line that keeps every observation out of git
 
@@ -35,7 +35,7 @@ function ignoreCache(ctx: Ctx): void {
 }
 
 async function importCmd(ctx: Ctx, args: Args<{ sys?: string; tenant?: string; ledger?: string; source?: string; 'allow-duplicate'?: boolean }>): Promise<number> {
-  const { providerOf, MAX_INPUT_BYTES, MAX_OBSERVATIONS, OBS_COLUMNS, obsProblem, fingerprint } = await import('../../lib/graph/provider.ts');
+  const { providerOf, MAX_INPUT_BYTES, MAX_OBSERVATIONS, OBS_COLUMNS, obsProblem, fingerprint, olderThan } = await import('../../lib/graph/provider.ts');
   const v = args.values, files = args.positionals;
   if (!v.sys || !files.length) throw usage('usage: plangraph ingest saved --sys jira|sp|generic|github FILE... [--tenant ALIAS] [--ledger FILE]');
   const provider = providerOf(v.sys);
@@ -63,10 +63,16 @@ async function importCmd(ctx: Ctx, args: Args<{ sys?: string; tenant?: string; l
       else throw dataError('jira needs a tenant alias', 'plangraph ingest saved --sys jira FILE --tenant ALIAS (or set jira.tenant in config.json)');
     }
   }
-  const prev = new Map<string, Observation>([...old].map(([k, r]) => [k, r as unknown as Observation]));
+  const prev = new Map<string, ObsRow>([...old].map(([k, r]) => [k, r as unknown as ObsRow]));
+  const sites = v.sys === 'jira' ? aliasSites(ctx) : {}, mineSite = sites[tenant];
+  // the copy held under another alias of the same site is the copy of this issue too: the newer of the two is what the input is measured against
+  if (mineSite !== undefined) for (const r of old.values()) {
+    const row = r as unknown as ObsRow, k = `jira:${tenant}\0${row.xid}`, p = prev.get(k);
+    if (row.sys.startsWith('jira:') && row.sys !== `jira:${tenant}` && sites[row.sys.slice(5)] === mineSite && (p === undefined || olderThan(p.fields.updated, row.fields.updated))) prev.set(k, { ...row, sys: `jira:${tenant}`, links: row.links.map((l) => ({ ...l, sys: l.sys === row.sys ? `jira:${tenant}` : l.sys })) });
+  }
 
   const cwd = ctx.cwd as string; // makeContext always sets it
-  const fresh = new Map<string, ObsRow>(); let dropped = 0; const warnings: string[] = [];
+  const fresh = new Map<string, ObsRow>(); let dropped = 0, late = 0; const warnings: string[] = [], gaps = new Map<string, ProviderGap>(), open = new Map<string, readonly string[]>();
   for (const f of files) {
     const shown = oneLine(path.basename(String(f)), 80);
     let input: unknown;
@@ -82,18 +88,22 @@ async function importCmd(ctx: Ctx, args: Args<{ sys?: string; tenant?: string; l
       input = { name: inside ? path.relative(fs.realpathSync.native(ctx.root), fs.realpathSync.native(abs)).split(path.sep).join('/') : path.basename(abs), text: planText, ...(ledgerText !== undefined ? { ledger: ledgerText } : {}) };
     }
     let batch: ReturnType<typeof provider.normalize>;
-    try { batch = provider.normalize(input, { tenant, now: day, prev }); } catch (e) { throw dataError(`${shown}: ${oneError(e)}`); }
+    try { batch = provider.normalize(input, { tenant, now: day, prev, open }); } catch (e) { throw dataError(`${shown}: ${oneError(e)}`); }
     dropped += batch.dropped;
     for (const w of batch.warnings) warnings.push(w);
+    for (const g of batch.gaps ?? []) { const p = gaps.get(g.code); gaps.set(g.code, p ? { ...p, count: p.count + g.count } : g); }
+    late += batch.behind?.size ?? 0;
+    for (const [k, fields] of batch.open ?? []) open.set(k, fields);
     for (const o of batch.observations) {
-      if (v.source === undefined) { fresh.set(keyOf(o), { ...o, seen: day }); continue; }
+      // a row the input is older than was not seen today: it keeps its day; the next file is measured against what this one gave
+      if (v.source === undefined) { const k = keyOf(o), row = { ...o, seen: batch.behind?.has(o.xid) ? prev.get(k)?.seen ?? day : day }; fresh.set(k, row); if (v.sys === 'jira') prev.set(k, row); continue; }
       const fields = Object.fromEntries(Object.entries({ ...o.fields, source: v.source, fetched_at: day }).sort((a, b) => (a[0] < b[0] ? -1 : 1))); // the stamp: where the saved output came from and when (the injected clock)
       if (Object.keys(fields).length > MAX_FIELDS) { dropped++; continue; }
       fresh.set(keyOf(o), { ...o, fields, fp: fingerprint(o.type, fields, o.links), seen: day });
     }
     if (fresh.size > MAX_OBSERVATIONS) throw dataError(`more than ${MAX_OBSERVATIONS} observations`);
   }
-  if (!fresh.size) throw dataError(`no observation could be read from the input (${dropped} dropped)`);
+  if (!fresh.size && !late) throw dataError(`no observation could be read from the input (${dropped} dropped)`);
   for (const w of warnings.slice(0, 20)) ctx.io.err(`warning: ${oneLine(w, 160)}`);
 
   const merged = new Map<string, Record<string, unknown>>(old);
@@ -102,7 +112,7 @@ async function importCmd(ctx: Ctx, args: Args<{ sys?: string; tenant?: string; l
   // can share a key), and said below.
   const superseded = new Map<string, number>();
   if (v.sys === 'jira') {
-    const sites = aliasSites(ctx), mineSite = sites[tenant], xids = new Set([...fresh.values()].map((o) => String(o.xid)));
+    const xids = new Set([...fresh.values()].map((o) => String(o.xid)));
     if (mineSite !== undefined) for (const [k, r] of old) {
       const label = String(r.sys), alias = label.slice(5);
       if (label.startsWith('jira:') && label !== `jira:${tenant}` && sites[alias] === mineSite && xids.has(String(r.xid))) { merged.delete(k); superseded.set(label, (superseded.get(label) ?? 0) + 1); }
@@ -138,8 +148,10 @@ async function importCmd(ctx: Ctx, args: Args<{ sys?: string; tenant?: string; l
     }
     for (const [other, count] of [...elsewhere].sort().slice(0, 5)) ctx.io.out(`${count} of ${fresh.size} issue(s) are already in the cache under ${ident(other, 80)}; this import filed them under ${ident(mine, 80)} (${v.tenant !== undefined ? '--tenant' : 'jira.tenant in config.json'}), so the cache now holds them twice; ingest fetch files under the alias jira.tenant names; to update the rows already there run: plangraph ingest saved --sys jira FILE --tenant ${ident(other.slice(5), 60)}`);
   }
+  // what the input could not say, by name: nothing is left out silently (the texts are plangraph's own words, never text of the input)
+  for (const g of gaps.values()) ctx.io.out(`gap ${ident(g.code, 40)}${g.count ? ` (${g.count} issue${g.count === 1 ? '' : 's'})` : ''}: ${oneLine(g.text, 300)}`);
   ctx.io.out(`imported ${fresh.size} observation(s) from ${files.length} file(s) into cache/${v.sys}.jsonl (changed ${changed}, dropped ${dropped}); cache now ${merged.size}`);
-  ctx.io.data?.({ sys: v.sys, imported: fresh.size, changed, dropped, cache: merged.size }, { next: [] });
+  ctx.io.data?.({ sys: v.sys, imported: fresh.size, changed, dropped, cache: merged.size, ...(v.sys === 'jira' ? { gaps: [...gaps.values()] } : {}) }, { next: [] });
   return 0;
 }
 

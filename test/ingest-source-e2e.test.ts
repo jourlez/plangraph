@@ -156,9 +156,9 @@ test('row counts per kind', () => {
   assert.deepEqual(counts, {
     work_item: 61, work_item_detail: 61, sprint: 16, board: 2, release: 7, project: 3, workflow: 2, field: 30, // jira (project: two Jira, one Azure DevOps)
     repo: 4, commit_ref: 62, package: 4, doc: 10, // git and docs; the four repo rows are the Azure DevOps repositories, which the git lane shares
-    pull_request: 11, pipeline: 4, account: 3, resource: 18, // azure devops, azure
+    pull_request: 11, pipeline: 4, pipeline_run: 17, account: 3, resource: 18, deployment: 6, // azure devops, azure
     directory: 5, app_registration: 16, user_flow: 5, access_policy: 11, // entra
-    edge: 305, person: 7, open_item: 12, source_run: 6,
+    edge: 305, person: 7, open_item: 13, source_run: 6, // one open item more than before the deployment history: the author a record names by name alone is merged with the person of that name, and the merge is reported
   });
 });
 
@@ -271,6 +271,43 @@ test('--unit loads one unit of one source; an unknown unit is a usage error', as
   assert.match(bad.err.join('\n'), /no unit nope in any source/);
 });
 
+test('several --unit across sources in one run: one repository from the clone and its pull requests from Azure DevOps, without the list of every project', async () => {
+  const r = rig();
+  await ready(r);
+  r.calls.length = 0;
+  const res = await r.run(['ingest', 'source', 'all', '--unit', 'azure-devops/acme/platform/acme-api', '--unit', 'prs:platform/acme-api', '--json']);
+  assert.equal(res.code, 0, show(res));
+  assert.deepEqual((res.data.sources as Json[]).map((s) => [s.source, s.units.map((u: Json) => u.id)]), [['git', ['azure-devops/acme/platform/acme-api']], ['docs', ['azure-devops/acme/platform/acme-api']], ['ado', ['prs:platform/acme-api']]]);
+  assert.deepEqual(res.data.missing_units, []);
+  const ado = r.calls.filter((c) => c.startsWith('ado:acme '));
+  assert.equal(ado.includes('ado:acme /acme/_apis/projects'), false, 'the project list is not read for one repository');
+  assert.equal(ado.filter((c) => c.endsWith('/_apis/git/repositories')).length, 1);
+  assert.ok(r.live('pull_request').length > 0 && r.live('pull_request').every((p) => String(p.id).startsWith('azure-devops/acme/platform/acme-api#')));
+  assert.deepEqual([...new Set(r.live('commit_ref').map((c) => c.repo))], ['azure-devops/acme/platform/acme-api']);
+});
+
+test('--unit: a refused repository list is the error of the run (exit 1), never "no unit"; the other project named still loads', async () => {
+  const r = rig();
+  await ready(r);
+  r.worlds.ado.fail(/\/platform\/_apis\/git\/repositories(\?|$)/, 403);
+  const text = await r.run(['ingest', 'source', 'ado', '--unit', 'prs:platform/acme-api']);
+  assert.equal(text.code, 1, text.err.join('\n'));
+  assert.match(text.out.join('\n'), /prs:platform\/acme-api: the repository list: forbidden 403/);
+  assert.doesNotMatch([...text.out, ...text.err].join('\n'), /no unit/);
+  const res = await r.run(['ingest', 'source', 'ado', '--unit', 'prs:platform/acme-api', '--unit', 'project:platform', '--unit', 'project:nope', '--json']);
+  assert.equal(res.code, 1);
+  assert.deepEqual(res.data.missing_units, ['project:nope']);
+  assert.deepEqual((res.data.sources as Json[])[0]?.units.map((u: Json) => [u.id, u.errors]), [['project:platform', 0], ['prs:platform/acme-api', 1]]);
+  assert.equal(r.live('project').length, 1);
+  const dry = await r.run(['ingest', 'source', 'ado', '--unit', 'prs:platform/acme-api', '--dry-run']);
+  assert.equal(dry.code, 1);
+  assert.match(dry.out.join('\n'), /ado: could not plan prs:platform\/acme-api: the repository list: forbidden 403/);
+  const closed = rig({ trustAll: false });
+  await ready(closed);
+  const untrusted = await closed.run(['ingest', 'source', 'ado', '--unit', 'prs:platform/acme-api']);
+  assert.equal(untrusted.code, 4, 'a target that is not trusted says so, not that the unit is not there');
+});
+
 test('--root names the folder git and docs read instead of the workspace', async () => {
   const r = rig();
   await ready(r);
@@ -347,6 +384,40 @@ test('a failing source never stops the others: exit 1, its errors in the run row
   assert.match(coverage(r), /\| ado \| [^|]+\| [^|]+\| full \| failed \|/);
 });
 
+test('an empty Azure DevOps repository is a warning: exit 0, no error, one open item in the answer and in the coverage report; it closes after the first push', async () => {
+  const r = rig();
+  await ready(r);
+  const listed = (JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'fixtures/acme/ado/repositories.json'), 'utf8')) as { value: Json[] }).value;
+  const GUID = '00000000-0000-4000-8000-000000000000';
+  let pushed = false;
+  r.worlds.ado.override((u) => {
+    if (/_apis\/git\/repositories$/.test(u.pathname)) return { count: listed.length + 1, value: [...listed, { id: GUID, name: 'acme-empty', project: { name: 'platform' }, size: 0, isDisabled: false, ...(pushed ? { defaultBranch: 'refs/heads/main' } : {}) }] };
+    if (u.pathname.includes(`/${GUID}/pullrequests`)) return { count: 0, value: [] }; // what the service answers for a repository without a branch
+    if (u.pathname.includes(`/${GUID}/stats/branches`)) return pushed ? { count: 0, value: [] } : { __status: 400 }; // VS403403 on an empty repository
+    return undefined;
+  });
+  const res = await r.run(['ingest', 'source', 'ado', '--json']);
+  assert.equal(res.code, 0, show(res));
+  const d = res.data as Json, ado = (d.sources as Json[])[0] as Json;
+  assert.equal(d.failed, 0);
+  assert.deepEqual(ado.errors, []);
+  assert.equal(ado.open_items, 1);
+  assert.equal(ado.reconcile.ok, true);
+  const open = (): Json[] => r.live('open_item').filter((x) => x.status === 'open' && x.subject === 'azure-devops/acme/platform/acme-empty');
+  assert.deepEqual(open().map((x) => [x.class, x.text]), [['gap', 'The Azure DevOps repository has no branch, so nothing of its code can be read: nobody has pushed a branch to it (it may hold tags).']]);
+  assert.match(coverage(r), /azure-devops\/acme\/platform\/acme-empty/);
+  assert.match(coverage(r), /The Azure DevOps repository has no branch/);
+  assert.doesNotMatch(coverage(r), /\| ado \| [^|]+\| [^|]+\| [a-z]+ \| failed \|/);
+  assert.equal(r.live('repo').some((x) => x.id === 'azure-devops/acme/platform/acme-empty'), true, 'the repository is in the graph');
+  const text = await r.run(['ingest', 'source', 'ado', '--full']);
+  assert.equal(text.code, 0, show(text));
+  assert.match(show(text), /^ado: .*, 1 open item$/m);
+  assert.doesNotMatch(show(text), /error/);
+  pushed = true;
+  assert.equal((await r.run(['ingest', 'source', 'ado', '--full'])).code, 0);
+  assert.deepEqual(open(), [], 'the warning closes once the repository has a branch');
+});
+
 test('a source whose credential cannot be used is reported, not guessed: exit 3 alone, a failed source among all, exit 4 for an untrusted site', async () => {
   const r = rig();
   await ready(r);
@@ -381,7 +452,7 @@ test('--json carries the data envelope and `explain` knows the command', async (
   await ready(r);
   const res = await r.run(['ingest', 'source', 'git', '--json']);
   assert.equal(res.code, 0, show(res));
-  assert.deepEqual(Object.keys(res.data as Json).sort(), ['coverage', 'dry_run', 'failed', 'identity', 'planned', 'refusals', 'refused', 'skipped', 'sources', 'unchanged']);
+  assert.deepEqual(Object.keys(res.data as Json).sort(), ['coverage', 'dry_run', 'failed', 'identity', 'missing_units', 'planned', 'refusals', 'refused', 'skipped', 'sources', 'unchanged']);
   const explain = await r.run(['explain', 'ingest', 'source']);
   assert.equal(explain.code, 0, show(explain));
 });

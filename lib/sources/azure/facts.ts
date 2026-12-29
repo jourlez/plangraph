@@ -2,6 +2,7 @@
 // sums and repository references. Nothing here does I/O. Every value that can reach a row passes a whitelist: only fields named here are read,
 // so a field the service adds later (a key, a connection string) is never copied by accident.
 import { isTime } from '../../history/validate.ts';
+import { messageText } from './message.ts';
 
 export type Json = Record<string, unknown>;
 export const isObj = (v: unknown): v is Json => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -167,4 +168,110 @@ export function repoFromUrl(raw: string): RepoRef | null {
 export function defaultRepoId(r: RepoRef): string {
   const p = (s: string): string => s.trim().toLowerCase().replace(/\s+/g, '-');
   return r.host === 'azure-devops' ? `azure-devops/${p(r.org ?? '')}/${p(r.project ?? '')}/${p(r.repo)}` : `github/${p(r.org ?? '')}/${p(r.repo)}`;
+}
+
+// ---------------------------------------------------------------- deployment history (Microsoft.Web/sites/deployments)
+/** One record of an app's deployment history as the row needs it. `build` is set when the record's message is the JSON a pipeline task writes and names a build of an Azure DevOps organization. */
+export interface DeploymentFact {
+  native: string; at: string; finished?: string; tool?: string; state?: string; active?: boolean; status?: number; commit?: string; branch?: string; message?: string;
+  build?: { system: 'azure-devops'; org: string; project?: string; id: string; number?: string; release?: string };
+  author?: { name?: string; email?: string };
+}
+const PLAIN = /^[\x20-\x7e]+$/;
+const plain = (v: unknown, max: number): string | undefined => { const s = strOf(v); return s !== undefined && s.length <= max && PLAIN.test(s) ? s : undefined; };
+/** `N/A` is what the service writes when it knows no author. */
+const named = (v: unknown): string | undefined => { const s = strOf(v); return s === undefined || /^n\/a$/i.test(s) || s.length > 200 ? undefined : s; };
+const idText = (v: unknown): string | undefined => (typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? String(v) : typeof v === 'string' && /^[0-9]{1,18}$/.test(v) ? v : undefined);
+/** The organization a collection URL names: `https://dev.azure.com/<org>/` or `https://<org>.visualstudio.com/`. */
+function adoOrg(v: unknown): string | undefined {
+  let u: URL;
+  try { u = new URL(strOf(v) ?? ''); } catch { return undefined; }
+  if (u.protocol !== 'https:') return undefined;
+  const host = u.hostname.toLowerCase(), first = u.pathname.split('/').filter((s) => s !== '')[0], vs = /^([a-z0-9-]+)\.visualstudio\.com$/.exec(host);
+  const org = host === 'dev.azure.com' ? first : vs?.[1];
+  return org !== undefined && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(org) ? org : undefined;
+}
+/**
+ * One entry of `GET .../sites/{name}[/slots/{slot}]/deployments` as a fact, or undefined when it has no usable id or time. Only the fields named here are read.
+ * The message is JSON when a pipeline task wrote it (`commitId`, `buildId`, `buildNumber`, `releaseId`, `branch`, `collectionUrl`, `teamProjectName`); any other message is kept as text through `messageText` (credentials and addresses out, then cut); a structure that is not such an object is dropped.
+ */
+export function deploymentFact(item: unknown): DeploymentFact | undefined {
+  const p = isObj(item) && isObj(item.properties) ? item.properties : undefined;
+  if (!isObj(item) || p === undefined) return undefined;
+  const native = strOf(item.id)?.split('/').pop(), at = toTime(p.start_time) ?? toTime(p.received_time) ?? toTime(p.end_time);
+  if (native === undefined || !/^[A-Za-z0-9._-]{1,128}$/.test(native) || at === undefined) return undefined;
+  const out: DeploymentFact = { native, at };
+  const finished = toTime(p.end_time), tool = plain(p.deployer, 80), state = plain(p.provisioningState, 40);
+  if (finished !== undefined && finished >= at) out.finished = finished;
+  if (tool !== undefined) out.tool = tool;
+  if (state !== undefined) out.state = state;
+  if (typeof p.active === 'boolean') out.active = p.active;
+  if (typeof p.status === 'number' && Number.isSafeInteger(p.status)) out.status = p.status;
+  const name = named(p.author), mail = named(p.author_email);
+  if (name !== undefined || mail !== undefined) out.author = { ...(name !== undefined ? { name } : {}), ...(mail !== undefined && mail.includes('@') ? { email: mail } : {}) };
+  const raw = typeof p.message === 'string' ? p.message.trim() : '';
+  let m: unknown;
+  if (raw.startsWith('{')) { try { m = JSON.parse(raw); } catch { m = undefined; } }
+  if (isObj(m)) {
+    const sha = strOf(m.commitId)?.toLowerCase(), branch = plain(m.branch, 200), id = idText(m.buildId), org = adoOrg(m.collectionUrl);
+    if (sha !== undefined && /^[0-9a-f]{7,64}$/.test(sha)) out.commit = sha;
+    if (branch !== undefined) out.branch = branch.replace(/^refs\/heads\//, '');
+    if (id !== undefined && org !== undefined) {
+      const project = plain(m.teamProjectName, 64), number = plain(m.buildNumber, 80), release = idText(m.releaseId);
+      out.build = { system: 'azure-devops', org, ...(project !== undefined ? { project } : {}), id, ...(number !== undefined ? { number } : {}), ...(release !== undefined ? { release } : {}) };
+    }
+  } else { const text = messageText(raw); if (text !== undefined) out.message = text; }
+  return out;
+}
+
+// ---------------------------------------------------------------- slot swaps (the activity log: Microsoft.Insights/eventtypes/management)
+/** One finished slot swap as the row needs it. `source` and `target` are slot names, `production` for the app itself. `target` is absent when no event of the swap names it. */
+export interface SwapFact {
+  native: string; at: string; finished?: string;
+  /** the ARM id of the app, lower-case */
+  site: string;
+  source: string; target?: string;
+  /** who asked for the swap: a user name (an address) or, for a service principal or managed identity, its object id */
+  caller?: { email: string } | { id: string };
+}
+const SWAP_OP = /^microsoft\.web\/sites(?:\/slots)?\/slotsswap\/action$/i;
+const SWAP_SITE = /^(\/subscriptions\/[0-9a-f-]{36}\/resourcegroups\/[^/]{1,90}\/providers\/microsoft\.web\/sites\/[^/]{1,60})(?:\/slots\/([^/]{1,60}))?$/i;
+const SLOT_NAME = /^[A-Za-z0-9][A-Za-z0-9-]{0,58}$/;
+const SWAP_STATE = /\(Source slot: '([^']{1,60})'[^()]{0,200}\)\s*\(TargetSlot: '([^']{1,60})'/i;
+const SWAP_GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const slotName = (v: string | undefined): string | undefined => (v === undefined || !SLOT_NAME.test(v) ? undefined : /^production$/i.test(v) ? 'production' : v);
+const textOf = (v: unknown): string | undefined => (isObj(v) ? strOf(v.value) : undefined);
+/**
+ * The finished slot swaps in a list of activity log events (`GET .../providers/Microsoft.Insights/eventtypes/management/values`). The events of one swap share
+ * a correlation id: the request (`Microsoft.Web/sites/slots/slotsswap/action`: Started, Accepted, Succeeded, with the caller), and what the service did
+ * (`StartSlotWarmup`, `ApplySlotConfig`, `EndSlotWarmup`, `SlotsSwap`), whose message names both slots. A swap counts when one of its `slotsswap/action`
+ * events succeeded. The service also logs each swap a second time under another correlation id (`SwapWebSite`, no caller): that copy is not a
+ * `slotsswap/action` and is left out, so a swap is counted once. Only the fields named here are read.
+ */
+export function swapFacts(events: readonly unknown[]): SwapFact[] {
+  const groups = new Map<string, Json[]>();
+  for (const e of events) {
+    const c = isObj(e) ? strOf(e.correlationId) : undefined;
+    if (!isObj(e) || c === undefined || !/^[A-Za-z0-9-]{8,64}$/.test(c)) continue;
+    const l = groups.get(c.toLowerCase()) ?? []; l.push(e); groups.set(c.toLowerCase(), l);
+  }
+  const out: SwapFact[] = [];
+  for (const [native, es] of groups) {
+    const asked = es.filter((e) => SWAP_OP.test(textOf(e.operationName) ?? ''));
+    const done = asked.filter((e) => textOf(e.status) === 'Succeeded').map((e) => ({ at: toTime(e.eventTimestamp), id: SWAP_SITE.exec(strOf(e.resourceId) ?? '') })).filter((d) => d.at !== undefined && d.id !== null);
+    if (done.length === 0) continue;
+    const times = done.map((d) => d.at as string).sort(), at = times[0] as string, last = times.at(-1) as string, id = (done[0] as { id: RegExpExecArray }).id;
+    let source = slotName(id[2] ?? 'production'), target: string | undefined;
+    for (const e of es) {
+      const m = SWAP_STATE.exec((isObj(e.properties) ? strOf(e.properties.Message) ?? strOf(e.properties.message) : undefined) ?? '');
+      if (m === null) continue;
+      const s = slotName(m[1]), t = slotName(m[2]);
+      if (s !== undefined && t !== undefined) { source = s; target = t; break; }
+    }
+    if (source === undefined) continue;
+    const callers = asked.map((e) => strOf(e.caller)).filter((c): c is string => c !== undefined && c.length <= 200);
+    const user = callers.find((c) => EMAIL.test(c) && !/\s/.test(c)), app = callers.find((c) => SWAP_GUID.test(c));
+    out.push({ native, at, ...(last > at ? { finished: last } : {}), site: (id[1] as string).toLowerCase(), source, ...(target !== undefined ? { target } : {}), ...(user !== undefined ? { caller: { email: user } } : app !== undefined ? { caller: { id: app.toLowerCase() } } : {}) });
+  }
+  return out.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.native < b.native ? -1 : 1));
 }

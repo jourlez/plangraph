@@ -16,6 +16,8 @@ import { watermarkStore } from '../lib/sources/state.ts';
 import type { SourceRun } from '../lib/sources/port.ts';
 import { adoWorld, ctxFor } from './helpers/ado-world.ts';
 import { fakeArm } from './helpers/azure-arm-fake.ts';
+import type { FakeArm } from './helpers/azure-arm-fake.ts';
+import { swapArm } from './helpers/azure-swap-events.ts';
 import { memorySink } from './helpers/memory-sink.ts';
 import { acmeWorld } from './sources-entra-world.ts';
 import { acme, makeCtx } from './sources-git-kit.ts';
@@ -284,6 +286,27 @@ test('azure: a subscription id given in upper case still finds its proof', async
   assert.ok(asked.every((t) => t === `azure:${SUBS[0]}`));
 });
 
+test('azure: the swaps of an app are read from the watermark kept for it, the time a load answers is stored, and under --full the 90 days are read again', async () => {
+  const app = swapArm('shop'), key = `azure:${SUBS[0]}/shop:swaps`, unit = { id: SUBS[0] as string, label: 'x' };
+  const world = (): FakeArm => fakeArm({ override: { [`/subscriptions/${SUBS[0]}/resources`]: { value: [{ id: app, name: 'shop', type: 'Microsoft.Web/sites', kind: 'app' }, { id: `${app}/slots/staging`, name: 'shop/staging', type: 'Microsoft.Web/sites/slots', kind: 'app' }] }, [app.toLowerCase()]: { properties: { state: 'Running' } } } });
+  const since = (arm: FakeArm): string | undefined => /eventTimestamp ge '([^']+)'/.exec(new URL(arm.urls.find((u) => u.includes('/eventtypes/')) as string).searchParams.get('$filter') ?? '')?.[1];
+  const c = { now: () => new Date('2026-06-15T00:00:00.000Z'), person: () => 'person:x' };
+  const first = world(), marks = watermarkStore(null, { full: false });
+  const p = await ready(rig({ azure: { subscriptions: [SUBS[0] as string] } }, { marks }, { az: () => first }, [`azure:${SUBS[0]}`]).steps.azure);
+  const run = await p.source.load(unit, memorySink(), c);
+  assert.equal(since(first), '2026-03-17T01:00:00.000Z', 'no watermark: the 90 days the log keeps, less one hour');
+  assert.equal(marks.changed(), null, 'nothing is stored before the caller is told the unit loaded');
+  p.after?.(unit, run);
+  assert.deepEqual(marks.changed()?.marks, { [key]: '2026-06-15T00:00:00.000Z' });
+  assert.equal(p.isDelta(unit, run), false, 'the resource list is still read whole: the unit is never a delta');
+  const again = world(), later = { now: () => new Date('2026-06-20T00:00:00.000Z'), person: () => 'person:x' };
+  await (await ready(rig({ azure: { subscriptions: [SUBS[0] as string] } }, { marks }, { az: () => again }, [`azure:${SUBS[0]}`]).steps.azure)).source.load(unit, memorySink(), later);
+  assert.equal(since(again), '2026-06-14T00:00:00.000Z', 'one day before the stored time');
+  const whole = world(), kept = watermarkStore(marks.changed(), { full: true });
+  await (await ready(rig({ azure: { subscriptions: [SUBS[0] as string] } }, { marks: kept, full: true }, { az: () => whole }, [`azure:${SUBS[0]}`]).steps.azure)).source.load(unit, memorySink(), later);
+  assert.equal(since(whole), '2026-03-22T01:00:00.000Z', '--full ignores the watermark');
+});
+
 // ---------------------------------------------------------------------------------------------------------------- entra
 test('entra: only the trusted tenants are read, the others are refusals carried along; with none trusted the source is refused', async () => {
   const world = acmeWorld(), [t1, t2, t3] = world.tenants;
@@ -305,4 +328,17 @@ test('entra: only the trusted tenants are read, the others are refusals carried 
   assert.ok(run.fetched > 0, JSON.stringify(run.errors));
   assert.deepEqual([...new Set(asked)], [`entra:${(units[0] as { id: string }).id}`], 'the client of a tenant comes from the proof of that tenant');
   assert.deepEqual(units.map((u) => u.id).sort(), [t1?.tenant, t3?.tenant].sort(), 'the refused tenant is not a unit');
+});
+
+test('a source whose settings leave rows out says which filter does it; a query that only names the projects read leaves nothing out', async () => {
+  const jira = async (settings: SourcesSettings['jira'], alias?: string): Promise<string | undefined> => (await ready(rig({ jira: settings } as SourcesSettings, {}, { jira: async () => ({ client: doubleClient(jiraDouble()), tenant: 'acme', siteUrl: SITE, ...(alias !== undefined ? { jql: alias } : {}) }) }).steps.jira)).filter;
+  assert.equal(await jira({ projects: ['ACME'] }), undefined);
+  assert.equal(await jira({ projects: ['ACME'], jql: 'project = ACME' }), undefined);
+  assert.equal(await jira({}, 'project in (ACME, "WEB") ORDER BY key'), undefined);
+  assert.equal(await jira({ projects: ['ACME'], jql: 'cf[10045] = "Acme"' }), 'only the issues of sources.jira.jql are read');
+  assert.equal(await jira({ projects: ['ACME', 'WEB'], jql: 'project = ACME' }), 'only the issues of sources.jira.jql are read', 'nothing of WEB passes');
+  assert.equal(await jira({}, 'project = ACME AND created > -30d'), 'only the issues of the connected Jira query are read');
+  const github = async (since?: string): Promise<string | undefined> => (await ready(rig({ github: { repos: ['acme/api'], tokenEnv: 'T', ...(since !== undefined ? { since } : {}) } } as SourcesSettings, {}, { github: () => async () => { throw new Error('not read'); } }, ['github:acme/api']).steps.github)).filter;
+  assert.equal(await github(), undefined);
+  assert.equal(await github('2026-01-01'), 'only the pull requests updated since sources.github.since are read');
 });

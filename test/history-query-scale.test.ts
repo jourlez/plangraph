@@ -11,6 +11,7 @@ import type { IndexHandle } from '../src/db.ts';
 import { writeFormat, FORMAT_VERSION } from '../lib/store.ts';
 import { writeHistoryRows } from '../lib/history/shards.ts';
 import { coverage, find, impact, repoView, ticket, trace } from '../lib/history/query.ts';
+import { changes, lastRuns } from '../lib/history/query-changes.ts';
 import { ACCEPTANCE, chunks, repoId, scaled, SEEN } from './helpers/history-gen.ts';
 import type { Shape } from './helpers/history-gen.ts';
 
@@ -83,6 +84,17 @@ function checks(h: IndexHandle, shape: Shape): void {
   const c = timed(() => coverage(h));
   assert.equal(c.out.kinds.find((x) => x.kind === 'commit_ref')?.rows, Math.floor(shape.commits / shape.repos) * shape.repos);
   within('coverage', c.ms);
+  // the two history answers: every commit of a repo in one period (the widest question), and the last run of four sources
+  const perRepo = Math.floor(shape.commits / shape.repos);
+  const ch = timed(() => changes(h, R, { from: '2000-01-01T00:00:00', to: '2100-01-01T00:00:00', limit: 100 }));
+  assert.deepEqual([ch.out.found, ch.out.commits.total, ch.out.commits.items.length], [true, perRepo, Math.min(100, perRepo)]);
+  within('changes of a repo, every commit in the period', ch.ms);
+  const year = timed(() => changes(h, R, { from: '2021-01-01T00:00:00', to: '2022-01-01T00:00:00' }));
+  assert.ok(year.out.commits.total < perRepo && year.out.commits.items.every((x) => x.date.startsWith('2021-')));
+  within('changes of a repo, one year', year.ms);
+  const fr = timed(() => lastRuns(h, ['jira', 'git', 'ado', 'azure']));
+  assert.deepEqual(fr.out.map((x) => x.source), ['jira', 'git', 'ado', 'azure']);
+  within('lastRuns of four sources', fr.ms);
 }
 
 test('a tenth of the acceptance dataset: every query answers within its bounds', () => { checks(build(scaled(10)), scaled(10)); });

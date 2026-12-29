@@ -253,3 +253,48 @@ test('a dropped connection is tried twice more, a timeout is not', async () => {
   await assert.rejects(t.c.get('https://dev.azure.com/o/_apis/projects'), AzError);
   assert.equal(t.seen.length, 1);
 });
+
+test('the deployment history of an app and of a slot is one more read under the trusted subscription: GET only, the same host, and its neighbours that carry credentials stay refused', async () => {
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'az-deploy-')));
+  const env = { HOME: dir, PLANGRAPH_CONFIG_DIR: path.join(dir, 'cfg'), PATH: process.env.PATH ?? '' };
+  try {
+    trust(`azure:${SUB}`, env);
+    const urls: string[] = [], methods: string[] = [];
+    const fetchImpl = async (u: string, init: RequestInit): Promise<Response> => { urls.push(u); methods.push(String(init.method)); return json({ value: [] })(); };
+    const az = azRunner(proveTrusted(`azure:${SUB}`, env), { exec: async () => ({ stdout: TOKEN, stderr: '' }), env, fetchImpl, sleep: async () => {} });
+    const site = `https://management.azure.com/subscriptions/${SUB}/resourceGroups/rg-x/providers/Microsoft.Web/sites/shop`;
+    const allowed = [`${site}/deployments?api-version=2023-12-01`, `${site}/slots/staging/deployments?api-version=2023-12-01`, `${site}/deployments?api-version=2023-12-01&$skiptoken=abc`];
+    for (const u of allowed) assert.equal((await az.get(u)).status, 200, u);
+    assert.deepEqual(urls, allowed);
+    assert.deepEqual([...new Set(methods)], ['GET']);
+    for (const m of ['POST', 'PUT', 'DELETE', 'PATCH']) assert.equal(await codeOf(az.request(m, allowed[0] as string)), 'read_only', m);
+    assert.equal(await codeOf(az.get(allowed[0]!.replace(SUB, '00000000-0000-4000-8000-000000000000'))), 'out_of_scope', 'another subscription');
+    assert.equal(await codeOf(az.get(allowed[0]!.replace('management.azure.com', 'shop.scm.azurewebsites.net'))), 'bad_host', 'the deployment engine of the app itself is never contacted');
+    for (const secret of [`${site}/publishxml`, `${site}/config/publishingcredentials/list`, `${site}/config/appsettings/list`, `${site}/slots/staging/config/publishingcredentials`]) assert.equal(await codeOf(az.get(`${secret}?api-version=2023-12-01`)), 'secret_path', secret);
+    assert.equal(urls.length, allowed.length, 'nothing refused reached the network');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the activity log of a trusted subscription is one more read: GET only, the same host, the one path under the subscription, with a filter and a skip token as plain query text', async () => {
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'az-activity-')));
+  const env = { HOME: dir, PLANGRAPH_CONFIG_DIR: path.join(dir, 'cfg'), PATH: process.env.PATH ?? '' };
+  try {
+    trust(`azure:${SUB}`, env);
+    const urls: string[] = [], methods: string[] = [];
+    const fetchImpl = async (u: string, init: RequestInit): Promise<Response> => { urls.push(u); methods.push(String(init.method)); return json({ value: [] })(); };
+    const az = azRunner(proveTrusted(`azure:${SUB}`, env), { exec: async () => ({ stdout: TOKEN, stderr: '' }), env, fetchImpl, sleep: async () => {} });
+    const log = `https://management.azure.com/subscriptions/${SUB}/providers/Microsoft.Insights/eventtypes/management/values`;
+    const first = `${log}?api-version=2015-04-01&$filter=eventTimestamp%20ge%20'2026-03-17T01%3A00%3A00.000Z'%20and%20resourceUri%20eq%20'%2Fsubscriptions%2F${SUB}%2FresourceGroups%2Frg-x%2Fproviders%2FMicrosoft.Web%2Fsites%2Fshop'&$select=eventTimestamp,operationName,caller,resourceId,status,correlationId,properties`;
+    const allowed = [first, `${first}&$skipToken=2026-06-03T09%3A09%3A00%3Bp~2%3Aab-1`];
+    for (const u of allowed) assert.equal((await az.get(u)).status, 200, u);
+    assert.deepEqual(urls, allowed, 'sent as written: nothing is added, dropped or re-encoded');
+    assert.deepEqual([...new Set(methods)], ['GET']);
+    for (const m of ['POST', 'PUT', 'DELETE', 'PATCH']) assert.equal(await codeOf(az.request(m, first)), 'read_only', m);
+    assert.equal(await codeOf(az.get(first.replace(SUB, '00000000-0000-4000-8000-000000000000'))), 'out_of_scope', 'the log of another subscription');
+    assert.equal(await codeOf(az.get(first.replace(`/subscriptions/${SUB}`, ''))), 'out_of_scope', 'the log of the whole tenant');
+    assert.equal(await codeOf(az.get(first.replace('management.azure.com', 'api.loganalytics.io'))), 'bad_host', 'a log workspace is another host and is never contacted');
+    assert.equal(await codeOf(az.get(first.replace(/%20/g, ' '))), 'bad_url', 'a filter with a raw space is not sent');
+    assert.equal(await codeOf(az.get(`${first}&$skipToken=a;b`)), 'bad_url', 'a skip token is sent encoded or not at all');
+    assert.equal(urls.length, allowed.length, 'nothing refused reached the network');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

@@ -187,15 +187,15 @@ const damagedHistory = (v: ReadonlyArray<{ code: string; path: string }>): strin
  *  the problem cache when it is valid (lib/store2/problem-cache.ts), else are read now; the batch files are always read now. */
 export function problemFiles(root: string): number {
   const c = readProblemCache(root);
-  const bad = new Set<string>(c ? c.damaged : damagedNodePaths(root));
-  for (const p of damagedHistory(c ? c.hist : checkHistory(root))) bad.add(p);
+  const bad = new Set<string>(c.nodes ? c.nodes.damaged : damagedNodePaths(root));
+  for (const p of damagedHistory(c.hist ?? checkHistory(root))) bad.add(p);
   for (const v of checkBatches(root)) if (v.code === 'CONFLICT_MARKERS' || v.code === 'BAD_LINE') bad.add(v.path);
   return bad.size;
 }
 
-/** `maintain build`: scans the node files and the history shards now, keeps the result for `status` and `check` (lib/store2/problem-cache.ts) and returns the same count `problemFiles` gives. */
+/** `maintain build`: scans the node files and the history shards (each only when a file under its directory changed since the kept scan), keeps the result for `status` and `check` (lib/store2/problem-cache.ts) and returns the same count `problemFiles` gives. */
 export function buildProblemCache(root: string): number {
-  const c = writeProblemCache(root, () => ({ node: checkNodes(root), hist: checkHistory(root), damaged: damagedNodePaths(root) }));
+  const c = writeProblemCache(root, { nodes: () => ({ node: checkNodes(root), damaged: damagedNodePaths(root) }), hist: () => checkHistory(root) });
   const bad = new Set<string>(c.damaged);
   for (const p of damagedHistory(c.hist)) bad.add(p);
   for (const v of checkBatches(root)) if (v.code === 'CONFLICT_MARKERS' || v.code === 'BAD_LINE') bad.add(v.path);
@@ -208,9 +208,9 @@ export interface StoreProblem { code: string; path: string; line: number | null;
 /** Every violation of the entity store (node files and batch files), once each, sorted by path, line and code. */
 export function storeProblems(root: string): StoreProblem[] {
   const seen = new Set<string>(), out: StoreProblem[] = [];
-  const c = readProblemCache(root); // the node and history scans when still valid; the batch files are read now either way
-  const store = c ? sortViolations([...c.node, ...checkJsonlFiles(root)]) : checkStore(root);
-  for (const v of [...store, ...checkBatches(root), ...(c ? c.hist : checkHistory(root))]) {
+  const c = readProblemCache(root); // the node scan and the history scan, each when still valid; the batch files are read now either way
+  const store = c.nodes ? sortViolations([...c.nodes.node, ...checkJsonlFiles(root)]) : checkStore(root);
+  for (const v of [...store, ...checkBatches(root), ...(c.hist ?? checkHistory(root))]) {
     const line = v.line === 0 ? null : v.line, k = `${v.code}\u0000${v.path}\u0000${line}`;
     if (!seen.has(k)) { seen.add(k); out.push({ code: v.code, path: v.path, line, fix: v.fix, warning: WARNING_CODES.has(v.code) }); }
   }

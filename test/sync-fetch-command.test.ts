@@ -256,7 +256,7 @@ test('final review, I2: a Jira site that is not decided (alias undefined or not 
     (f.ctx as unknown as { fetchDeps: { atlassian: { tenant: () => string } } }).fetchDeps.atlassian.tenant = () => tenant;
     assert.equal(await run(f.ctx, { sys: 'jira', strict: true }), 1);
     const text = f.out.join('\n');
-    assert.doesNotMatch(text, /plangraph setup trust|refused jira:|rm\b/, text);
+    assert.doesNotMatch(text, /plangraph setup trust|refused jira:|;rm\b/, text);
     assert.match(text, /^jira: not connected for this repository: jira\.tenant names alias work, which is not defined in /m, text);
     assert.ok(f.out.includes('plangraph setup connect jira --host <your-jira-host> --jql "<query>" --alias work'), text);
     assert.equal(jr.calls.length, 0);

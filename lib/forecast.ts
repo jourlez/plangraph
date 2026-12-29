@@ -29,9 +29,9 @@ type Slot = { owner: string; sprint: number };
 /** planGraph's answer. */
 interface PlanGraph { keys: string[]; order: string[]; prod: Map<string, string[]>; sp: Map<string, number>; missingSp: number; points: number }
 /** simulatePlan options (forecast passes its own input through). */
-export interface SimOpts { doneKeys?: Iterable<string> | null; runs?: number; mode?: string; horizon?: number; seed?: number; L?: number; noise?: Pick<TicketModel, 'mu' | 'sp' | 'ss' | 'se'>; start?: number; block?: number | null; impute?: number }
+export interface SimOpts { doneKeys?: Iterable<string> | null; runs?: number; mode?: string; horizon?: number; seed?: number; L?: number; noise?: Pick<TicketModel, 'mu' | 'sp' | 'ss' | 'se'>; start?: number; block?: number | null; impute?: number; /** ticket key -> group (an epic): the result then carries the end sprint of each group per run */ groups?: ReadonlyMap<string, string> | undefined }
 /** simulatePlan's answer: end sprint per run (Infinity = not done within the horizon). */
-export interface SimResult { ends: number[]; planned: number; start: number; points: number; tickets: number; missingSp: number; L: number; mode: string }
+export interface SimResult { ends: number[]; planned: number; start: number; points: number; tickets: number; missingSp: number; L: number; mode: string; /** with opts.groups: group -> the sprint its last open ticket lands in, per run (Infinity = not within the horizon) */ groupEnds?: Map<string, number[]> }
 /** backtest options. */
 export interface BacktestOpts { horizon?: number; minTrain?: number; runs?: number; lastN?: number; seed?: number; block?: number | null | undefined }
 /** One method's backtest score. */
@@ -54,6 +54,8 @@ export interface ForecastInput {
   history?: readonly HistoryRecord[]; actuals?: readonly ActualRow[]; model?: Model | null; config?: PlanConfig; runs?: number; seed?: number; remaining?: number;
   block?: number | null; mode?: string; targets?: number[]; doneKeys?: Iterable<string> | null; horizon?: number; start?: number;
   sprints?: ReadonlyArray<{ n: unknown; end?: unknown }> | undefined; // the sprint table: when every row has a real end date, the text gains a calendar part
+  /** ticket key -> group (an epic): a full forecast then carries the finish percentiles of each group with open placed work, from the same runs as the plan's own */
+  groups?: ReadonlyMap<string, string> | undefined;
 }
 /** The probability of being done by one sprint; lo/hi only with n < 10 or a PRIOR-ONLY state. */
 interface ForecastProb { sprint: number; p: number; se: number; lo?: number; hi?: number }
@@ -61,6 +63,7 @@ interface ForecastProb { sprint: number; p: number; se: number; lo?: number; hi?
 interface ForecastFull {
   state: ForecastState; n: number; tag: string; planPoints: number | null; lastDone: number; probs: ForecastProb[]; percentiles: Record<string, number>; runs: number; step: number;
   block: number; mode: string; backtest: { k: number; n: number; ci: [number, number]; beats: boolean; passed: boolean }; reasons: string[]; text?: string; tokens?: number; unsized?: number; cause?: never;
+  /** with input groups: group -> its finish percentiles (the names of `percentiles`) */ groups?: Record<string, Record<string, number>>;
 }
 /** A refusal: no probability. */
 interface ForecastRefused {
@@ -307,16 +310,24 @@ export function simulatePlan(model: Model, records: readonly HistoryRecord[], op
     muAt[i] = mode === 'ticket' ? par.mu[sizeClass(spOf[i] as number)] as number : 0;
     const ps = g.prod.get(k) as string[]; prodAt[i] = ps.map((p) => pos.get(p) as number); prodGap[i] = ps.map((p) => linkGap(cfg as { handoff_delay?: unknown }, model.lags, k, p, String((model.sched.get(p) as Slot).owner) !== name)); // producers come first in g.order
   });
+  // groups (an epic per ticket): the last sprint of each group per run, read off the same placement. A run in which a ticket leaves the horizon has no end for the plan;
+  // the groups still need its later tickets, and those draw from `late`, a stream of their own: `rnd` is where it is without groups, so the plan's own answer is the same with and without groups
+  const gNames: string[] = [], gIdx = new Map<string, number>(), gOf = new Int32Array(n).fill(-1);
+  if (opts.groups) g.order.forEach((k, i) => { const name = opts.groups?.get(k); if (name === undefined) return; let x = gIdx.get(name); if (x === undefined) { x = gNames.length; gIdx.set(name, x); gNames.push(name); } gOf[i] = x; });
+  const gEnds = gNames.map(() => new Array<number>(runs)), gLast = new Float64Array(gNames.length);
   const at = new Float64Array(n), used: Float64Array[] = []; // used[owner][s - start]: the size already placed in a sprint (plain arrays: the keys are small whole numbers below the horizon)
   for (let i = 0; i < ids.size; i++) used.push(new Float64Array(H));
+  const late = rng((opts.seed ?? 1) ^ 0x5BD1E995); let src = rnd; const draw = (): number => src();
   for (let r = 0; r < runs; r++) {
-    const next = makeSeq(recs.length, L, rnd), ms: number[] = [], fac = makeFactors(par, rnd); let last = 0, dead = false;
+    src = rnd;
+    const next = makeSeq(recs.length, L, draw), ms: number[] = [], fac = makeFactors(par, draw); let last = 0, dead = false;
     for (let i = 0; i < used.length; i++) (used[i] as Float64Array).fill(0);
+    gLast.fill(0);
     for (let i = 0; i < n; i++) {
       const o = ownerOf[i], uo = used[ownerId[i] as number] as Float64Array, cap = capAt[i] as number, sp = spOf[i] as number, ps = prodAt[i] as number[], gaps = prodGap[i] as number[];
       let s = sprintOf[i] as number;
       for (let j = 0; j < ps.length; j++) { const q = at[ps[j] as number] as number; s = Math.max(s, q + (gaps[j] as number)); }
-      const e = mode === 'ticket' ? par.se * normal(rnd) : 0, mu = muAt[i] as number;
+      const e = mode === 'ticket' ? par.se * normal(draw) : 0, mu = muAt[i] as number;
       while (s < start + H) {
         const jx = s - start, u = uo[jx] as number, top = mode === 'ticket' ? sp * Math.exp(mu + fac.person(o) + fac.sprint(s) + e) : sp; // the factors draw before the ratio does, as the draw order of a seed is part of the output
         while (ms.length <= jx) ms.push(ratio[next()] as number); // m(s): unchecked, with no history next() is NaN and the sizes are NaN (pre-existing); forecast passes >= 5 records
@@ -324,12 +335,15 @@ export function simulatePlan(model: Model, records: readonly HistoryRecord[], op
         if (u === 0 || u + z <= cap) { uo[jx] = u + z; break; }
         s++;
       }
-      if (s >= start + H) { dead = true; break; }
+      const gi = gOf[i] as number;
+      if (s >= start + H) { dead = true; if (gEnds.length === 0) break; src = late; s = Infinity; } // did not land: neither its group nor a ticket that waits for it ends within the horizon
       at[i] = s; if (s > last) last = s;
+      if (gi >= 0 && s > (gLast[gi] as number)) gLast[gi] = s;
     }
     ends[r] = dead ? Infinity : last;
+    for (let x = 0; x < gEnds.length; x++) (gEnds[x] as number[])[r] = gLast[x] as number;
   }
-  return { ends, planned, start, points: g.points, tickets: g.keys.length, missingSp: g.missingSp, L, mode };
+  return { ends, planned, start, points: g.points, tickets: g.keys.length, missingSp: g.missingSp, L, mode, ...(opts.groups ? { groupEnds: new Map(gNames.map((name, x) => [name, gEnds[x] as number[]])) } : {}) };
 }
 
 // ---------- backtest ----------
@@ -414,8 +428,8 @@ export function forecast(inp: ForecastInput = {}): ForecastResult {
   const bt = backtest(a.records, { runs: Math.min(runs, 1000), seed, block: inp.block }), state = decideState(a, bt), n = a.n, step = n < 20 ? 10 : 5;
   const L = chooseBlock(a.records.map((r) => r.done), inp).L, rnd = rng(seed);
   const noise = fitTicketModel(actuals), useTicket = (inp.mode || (actuals.length >= 15 ? 'ticket' : 'capacity')) === 'ticket';
-  const sim = (recs: readonly HistoryRecord[]): { ends: number[]; start: number; planned?: number } => (model ? simulatePlan(model, recs, { ...inp, runs, seed, L, mode: useTicket ? 'ticket' : 'capacity', noise }) : { ends: simulateFinish(recs as DoneRecord[], R as number, runs, rnd, L).map((k) => (a.records[a.records.length - 1] as DoneRecord).sprint + k), start: (a.records[a.records.length - 1] as DoneRecord).sprint + 1 }); // usable records; without a model R is the flat remaining work; a.n >= 5 (refused above)
-  const main = sim(a.records), ends = main.ends.slice().sort((x, y) => x - y);
+  const sim = (recs: readonly HistoryRecord[], groups?: ReadonlyMap<string, string>): { ends: number[]; start: number; planned?: number; groupEnds?: Map<string, number[]> } => (model ? simulatePlan(model, recs, { ...inp, groups, runs, seed, L, mode: useTicket ? 'ticket' : 'capacity', noise }) : { ends: simulateFinish(recs as DoneRecord[], R as number, runs, rnd, L).map((k) => (a.records[a.records.length - 1] as DoneRecord).sprint + k), start: (a.records[a.records.length - 1] as DoneRecord).sprint + 1 }); // usable records; without a model R is the flat remaining work; a.n >= 5 (refused above)
+  const main = sim(a.records, inp.groups), ends = main.ends.slice().sort((x, y) => x - y);
   const cdf = (s: number) => { let c = 0; for (const e of ends) if (e <= s) c++; return c / ends.length; };
   const lastDone = (a.records[a.records.length - 1] as DoneRecord).sprint, med = quantile(ends, 0.5), pl = model ? main.planned as number : med; // simulatePlan always sets planned; a.n >= 5 (refused above)
   const targets = inp.targets || (Number.isFinite(pl) ? [pl, pl + 1] : []);
@@ -428,13 +442,14 @@ export function forecast(inp: ForecastInput = {}): ForecastResult {
   if (model && unsized > 0) { // some sizes are the median: show the range between the smallest and the largest known size for them
     const known = [...(g as PlanGraph).keys].map((k) => model.tickets.get(k)?.sp).filter((x): x is number => isNum(x) && x > 0), lo_ = Math.min(...known), hi_ = Math.max(...known);
     for (const x of probs) {
-      const at = (impute: number) => { const e = simulatePlan(model, a.records, { ...inp, runs, seed, L, mode: useTicket ? 'ticket' : 'capacity', noise, impute }).ends; return e.filter((v) => v <= x.sprint).length / e.length; };
+      const at = (impute: number) => { const e = simulatePlan(model, a.records, { ...inp, groups: undefined, runs, seed, L, mode: useTicket ? 'ticket' : 'capacity', noise, impute }).ends; return e.filter((v) => v <= x.sprint).length / e.length; };
       const pa = at(hi_), pb = at(lo_);
       x.lo = Math.min(x.lo ?? x.p, x.p, pa, pb); x.hi = Math.max(x.hi ?? x.p, x.p, pa, pb);
     }
   }
   const pct: Record<string, number> = { P50: quantile(ends, 0.5), P80: quantile(ends, 0.8) }; if (n >= 10) pct.P90 = quantile(ends, 0.9); if (n >= 30) pct.P95 = quantile(ends, 0.95);
   const res: ForecastFull = { state, n, tag, planPoints, lastDone, probs, percentiles: pct, runs: ends.length, step, block: L, mode: model ? (useTicket ? `plan-graph, ticket-level noise (${noise.label})` : 'plan-graph, capacity process') : 'flat backlog, capacity process', backtest: { k: bt.methods.model.cover.k, n: bt.n, ci: bt.methods.model.cover.ci, beats: bt.beats, passed: bt.passed }, reasons: gate && gate.message ? [...a.reasons, gate.message] : a.reasons, ...(unsized ? { unsized } : {}) };
+  if (main.groupEnds) res.groups = Object.fromEntries([...main.groupEnds].map(([name, e]) => { const s = e.slice().sort((x, y) => x - y); return [name, Object.fromEntries(Object.keys(pct).map((k) => [k, quantile(s, Number(k.slice(1)) / 100)]))]; }));
   res.text = renderForecast(res) + calendarPart(inp.sprints, pct); res.tokens = Math.ceil(res.text.length / 4); return res as ForecastResult; // text and tokens set on this line
 }
 

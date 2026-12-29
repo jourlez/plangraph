@@ -24,6 +24,19 @@ const MAX_ROWS = 250_000;
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 export const sysName = (s: string): string => (s.includes(':') ? s.slice(0, s.indexOf(':')) : s);
 
+/** The fields a Jira issue always has: an observation that holds one empty was written from an input that did not carry it. */
+const NEVER_EMPTY = ['summary', 'status', 'updated'] as const;
+/** The ONE precedence rule between the cache row and the history row of one issue, for every reader: the one seen later stands, the history row on the same day (it is the
+ *  whole read); a summary, status or updated the standing one holds empty is taken from the other. `history` says which one stands. */
+export function standingObs(cache: Obs, history: Obs): { obs: Obs; history: boolean } {
+  const wins = history.seen >= cache.seen, win = wins ? history : cache, other = wins ? cache : history;
+  const blank = NEVER_EMPTY.filter((k) => str(win.fields[k]) === '' && str(other.fields[k]) !== '');
+  if (!blank.length) return { obs: win, history: wins };
+  const fields: Rec = { ...win.fields };
+  for (const k of blank) fields[k] = other.fields[k];
+  return { obs: { ...win, fields }, history: wins };
+}
+
 /** The observation of a xref: the exact system, or (a bare `jira` xref) the newest of every `jira:<alias>`; `only` limits the system. */
 export function obsFor(observed: ReadonlyMap<string, Obs>, sys: string, xid: string, only?: string): Obs | null {
   let best: Obs | null = null;
@@ -74,7 +87,9 @@ export function historyObservations(dir: string): Obs[] {
         if (/^\d{4}-\d{2}-\d{2}/.test(str(current.start)) && /^\d{4}-\d{2}-\d{2}/.test(str(current.end))) { fields.sprint_start = str(current.start).slice(0, 10); fields.sprint_end = str(current.end).slice(0, 10); } // the days of the sprint: two boards can run the same days under different names
       }
       const tenant = str((r.src as Rec | undefined)?.tenant), sys = tenant !== '' && sysOk(`jira:${tenant}`) ? `jira:${tenant}` : 'jira';
-      out.push({ sys, xid: str(r.key), fields, seen: (str(r.seen) || str(r.updated)).slice(0, 10) });
+      // the links the cache keeps of an issue (`x-jira/blocks` to each issue this one blocks), so a reader gets them from either tier
+      const links = (Array.isArray(r.links) ? (r.links as Rec[]) : []).filter((l) => l !== null && typeof l === 'object' && str(l.type).toLowerCase() === 'blocks' && l.direction === 'out' && /^jira:[A-Z][A-Z0-9]*-\d+$/.test(str(l.to))).map((l) => ({ rel: 'x-jira/blocks', sys, xid: str(l.to).slice(5) }));
+      out.push({ sys, xid: str(r.key), fields, seen: (str(r.seen) || str(r.updated)).slice(0, 10), links });
     });
   } catch { /* a graph with no history tier, or one unreadable: the cache alone speaks */ }
   return out;
@@ -91,7 +106,7 @@ export function newestObservations(dir: string, history: readonly Obs[] = histor
       if (!p || o.seen >= p.seen) out.set(k, o);
     }
   }
-  for (const o of history) { const k = `${o.sys}\0${o.xid}`, p = out.get(k); if (!p || o.seen >= p.seen) out.set(k, o); }
+  for (const o of history) { const k = `${o.sys}\0${o.xid}`, p = out.get(k); out.set(k, p ? standingObs(p, o).obs : o); }
   return out;
 }
 

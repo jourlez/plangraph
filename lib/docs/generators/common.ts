@@ -39,7 +39,8 @@ export const num = (n: unknown): number => (typeof n === 'number' && Number.isFi
 
 type Spec<D> = {
   id: string; title: (key?: string) => string; v: number; out: (cfg: PlanConfig, key?: string) => string;
-  keys?: (model: Model, extras: Extras) => string[];
+  keys?: (model: Model, extras: Extras, cfg?: PlanConfig) => string[];
+  enabled?: (cfg: PlanConfig) => boolean;
   data: (model: Model, policy: DataPolicy, c: Ctx) => D;
   view: (d: D, c: Ctx) => string[];
   /** the values printed from the data (Generator.scanText) */
@@ -54,6 +55,7 @@ export function defineGenerator<D>(s: Spec<D>): Generator {
     render: (model, policy, c) => s.view(s.data(model, policy, c), c).join('\n'),
   };
   if (s.keys) g.keys = s.keys;
+  if (s.enabled) g.enabled = s.enabled;
   const scan = s.scan;
   if (scan) g.scanText = (model, policy, c) => scan(s.data(model, policy, c)).join('\n');
   return g;

@@ -22,13 +22,21 @@ export interface HistorySink {
   markGone(kind: string, ids: readonly string[], at: string): Promise<number>;
   /** The ids of this kind already stored whose id starts with `prefix` (for example `jira:ST-`), so an adapter can find what the source no longer returns. */
   existingIds(kind: string, prefix: string, lane?: Lane): Promise<string[]>;
+  /** The stored rows of these ids, by id, as drafts (without the fields the sink adds), the ones marked gone included; an id that is not stored is left out. A partial read (a saved result)
+   *  settles its rows against them before it puts them, and an adapter restates a row its source no longer lists. */
+  stored(kind: string, ids: readonly string[]): Promise<ReadonlyMap<string, Readonly<HistoryRowDraft>>>;
 }
 
 /** An open item an adapter found (an unreadable account, a truncated list, an unverified link). The caller merges it with lib/insight/openitems. */
 export interface OpenItemDraft { class: 'access' | 'unverified' | 'conflict' | 'gap' | 'limit'; subject: string; text: string; needs?: string }
 
 /** One loadable piece of a source: a project, a repository, a subscription, a tenant. */
-export interface SourceUnit { id: string; label: string }
+export interface SourceUnit {
+  id: string;
+  label: string;
+  /** Set when a plan for units named could not look this one up: it is not loaded, and this is reported as its error. The other units of the plan are not affected. */
+  error?: string;
+}
 
 /** What one load did, for reconciliation and the coverage report. `expected` is the source's own count when the source can say it. */
 export interface SourceRun {
@@ -40,6 +48,10 @@ export interface SourceRun {
   excluded: string[];
   openItems: OpenItemDraft[];
   errors: string[];
+  /** false when the unit could not be read whole though nothing failed (a shallow clone, an answer that was refused or too large): people its rows name may not have been seen */
+  complete?: boolean;
+  /** True for an open item of this unit (by class and subject) whose question this load could not look at, because a read failed: it stays open instead of being closed as resolved. */
+  unseen?: (item: { class: string; subject: string }) => boolean;
 }
 
 /** What an adapter needs from its caller. `person` turns an observed identity into the id of a person row (for example `person:ana-torres`) and records the observation for the identity pass (lib/insight/identity.ts), so rows can name people before the final grouping is known; the caller rewrites ids when two identities merge. */
@@ -51,6 +63,7 @@ export interface Source {
   readonly kinds: readonly string[];
   /** Units that may load at the same time (default 1). A source that says more keeps its own loads independent; writes are still one at a time. */
   readonly concurrency?: number;
-  plan(ctx: SourceContext): Promise<SourceUnit[]>;
+  /** The units of the source. `only` names the unit ids the caller will load (`--unit`): a source may then answer just those it has, without listing the rest; the caller still filters, so a source may ignore it. */
+  plan(ctx: SourceContext, only?: readonly string[]): Promise<SourceUnit[]>;
   load(unit: SourceUnit, sink: HistorySink, ctx: SourceContext): Promise<SourceRun>;
 }

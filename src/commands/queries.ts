@@ -447,6 +447,22 @@ async function checkBody(ctx: Ctx, lots: boolean): Promise<number> {
   const unplaced = (await import('../../lib/verify.ts')).verifyPlan(model).filter((x) => x.code === 'UNPLACED').length;
   const { integrityOf, renderViolation } = await import('../../lib/graph/integrity.ts'), ir = integrityOf(ctx.dir, cfg, (await readItems(ctx)).items), gv = ir.violations;
   for (const x of gv) ctx.io.out(renderViolation(x));
+  // a plan document that states another owner or sprint than the schedule holds (src/commands/plan-slots.ts)
+  const slotMismatch = (await import('./plan-slots.ts')).planSlotMismatches(ctx, (k) => F.isClosed(model, k));
+  for (const l of slotMismatch.slice(0, lots ? 200 : 20)) ctx.io.out(`error: ${l}`);
+  if (slotMismatch.length > (lots ? 200 : 20)) ctx.io.out(`error: PLAN_SLOT_MISMATCH ... ${slotMismatch.length - (lots ? 200 : 20)} more (plangraph check -v lists up to 200)`);
+  // the ticket rules of config `conformance` (max_points, titles) over every scheduled ticket that is still open: the team's own rules, checked on every check (lib/conformance.ts ticketRules)
+  const ruleBreaks: string[] = [], configErrors: string[] = [];
+  {
+    const { ticketRules } = await import('../../lib/conformance.ts'), titles = new Map((d.all('SELECT key,summary FROM ticket') as Array<{ key: string; summary: unknown }>).map((r) => [r.key, typeof r.summary === 'string' ? r.summary : ''])); // the columns this SELECT names
+    const judged = [...sched.keys()].filter((k) => model.tickets.has(k) && !isEpicKey(k) && !F.isClosed(model, k)).sort().map((k) => ({ key: k, title: titles.get(k) ?? '', sp: sp.get(k) ?? null }));
+    const { results, problems } = ticketRules(judged, (cfg as { conformance?: unknown }).conformance);
+    for (const p of problems) configErrors.push(`CONFIG ${oneLine(p, 300)}`); // an option that cannot be read: named, and the rest of the check goes on
+    for (const l of configErrors.slice(0, 200)) ctx.io.out(`error: ${l}`);
+    for (const r of results) for (const v of r.violations) ruleBreaks.push(`TICKET_RULE ${r.rule}: ${oneLine(v, 300)}`);
+    for (const l of ruleBreaks.slice(0, lots ? 200 : 20)) ctx.io.out(`error: ${l}`);
+    if (ruleBreaks.length > (lots ? 200 : 20)) ctx.io.out(`error: TICKET_RULE ... ${ruleBreaks.length - (lots ? 200 : 20)} more (plangraph check -v lists up to 200)`);
+  }
   for (const l of doneOver.slice(0, lots ? 200 : 20)) ctx.io.out(l);
   if (doneOver.length > (lots ? 200 : 20)) ctx.io.out(`... ${doneOver.length - (lots ? 200 : 20)} more DONE_OVER_OPEN`);
   { // a plan with schedule owners and no person node at all: information only, -v only (no node to compare the owners with)
@@ -456,7 +472,7 @@ async function checkBody(ctx: Ctx, lots: boolean): Promise<number> {
   const hdProblem = (await import('../../lib/handoff.ts')).handoffDelayProblem(cfg); if (hdProblem) ctx.io.out(`warning: CONFIG ${hdProblem}`); // a value that reads as the default is said once, not silently
   const cn = await censusLines(ctx, lots); // empty when no census was built
   const unsizedSched = [...sched.keys()].filter((k) => model.tickets.has(k) && !isEpicKey(k) && !((sp.get(k) ?? 0) > 0)).length, total = model.tickets.size; // placed tickets whose size is null
-  const loopFree = seen === sched.size, lastSprint = sched.size ? last : 0, code = viol || over || unplaced || !loopFree || gv.some((x) => !x.warning) || sv.some((x) => !x.warning) || cn.fail ? 1 : 0;
+  const loopFree = seen === sched.size, lastSprint = sched.size ? last : 0, code = viol || over || unplaced || !loopFree || gv.some((x) => !x.warning) || sv.some((x) => !x.warning) || cn.fail || slotMismatch.length || ruleBreaks.length || configErrors.length ? 1 : 0;
   ctx.io.out(`scheduled ${sched.size} of ${total} tickets${sched.size ? '' : ': run record schedule tracker or ingest plan --owner O --sprint N'} | links ${edges.length} | strict-rule violations ${viol} | person-sprints over cap ${over} | loop-free ${loopFree} | last sprint ${lastSprint}${unplaced ? ` | unplaced ${unplaced} (plangraph check --independent lists them)` : ''}`);
   { // the two counts name no ticket or person: -v lists them (bounded), and without -v one line says so
     const shown = lots ? 200 : 0, more = (all: string[]): string[] => (all.length > shown ? [`... ${all.length - shown} more (the first ${shown} are listed)`] : []);
@@ -478,7 +494,7 @@ async function checkBody(ctx: Ctx, lots: boolean): Promise<number> {
     }
   }
   if (!over && unsizedSched) ctx.io.out(`capacity not checked: ${unsizedSched} tickets have no size`);
-  ctx.io.data?.({ tickets: sched.size, links: edges.length, violations: viol, overCap: over, ...(viol ? { violationList: broken.slice(0, 200) } : {}), ...(over ? { overCapList: overLines.slice(0, 200) } : {}), loopFree, lastSprint, unplaced, ...(gv.length ? { integrity: gv.map(renderViolation) } : {}), ...(sv.length ? { store: sv.map(renderStoreProblem) } : {}), ...(cn.summary ? { census: cn.summary } : {}) }, { next: unplaced ? ['plangraph check --independent'] : [] });
+  ctx.io.data?.({ tickets: sched.size, links: edges.length, violations: viol, overCap: over, ...(viol ? { violationList: broken.slice(0, 200) } : {}), ...(over ? { overCapList: overLines.slice(0, 200) } : {}), ...(slotMismatch.length ? { slotMismatches: slotMismatch.length, slotMismatchList: slotMismatch.slice(0, 200) } : {}), ...(ruleBreaks.length ? { ticketRules: ruleBreaks.length, ticketRuleList: ruleBreaks.slice(0, 200) } : {}), ...(configErrors.length ? { configErrors: configErrors.length, configErrorList: configErrors.slice(0, 200) } : {}), loopFree, lastSprint, unplaced, ...(gv.length ? { integrity: gv.map(renderViolation) } : {}), ...(sv.length ? { store: sv.map(renderStoreProblem) } : {}), ...(cn.summary ? { census: cn.summary } : {}) }, { next: unplaced ? ['plangraph check --independent'] : [] });
   return code; // CI fails on any violation, and on any unplaced ticket (verify exits 1 on UNPLACED too)
 }
 

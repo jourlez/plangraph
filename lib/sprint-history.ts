@@ -88,3 +88,23 @@ export function flowSprints(windows: ReadonlyArray<{ n: number; start?: unknown;
 export function withAdded<T extends SprintFact>(facts: readonly T[], added: ReadonlyMap<number, number>): T[] {
   return facts.map((f) => (added.has(f.sprint) ? { ...f, added: added.get(f.sprint) as number } : f));
 }
+
+/** Which finished sprints are in the plan's own sprint numbering. `plan`: the sprint numbers the current schedule places work in; `known`: every other sprint number the plan has heard of
+ *  (its sprint rows). A finished sprint is the plan's own when its number is not above the last sprint of the schedule, or when the finished and known sprints run on from that sprint to it
+ *  without a gap (a plan that is late still counts the sprints the team closed after its last one). Any other sprint is numbered apart (`ST Sprint 1070` beside a plan of S7 to S13): it is
+ *  another numbering, and its points are not this plan's pace. A plan that places nothing in a sprint has no numbering to compare with: `last` is null and nothing is left out. */
+export function ownSprints(finished: readonly number[], plan: Iterable<number>, known: Iterable<number> = []): { own: Set<number>; other: number[]; last: number | null } {
+  const used = [...plan].filter((n) => Number.isSafeInteger(n) && n >= 1);
+  if (!used.length) return { own: new Set(finished), other: [], last: null };
+  const last = Math.max(...used), seen = new Set([...known, ...finished]);
+  let reach = last;
+  while (seen.has(reach + 1)) reach++;
+  const own = new Set(finished.filter((n) => n <= reach));
+  return { own, other: finished.filter((n) => !own.has(n)).sort((a, b) => a - b), last };
+}
+
+/** The one line that says which finished sprints were left out as numbered apart (`other` of ownSprints, not empty) and how the owner counts one anyway. */
+export function apartNote(other: readonly number[], last: number): string {
+  const head = other.length === 1 ? `S${other[0]} is a finished sprint` : `${other.length} finished sprints (S${other[0]} to S${other[other.length - 1]}) are`;
+  return `${head} numbered apart from this plan's sprints (its schedule ends at S${last}): not counted as its pace; \`plangraph status --velocity\` lists them, \`plangraph record history --tracker-sprint ID\` counts the ones you choose`;
+}

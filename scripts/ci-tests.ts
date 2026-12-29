@@ -30,6 +30,7 @@ export const POSIX_ONLY: Readonly<Record<string, string>> = Object.freeze({
   'test/evals-truth-2.test.ts': 'the cross-check builds the workspace of each case with its own POSIX shell script (scaffold.sh) and compares the generated truth with the answers of the CLI: the truth is platform-independent logic, so Linux and macOS prove it and Windows would only add about 800 billed seconds',
   'test/evals-truth-3.test.ts': 'the cross-check builds the workspace of each case with its own POSIX shell script (scaffold.sh) and compares the generated truth with the answers of the CLI: the truth is platform-independent logic, so Linux and macOS prove it and Windows would only add about 800 billed seconds',
   'test/evals-truth-4.test.ts': 'the cross-check builds the workspace of each case with its own POSIX shell script (scaffold.sh) and compares the generated truth with the answers of the CLI: the truth is platform-independent logic, so Linux and macOS prove it and Windows would only add about 800 billed seconds',
+  'test/mutate-run.test.ts': 'the runner of the listed mutants stops a run by signalling its process group, which Windows does not have; `npm run mutate` runs on Linux only (the CI mutation job)',
   'test/solver-launcher.test.ts': 'tests the POSIX sh launcher bin/plangraph-solve-run (exec, signals, umask); its Windows twin is tested by test/solver-launcher-node.test.ts',
 });
 

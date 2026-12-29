@@ -1,6 +1,6 @@
 {
   "name": "plangraph",
-  "version": "4.6.2",
+  "version": "4.7.0",
   "description": "Planning memory for AI coding agents: a dependency graph in git text, safe reassignment, provable schedules, token-minimal answers.",
   "type": "module",
   "private": true,
@@ -16,6 +16,7 @@
   },
   "scripts": {
     "test": "node --test $(node scripts/ci-tests.ts nontiming) && node --test --test-concurrency=1 $(node scripts/ci-tests.ts timing)",
+    "gates": "node scripts/gates.ts",
     "test:slow": "CI_SLOW=1 node --test --test-concurrency=1 $(node scripts/ci-tests.ts slow)",
     "smoke": "bash test/smoke.sh",
     "bench": "node test/bench-tokens.ts",

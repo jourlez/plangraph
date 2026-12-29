@@ -47,12 +47,12 @@ export const isDigit = (c: string | undefined): boolean => c !== undefined && c 
 // A Consumes text that names a task by its bare id (`Consumes: GAD-14`, no `Task`): every id-shaped token (scanId: alphanumeric runs joined by
 // single `.` or `-`, longest match, not part of a path or a longer name) that is exactly the id of a task of the plan and has a letter and a digit. A bare number (`2 helpers`) or a
 // word is never a task reference, so ordinary text adds no edge and no warning. Linear: one left-to-right scan.
-export function bareTaskIds(text: string, ids: ReadonlyMap<string, unknown>): string[] {
-  const out: string[] = [];
+export function bareTaskIds(text: string, ids: ReadonlyMap<string, unknown>): Array<{ id: string; at: number }> {
+  const out: Array<{ id: string; at: number }> = [];
   for (let i = 0; i < text.length;) {
     if (!isAlnum(text[i])) { i++; continue; }
     const e = scanId(text, i), tok = text.slice(i, e), b = text[i - 1], a = text[e]; // a sentence may end right after the id (`GAD-3.`)
-    if (ids.has(tok) && hasDigit(tok) && /[A-Za-z]/.test(tok) && b !== '_' && b !== '/' && b !== '.' && b !== '-' && a !== '_' && a !== '/') out.push(tok); // not part of a path or a longer name
+    if (ids.has(tok) && hasDigit(tok) && /[A-Za-z]/.test(tok) && b !== '_' && b !== '/' && b !== '.' && b !== '-' && a !== '_' && a !== '/') out.push({ id: tok, at: i }); // not part of a path or a longer name
     i = e;
   }
   return out;

@@ -1,5 +1,4 @@
 // lib/integrations/superpowers/scan.ts: linear-time line scanning, and the line regexes of a plan.
-import { ID } from './common.ts';
 
 // ---------- linear-time line scanning ----------
 // Every line of a plan or ledger can be megabytes long and is written by someone else, so the parses that used backtracking regexes
@@ -77,7 +76,10 @@ export const RX = {
   pointsAny: /^\s*(?:[-*]\s+)?\*{0,2}Points:\*{0,2}\s*(\S.*)$/i, // any other `Points:` line with a value: a warning, never a silent no-size
   meta: /^\s*(?:[-*]\s+)?\*\*(Assignee|Sprint|Ticket|Repo|Requirements|Lag|Due):\*\*\s*(.*)$/i,
   coverage: /^\s*(?:[-*]\s+)?\*\*Spec coverage(?:[ \t]*\([^)]{0,40}\))?:\*\*\s*(.*)$/i, // an optional `(...)` suffix: `**Spec coverage (this part):**`
+  state: /^\*\*(Removed|Cancelled|Canceled|Backlog|Parked):\*\*\s*(.*)$/i, // a task the plan text takes out of the plan, its reason after the label: read only in the task's metadata (parsePlan)
+  stateShaped: /^\s*(?:(?:[-*+>]|\d+[.)])\s+)?\*\*(Removed|Cancelled|Canceled|Backlog|Parked):\*\*/i, // the same label anywhere else (indented, in a list, in a step): a warning, never a mark
+  noState: /^(?:(?:none|nothing|no|n\/a|not applicable|tbd)(?: yet)?(?:\s*[-.,;:(–—].*)?|[-–—.]*)$/i, // `**Removed:** none`: nothing was removed (`No longer needed` is a reason); tested on the reason without the marks of unwrap
+  workStart: /^\s*(?:[-*+]\s+)?(?:\[[ xX]\]\s|(?:\*\*)?Step\s+\d)/, // the first step or checkbox of a task: its metadata ends here
   label: /^\*\*[A-Za-z][\w ]{0,30}:\*\*/,
-  taskRef: new RegExp(`\\bTask\\s+(${ID})\\b`, 'g'),
   taskShaped: /^#{2,4}\s+\S+\s+[A-Za-z]?\d/,
 };

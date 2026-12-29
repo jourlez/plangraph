@@ -40,7 +40,7 @@ Every row has these fields besides the fields of its kind.
 
 ## 3. Kinds
 
-There are 27: the 18 kinds of the world-map schema v1.1 (`work_item` to `source_run`) and the nine added to it (`directory`, `app_registration`, `user_flow`, `access_policy`, `project`, `workflow`, `field`, `api_operation`, `symbol`). In the tables a type of the form `list of T` is a JSON array, `object {a: T, b?: T}` is a nested object whose fields are checked the same way (`?` marks an optional one, an unknown nested field is refused), `id` is a reference to a row of any kind, `person id` is a `person:<slug>` id, and `object` is a free-form JSON object. Fields marked v1.1 are the additions of the v1.1 schema (section 8).
+There are 29: the 18 kinds of the world-map schema v1.1 (`work_item` to `source_run`) and the eleven added to it (`directory`, `app_registration`, `user_flow`, `access_policy`, `project`, `workflow`, `field`, `api_operation`, `symbol`, `deployment`, `pipeline_run`). In the tables a type of the form `list of T` is a JSON array, `object {a: T, b?: T}` is a nested object whose fields are checked the same way (`?` marks an optional one, an unknown nested field is refused), `id` is a reference to a row of any kind, `person id` is a `person:<slug>` id, and `object` is a free-form JSON object. Fields marked v1.1 are the additions of the v1.1 schema (section 8).
 
 ### 3.1 `work_item`
 
@@ -610,6 +610,51 @@ Id: `<index key>#<symbol>`, for example `acme/orders:index.scip#scip-dotnet nuge
 
 Index columns: `index`, `name`, `symbol_kind`, `file`, `repo`, `language`. Indexes: `index`, `name`, `repo`.
 
+### 3.28 `deployment`
+
+One record of the deployment history of a cloud app or of one of its deployment slots (`docs/sources/AZURE-SOURCE.md`): when it was deployed, by which tool, and what the record itself says about who and what. Whether a pipeline run explains it is not stored: `trace` works it out from the `pipeline_run` rows when it is asked (`docs/QUERY.md`). A record the service no longer lists is kept and never marked gone; the next load that reads the list sets its `active` to false. A slot swap is a row of this kind too, written from the activity log: its id is `<resource id>@swap-<correlation id>`, its `resource` the slot the swap went into, its `tool` `SlotSwap`.
+
+Id: `<resource id>@<native deployment id>`, for example `azure:0000aaaa/prod-app@5f2c9d0e`. Shard: the provider and account of the resource and two hex digits of the resource id (all records of one app are in one file).
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `resource` | id | yes | a `resource` id: the app or the slot |
+| `at` | time | yes | when the deployment started (when it was received or ended, if the record has no start) |
+| `finished` | time | no |  |
+| `tool` | string | no | the deployer as the service names it, for example `ZipDeploy`, `OneDeploy`, `VSTS`; `SlotSwap` for a slot swap |
+| `author` | person id | no | only when the record names an author; the service writes `N/A` for most records, and then the field is absent. For a slot swap: the user who asked for it (a service principal is not a person: its object id is under `x["azure.caller_id"]`) |
+| `state` | string | no | the state the service reports, for example `Succeeded` |
+| `active` | boolean | no | true for the deployment that is live, at most one per app or slot; false once the record has left the service's list |
+| `commit` | string | no | the commit a pipeline task wrote into the record, lower-case hex |
+| `branch` | string | no | without `refs/heads/` |
+| `build` | object {system: string, org?: string, project?: string, id: string, number?: string, release?: string} | no | the build a pipeline task wrote into the record: `system` is `azure-devops`, `id` the build id, `release` the id of a classic release |
+| `message` | text | no | the message of the record when it is plain text (text that starts with `{` or is a JSON list is not), without what can be a credential or an address: the user info, query and fragment of a URL, e-mail addresses, named secrets and token-like text (long keys, GUIDs and full commit hashes too); then cut to 300 characters |
+
+Index columns: `resource`, `at`, `tool`, `author`, `commit`. Indexes: `shard`, `resource + at`, `commit`.
+
+### 3.29 `pipeline_run`
+
+One finished run (build) of a pipeline. The `pipeline` row keeps the totals and the last 50 runs; these rows keep every run a load saw, so a deployment can be matched to the run that made it long after the run left that list. A run is never marked gone.
+
+Id: `<system>:<native id>`, for example `azure-devops:<org>/<project>/run/2001`. Shard: `<project>/<year-month of finished>-<first hex of sha256(id)>`.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `pipeline` | id | yes | a `pipeline` id |
+| `project` | string | yes |  |
+| `org` | string | no | the organization or owner the run belongs to |
+| `build` | string | yes | the native id of the run (the build id), as a deployment record names it |
+| `number` | string | no | the run's display number |
+| `result` | string | no | the host's result name, for example `succeeded` |
+| `started` | time | no |  |
+| `finished` | time | yes |  |
+| `commit` | string | no | the commit the run built, lower-case hex |
+| `branch` | string | no |  |
+| `reason` | string | no | what started it, for example `manual`, `individualCI` |
+| `requested_for` | person id | no | the person the run was started for |
+
+Index columns: `pipeline`, `org`, `build`, `finished`, `commit`, `result`. Indexes: `shard`, `pipeline + finished`, `build`, `commit`.
+
 ## 4. Fields left out, and why
 
 | Left out | Reason |
@@ -700,6 +745,7 @@ Everything below is a field, a kind or a policy added to the draft; nothing was 
 | 12 | New kinds | `project`, `workflow`, `field` | section 3 |
 | 13 | `person` | the identity map; bots are rows with `bot: true` | `person` |
 | 14 | Identity directories | `directory`, `app_registration`, `user_flow`, `access_policy`; `directory.status` and `readable`; `app_registration.checks[]`, `notes[]`, `retired`, `redirect_uris[]` with `host_kind`; the edges `in`, `attached_to` and `uses` | section 3 |
+| 16 | Deployments | new kinds `deployment` (one record of an app's deployment history) and `pipeline_run` (one finished run of a pipeline) | section 3 |
 | 15 | Policies | organization configuration, not schema: sources and tenants, project allowlist, `identity.store_identifiers`, `security.max_level`, `attachments.mirror`, `docs.store_text`, redaction patterns, resource environment rules, shard sizes. Every default is the most private choice | not enforced by the history core |
 
 What this implementation decided where the schema left room: ids of `edge` (`<type>|<from>|<to>`), `commit_ref` (`<repo>@<sha>`), `pull_request` (`<repo>#<number>`) and `doc` (`<repo>:<path>`) are computed from fields, so the same fact is always the same row; `person` ids carry the `person:` prefix that every reference uses; `pipeline.runs` is a list with one entry per window; the three `kind` fields were renamed (section 2); and the shapes of `workflow.statuses`, `workflow.transitions`, `repo.submodules`, `pull_request.threads` and `pipeline.recent_runs` are the minimum their adapters need and may gain optional fields.

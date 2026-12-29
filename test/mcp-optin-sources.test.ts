@@ -23,13 +23,13 @@ test('each of the three variables switches the server on, and no other value doe
   fs.mkdirSync(path.join(dir, '.plangraph'));
   try {
     for (const name of ['PLANGRAPH_MCP_OPTION', 'CLAUDE_PLUGIN_OPTION_MCP', 'PLANGRAPH_MCP']) {
-      assert.equal((await reply({ [name]: 'on' }, dir)).tools, 7, `${name}=on serves`);
-      assert.equal((await reply({ [name]: ' ON ' }, dir)).tools, 7, `${name} is trimmed and case-insensitive`);
+      assert.equal((await reply({ [name]: 'on' }, dir)).tools, 9, `${name}=on serves`);
+      assert.equal((await reply({ [name]: ' ON ' }, dir)).tools, 9, `${name} is trimmed and case-insensitive`);
       for (const v of ['', 'off', 'auto', 'true', '1']) assert.ok(off(await reply({ [name]: v }, dir)), `${name}=${JSON.stringify(v)}`);
     }
     assert.ok(off(await reply({}, dir)), 'nothing set');
-    assert.equal((await reply({ PLANGRAPH_MCP_OPTION: 'off', PLANGRAPH_MCP: 'on' }, dir)).tools, 7, 'an unset or off plugin option does not cancel the shell variable');
-    assert.equal((await reply({ PLANGRAPH_MCP_OPTION: '', CLAUDE_PLUGIN_OPTION_MCP: 'on' }, dir)).tools, 7, 'any one of them is enough');
+    assert.equal((await reply({ PLANGRAPH_MCP_OPTION: 'off', PLANGRAPH_MCP: 'on' }, dir)).tools, 9, 'an unset or off plugin option does not cancel the shell variable');
+    assert.equal((await reply({ PLANGRAPH_MCP_OPTION: '', CLAUDE_PLUGIN_OPTION_MCP: 'on' }, dir)).tools, 9, 'any one of them is enough');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

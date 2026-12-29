@@ -92,7 +92,8 @@ test('endpoint failures are classed: access errors give one open item per subjec
   assert.equal(sink.rows('pipeline').length, 2);
   const again = rig((p) => (p === '/o/p/_apis/policy/configurations' || p === '/o/p/_apis/pipelines' ? auth() : p === '/o/_apis/projects/p' ? auth() : undefined));
   const second = await load(again, 'project:p');
-  assert.equal(second.run.openItems.length, 3);
+  assert.equal(second.run.openItems.filter((o) => o.class === 'access').length, 3);
+  assert.deepEqual(second.run.openItems.filter((o) => o.class !== 'access').map((o) => [o.class, o.subject]), [['gap', 'azure-devops/o/p/noid']], 'the listed repository without a default branch is the one warning');
 });
 
 test('a repository list that fails is reported once and the project still loads', async () => {

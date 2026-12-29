@@ -39,18 +39,22 @@ test('the registry has nineteen top-level commands, each key one to three tokens
   for (const k of registry.keys()) assert.ok(k.split(' ').length <= 3, k);
 });
 
-test('MCP tools are exactly the read-only registry commands marked for agents, with the same names', () => {
-  assert.deepEqual(TOOLS.map((t) => t.name).sort(), ['check', 'flow', 'forecast', 'graph', 'status', 'ticket', 'try']);
+/** The two history answers are forms of `trace`: the command each tool runs, and the arguments its schema requires. */
+const HISTORY_TOOLS: Record<string, { command: string; args: Record<string, unknown> }> = { deployments: { command: 'trace', args: { app: 'prod-app' } }, changes: { command: 'trace', args: { repo: 'acme-api', since: '2026-06-01' } } };
+test('MCP tools are exactly the read-only registry commands marked for agents, with the same names; the two history answers are forms of trace', () => {
+  assert.deepEqual(TOOLS.map((t) => t.name).sort(), ['changes', 'check', 'deployments', 'flow', 'forecast', 'graph', 'status', 'ticket', 'try']);
   for (const t of TOOLS) {
-    assert.ok(registry.has(t.name), `tool ${t.name} has no registry command of the same name`);
-    assert.equal(registry.get(t.name)?.risk, 'read', `tool ${t.name} must be a read command`);
+    const command = HISTORY_TOOLS[t.name]?.command ?? t.name;
+    assert.ok(registry.has(command), `tool ${t.name} has no registry command ${command}`);
+    assert.equal(registry.get(command)?.risk, 'read', `tool ${t.name} must be a read command`);
     assert.deepEqual(t.annotations, { readOnlyHint: true }, `${t.name} must carry readOnlyHint`);
   }
   // the argv a tool builds resolves to a read command and never to a write form
   for (const t of TOOLS) {
     if (t.name === 'status' || t.name === 'flow') continue; // answered from the libraries, no command runs
-    const args: Record<string, unknown> = Object.hasOwn(t.inputSchema.properties, 'key') ? { key: 'ABC-1' } : {};
+    const args: Record<string, unknown> = HISTORY_TOOLS[t.name]?.args ?? (Object.hasOwn(t.inputSchema.properties, 'key') ? { key: 'ABC-1' } : {});
     const argv = toolArgv(t.name, args), hit = resolveCommand(registry, argv);
+    assert.equal(argv[0], HISTORY_TOOLS[t.name]?.command ?? t.name, `${t.name} runs ${argv[0]}`);
     assert.ok(hit, `${t.name}: ${argv.join(' ')} resolves to no command`);
     assert.equal(hit.command.risk, 'read', `${t.name} reaches a ${hit.command.risk} command (${hit.name})`);
   }
@@ -118,6 +122,13 @@ test('README and the docs name only registered commands in their command lines',
     if (!fs.existsSync(path.join(root, f))) continue;
     for (const toks of commandsIn(read(f))) assert.equal(problem(toks), null, `${f}: plangraph ${toks.join(' ')}`);
   }
+});
+
+test('the command table of docs/HANDOFF.md has one row for every command word of the registry, and its heading has the count', () => {
+  const doc = read('docs/HANDOFF.md'), at = doc.indexOf('\nCommands ('), table = doc.slice(at, doc.indexOf('\nWhat these forms do', at));
+  const rows = [...table.matchAll(/^\| `([a-z-]+)[^`]*` \|/gm)].map((m) => m[1] as string);
+  assert.deepEqual([...rows].sort(), [...TOP].sort());
+  assert.equal(/^\nCommands \((\d+) words;/.exec(table)?.[1], String(TOP.size));
 });
 
 test('no two skill descriptions share a six-word phrase', () => {

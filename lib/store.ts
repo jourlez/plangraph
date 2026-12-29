@@ -148,6 +148,10 @@ const readLock = (lockPath: string): RawLock | null => {
   try { fd = openNoFollow(lockPath, fs.constants.O_RDONLY); const j = JSON.parse(fs.readFileSync(fd, 'utf8')); return j && typeof j === 'object' ? j : null; }
   catch { return null; } finally { if (fd !== undefined) fs.closeSync(fd); }
 };
+/** Is the lock at `lockPath` held: a regular file whose `pid` is a live process. No file, a link, another kind of file or unreadable content is not held. */
+export function lockHeld(lockPath: string): boolean {
+  try { return fs.lstatSync(lockPath).isFile() && pidAlive(readLock(lockPath)?.pid); } catch { return false; }
+}
 // Returns true when the stale lock was removed (retry the create now), false when the caller should wait and retry.
 function stealStale(lockPath: string, staleMs: number, onStealDecision?: () => void): boolean {
   const guard = `${lockPath}.steal`; let gfd: number;

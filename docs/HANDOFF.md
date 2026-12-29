@@ -58,8 +58,8 @@ The trap: Claude Code puts plugin binaries on `PATH`, and a long-running shell o
 
 ## 3. The model: how the data is laid out
 
-- `.plangraph/` (or the folder named in `.plangraphrc`): `config.json` (first and last sprint, capacity per person, Jira settings, history, and the document-shape keys: `requirements.*`, `documents`, `decisions.*`, `errata.*`, `registers.*`), `format.json` (format version 2), `nodes/` (one entity file per node), events, learnings, and a git-ignored `cache/` (tracker snapshots, git facts, identity maps, the takeover checkpoint `takeover.json`, the file census `census.json`, the criteria history `req-history.json`) plus the SQLite index.
-- `docs/plangraph/`: generated documents (`roadmap.md`, `status.md`, `rtm.md` (requirements traceability: one row per requirement with the tickets that satisfy it and its state), `architecture.md`, `onboarding.md`, `decisions.md`, `release-notes.md`, `impact.md` (the requirements that changed since the tickets were stamped, the tickets to review by epic with their tracker keys, and the downstream tickets that may need adjusting), and a page per repository). Derived, git-ignored unless `docs.commit` is true in `config.json`. A hand edit inside a generated region is refused unless forced.
+- `.plangraph/` (or the folder named in `.plangraphrc`): `config.json` (first and last sprint, capacity per person, Jira settings, history, and the document-shape keys: `requirements.*`, `documents`, `decisions.*`, `errata.*`, `registers.*`), `format.json` (format version 6), `nodes/` (one entity file per node), events, learnings, and a git-ignored `cache/` (tracker snapshots, git facts, identity maps, the takeover checkpoint `takeover.json`, the file census `census.json`, the criteria history `req-history.json`) plus the SQLite index.
+- `docs/plangraph/`: generated documents (`roadmap.md`, `status.md`, `rtm.md` (requirements traceability: one row per requirement with the tickets that satisfy it and its state), `architecture.md`, `onboarding.md`, `decisions.md`, `release-notes.md`, `impact.md` (the requirements that changed since the tickets were stamped, the tickets to review by epic with their tracker keys, and the downstream tickets that may need adjusting), a page per repository, and, when `docs.areas` in `config.json` names product areas, `company-roadmap.md` (per area the epics and their tickets by sprint, status, owner and forecast finish; work with no tracker ticket is listed as a gap)). Derived, git-ignored unless `docs.commit` is true in `config.json`. A hand edit inside a generated region is refused unless forced.
 - Tickets from superpowers plans are local tickets with ids like `sp:<plan-slug>/<task>`. They exist with or without Jira. The slug comes from the plan's file name; a file name longer than 48 characters gives a shortened slug (its first 38 characters, a `-` and 8 hex of a hash of the whole name). When a Jira ticket tracks a task (`**Ticket:**` in the plan), a link records the pairing, and `plangraph ticket ABC-12` answers for the plan task that the key tracks.
 - Criteria: a numbered acceptance criterion in a spec becomes a requirement node with a `ref` (`AC-1`, `CA12`); its id is `R-` plus 12 hex of the spec's H1 slug and the ref, so it does not depend on ingest order. A plan task's coverage line becomes a `satisfies` link (`why: "coverage"`) from the task to the criterion.
 - Freshness: each verdict stores a fingerprint of its inputs (plan text, files, Jira, links, rules, and the texts of the criteria the ticket satisfies). `plangraph check --stale` lists verdicts whose inputs changed (reason `reqs` with the changed criterion ids when a criterion was reworded, added, removed or dropped). Nothing re-audits by itself. (These readiness verdicts are not the reviewers' verdicts per criterion of `record verdict`, which are append-only evidence nodes.)
@@ -70,23 +70,28 @@ Exit codes of every command: 0 ok, 1 a negative answer (for example `status --re
 
 The owner never types these. Claude runs them. They are listed so you can read what happened. `plangraph explain WORD [WORD]` prints the forms of any of them.
 
-Commands (14 words; the forms are subcommands and flags):
+Commands (19 words; the forms are subcommands and flags; the table names the usual ones, `explain` all of them):
 
 | Command | Job | Forms | Risk |
 |---|---|---|---|
 | `ticket KEY` | Everything about one ticket in one call: owner, sprint, status, can it start and why, needs and needed-by, longest chain, repositories, requirements and decisions. A tracker key that a plan task names on `**Ticket:**` answers for that task (`ABC-12 is tracked by <key>` first) | `--depth N`, `--jira FILE`, `-v` | read |
 | `status` | The project, or one view | `--blockers`, `--findings [KIND]` (`--findings conflict` lists conflict findings), `--sprint N`, `--person NAME`, `--ready` (lists what can start; `KEY`, `--person`, `--sprint` narrow it), `--open` (open items, register rows and conflict findings), `--rules [--wolf]`, `--identities [--propose]`, `--verdicts` (reviewers' verdicts per spec), `--line` | read |
 | `census` | Every file of the repository by role, from the last `ingest census`; or one `FILE`: its role and the criteria, tasks and decisions that name it | `[FILE]` | read |
-| `graph NODE` | Relations from any node (tickets, requirements, decisions, repositories) | `--rel`, `--depth`, `--reverse`, `--type`, `-v` | read |
-| `check` | Is the plan sound | default (handoff rule, capacity, loops, schema, unaccounted census files); `--independent`, `--drift`, `--stale`, `--docs`, `--all` | read |
+| `graph NODE` | Relations from any node of the plan (tickets, requirements, decisions, repositories) | `--rel`, `--depth`, `--reverse`, `--type`, `--format text\|mermaid\|dot`, `--html` (the whole plan as one offline page) | read |
+| `find TEXT` | One text across the history (ticket keys, repositories, commits, pull requests, documents, resources) | `--kind K`, `--limit N` | read |
+| `trace ID` | What an id of the history is connected to, each link with its confidence | `--depth`, `--type`, `--direction in\|out\|both`; `--plan` (into the plan); `--deployments` (what was deployed to an app, and when); `--changes --since DATE [--until DATE]` (the commits and pull requests of a repository in a period) | read |
+| `impact ID` | What a change to one id reaches, and what feeds it | `--side up\|down\|both`, `--depth`, `--plan` (a plan task: what it holds up and waits for), `--file PATH` (which tickets touched a file) | read |
+| `check` | Is the plan sound | default (handoff rule, capacity, loops, schema, unaccounted census files, the ticket rules of config `conformance`); `--independent`, `--drift`, `--stale`, `--docs`, `--spec`, `--done`, `--links`, `--paths`, `--pace`, `--commits`, `--hygiene`, `--conformance`, `--all` | read |
 | `forecast` | Honest delivery forecast from history (refuses on thin history) | `--risk` adds the Monte Carlo risk run | read |
 | `try KEY` | What-if dry run of a move or reassignment, with every rule it would break and a fix | `--to PERSON`, `--sprint N`, `--find`, `--relieve NAME --sprint N` | read |
+| `scenario` | What-if of the whole plan: one solver run per row, the plan unchanged (needs the solver) | `--caps LIST`, `--scale LIST`, `--without PERSON`, `--drop-epic KEY`, `--end N` | writes files under `cache/scenario/` |
 | `flow` | Run the work | `next`, `brief KEY`, `status [--req ID]` (one row per requirement with its tasks, state and verdict), `actions` (read); `claim`, `progress`, `done`, `link` (write) | mixed |
-| `ingest` | Bring data in | `git`, `links`, `plan`, `requirements DOC [DOC...] [--prune]`, `trace [--dry-run] [--strict]` (the only dry run of `ingest`; `--strict` exits 1 on reference problems), `census`, `docs [--as decisions-list\|adr]`, `registers`, `errata [--as tables]`, `rules`, `history-reqs [CRITERION [--spec STEM]] [--since DAYS]`, `jira pull\|import\|text`, `fetch`, `saved`, `repos` | write |
-| `record` | Write knowledge | `link plan\|repo\|person`, `open-item`, `learning`, `fingerprints`, `repair`, `verdict CRITERION met\|partial\|missing\|unverified --by REVIEWER [--file F[:L\|:A-B]] [--test T] [--note TEXT]` | write |
+| `ingest` | Bring data in | `git`, `links`, `plan`, `requirements DOC [DOC...] [--prune]`, `trace [--dry-run] [--strict]` (the only dry run of `ingest`; `--strict` exits 1 on reference problems), `census`, `docs [--as decisions-list\|adr]`, `registers`, `errata [--as tables]`, `rules`, `history-reqs [CRITERION [--spec STEM]] [--since DAYS]`, `source SRC\|all` (Jira, git, documents, Azure DevOps, GitHub, Azure and the other configured sources into the history), `jira pull\|import\|text`, `fetch`, `saved`, `repos`, `modules`, `infra`, `adopt`, `absorb`, `drop` | write |
+| `spec` | Requirement coverage: which ticket covers which requirement of a specification | `ingest`, `propose`, `accept`, `reject`, `waive`, `gaps`, `delivered`, `audit`, `label`, `rejudge`, `init` | mixed |
+| `record` | Write knowledge and change the plan | `link plan\|repo\|person\|needs`, `open-item`, `learning`, `fingerprints`, `repair`, `drop`, `reopen`, `rename`, `retitle`, `split`, `size`, `capacity`, `sprint`, `history`, `schedule tracker`, `tracker sync`, `verify`, `node`, `verdict CRITERION met\|partial\|missing\|unverified --by REVIEWER [--file F[:L\|:A-B]] [--test T] [--note TEXT]` | write |
 | `docs` | Generated documents | `list`, `check`, `export` (read); `build`, `report` (write) | mixed |
-| `setup` | Start or take over | `init`, `takeover [--from STEP] [--skip STEP] [--no-fetch]`, `doctor [--integrations]`, `trust`, `githooks`, `uninstall` | write |
-| `maintain` | Plumbing for hooks and CI | `build`, `export`, `refresh`, `compact`, `fmt`, `resolve`, `schedule`, `units [--bundle]`, `card`, `hook` | write |
+| `setup` | Start or take over | `init`, `takeover [--from STEP] [--skip STEP] [--no-fetch]`, `doctor [--integrations]`, `connect`, `trust`, `githooks`, `harden`, `reset`, `uninstall` | write |
+| `maintain` | Plumbing for hooks and CI | `build`, `export`, `refresh`, `compact`, `fmt`, `resolve`, `schedule`, `migrate`, `units [--bundle]`, `card`, `hook` | write |
 | `explain` | Help for every command, one to three words | `explain flow done` | read |
 
 What these forms do, in one line each:
@@ -113,7 +118,7 @@ Skills (all model-invocable; Claude starts one from a plain sentence):
 | `work` | One ticket ("work on PROJ-12") or many (the loop); records a reviewer's verdict on a criterion with `record verdict` | "what should I pick up next?" | The owner approves requirements and merges pull requests |
 | `report` | Status per audience, sprint review page, mirrors to Confluence, Google Docs, Notion, Claude Docs or an Artifact | "status update I can forward to the client" | Asks before the first remote write |
 
-MCP tools (read-only, off until the `mcp` option is on): `ticket`, `status`, `graph`, `check`, `forecast`, `try`, `flow` (takes only `for` and `limit` and returns `flow next`; `flow brief`, `status` and `actions` are not tools). They return the same text as the command of the same name and exist for sessions without a shell; the `ticket` tool also answers for a tracked key. There is no MCP tool for `census`, `ingest` or `record`. Writes are never reachable through MCP.
+MCP tools (read-only, off until the `mcp` option is on): `ticket`, `status`, `graph`, `check`, `forecast`, `try`, `flow` (takes only `for` and `limit` and returns `flow next`; `flow brief`, `status` and `actions` are not tools), `deployments`, `changes` (the forms `trace ID --deployments` and `trace ID --changes`). The others return the same text as the command of the same name and exist for sessions without a shell; the `ticket` tool also answers for a tracked key. There is no MCP tool for `census`, `ingest` or `record`. Writes are never reachable through MCP.
 
 Hooks: SessionStart runs `plangraph maintain card --if-present --refresh --fast` and UserPromptSubmit runs `plangraph maintain hook` (both opt-in, both exit silently when off). Always on: PreToolUse (Bash, Write, Edit, MultiEdit, NotebookEdit) runs `plangraph maintain consent-hook`, which asks the person before trust is granted. The hook is registered with `onFailure: block`, so a crash or timeout of the hook stops the tool call.
 
@@ -351,7 +356,7 @@ The hands-off prompt, in short: "Use the plangraph plan skill in hands-off mode 
 ## 9. Lessons about using this tool and working with the owner
 
 About the tool:
-- The design is deliberately small: 15 command words (see DESIGN.md), 5 skills, 7 read-only MCP tools, all defined once in a command registry. New abilities arrive as forms of existing words (`ingest trace`, `record verdict`, `status --verdicts`), not as new words. The groupings follow published guidance (few workflow-shaped tools, no overlapping names), and a measured check supports it (15 of 19 plain sentences routed to the right skill or command). No study proves an optimal count, so treat the numbers as best-supported, not final.
+- The design is deliberately small: 19 command words (see DESIGN.md), 5 skills, 9 read-only MCP tools, all defined once in a command registry. New abilities arrive as forms of existing words (`ingest trace`, `record verdict`, `status --verdicts`), not as new words. The groupings follow published guidance (few workflow-shaped tools, no overlapping names), and a measured check supports it (15 of 19 plain sentences routed to the right skill or command). No study proves an optimal count, so treat the numbers as best-supported, not final.
 - Skills hold process and commands hold access. A skill names commands and never adds one.
 - Plan quality in, answer quality out: the single most common cause of wrong "ready" answers is a plan whose dependencies are not in `Consumes` lines; the most common cause of low coverage is a plan that cites criteria in a form the trace does not read (a plain label without config, a note in parentheses, a table without a header).
 - Dry-run the trace first, every time. The problem codes say exactly which line to fix.
@@ -387,7 +392,7 @@ About working with the owner:
 | Real usage counts | After a few weeks run `node scripts/usage-tally.ts` (add `--since YYYY-MM-DD` or `--dir DIR`); it counts plangraph commands and skills in your Claude Code transcripts |
 | | It prints counts only, sorted, plus the registered commands never used: the candidates to trim or to describe better |
 | Routing | On a 48-sentence set, Haiku routed 42 of 48 and Sonnet 48 of 48; the Haiku misses are sentences answered without a skill call. |
-| Largest command groups | `ingest` (17 forms) and `maintain` (10) are the first candidates to trim after real use |
+| Largest command groups | `record`, `ingest` and `maintain` (`plangraph explain` lists their forms) are the first candidates to trim after real use |
 | Headless runs | `claude -p` denies writes, so setup and plan writes cannot be exercised headlessly |
 | Jira Data Center | Not supported by the fetcher |
 | Windows | Supported with Git for Windows; see README "Requirements" |
@@ -432,8 +437,8 @@ They sit in `~/.claude/plugins/cache/plangraph-marketplace/plangraph/<version>/d
 | INTEGRATIONS.md | superpowers plan fields; spec traceability (criteria, coverage lines, labels, tables, problem codes, other criteria styles, several repositories); the census and document reconciliation (classifier, config keys, registers, decisions, errata, rules, history, verdicts, takeover order); OpenWolf, connectors, hooks, how the skills pre-approve commands |
 | FORMAT.md | The file layout and record shapes of `.plangraph/` |
 | STABILITY.md | What is promised about files and command names |
-| DESIGN.md | Why the surface is 15 commands, 5 skills and 7 read-only MCP tools, with the evidence it rests on |
-| MCP.md | The seven MCP tools, safety, protocol notes, token cost |
+| DESIGN.md | Why the surface is 19 commands, 5 skills and 9 read-only MCP tools, with the evidence it rests on |
+| MCP.md | The nine MCP tools, safety, protocol notes, token cost |
 | FORECAST.md, SOLVER.md, STALE.md, OPENITEMS.md | How forecasts, the schedule solver, staleness and open items work |
 | TEAM.md | Using it with a second teammate (merge conflicts, `maintain resolve`) |
 | TOKENS.md, BENCHMARK.md | Measured token costs and the benchmark behind the opt-in defaults |

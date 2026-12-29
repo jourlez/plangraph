@@ -457,8 +457,8 @@
  },
  {
   "file": "lib/forecast.ts",
-  "line": "const e = mode === 'ticket' ? par.se * normal(rnd) : 0, mu = muAt[i] as number;",
-  "mutated": "const e = mode === 'ticket' ? par.se * normal(rnd) : 1, mu = muAt[i] as number;",
+  "line": "const e = mode === 'ticket' ? par.se * normal(draw) : 0, mu = muAt[i] as number;",
+  "mutated": "const e = mode === 'ticket' ? par.se * normal(draw) : 1, mu = muAt[i] as number;",
   "why": "e is only used in ticket mode; in capacity mode its value is never read"
  },
  {

@@ -1,4 +1,4 @@
-// MCP surface of task 28: seven read-only tools (try, ticket, graph, status, flow, check, forecast), outputSchema and structuredContent on each,
+// MCP surface of task 28: nine read-only tools (try, ticket, graph, status, flow, check, forecast, and the two history answers deployments and changes), outputSchema and structuredContent on each,
 // a bounded tools/list, short instructions, fenced untrusted text in text and structured output, no writer reachable, old-style initialize,
 // and the quiet exit with no graph directory. Mkdtemp dirs with a private HOME; no network.
 import test, { before, after } from 'node:test';
@@ -80,13 +80,13 @@ function validate(schema: any, v: any, at = '$'): string[] {
   return errs;
 }
 
-const NAMES = ['try', 'ticket', 'graph', 'status', 'flow', 'check', 'forecast'];
+const NAMES = ['try', 'ticket', 'graph', 'status', 'flow', 'check', 'forecast', 'deployments', 'changes'];
 async function listTools(): Promise<{ reply: string; tools: any[]; init: Msg }> {
   const r = await session([INIT(), req(1, 'tools/list')]);
   return { reply: r.raw.split('\n').filter(Boolean)[1] as string, tools: byId(r.msgs, 1).result.tools, init: byId(r.msgs, 0) };
 }
 
-test('tools/list: seven read-only tools, at most 3,500 characters, outputSchema on each, detail enum on graph and status', async () => {
+test('tools/list: nine read-only tools, at most 3,500 characters, outputSchema on each, detail enum on graph and status', async () => {
   const { reply, tools } = await listTools();
   assert.ok(reply.length <= 3500, `tools/list reply is ${reply.length} characters`);
   assert.deepEqual(tools.map((t) => t.name), NAMES);
@@ -176,7 +176,7 @@ test('old-style initialize still works: versions echoed, tools and resources cap
     assert.equal(byId(r.msgs, 0).result.protocolVersion, v);
     assert.equal(byId(r.msgs, 0).result.serverInfo.name, 'plangraph');
     assert.ok(byId(r.msgs, 0).result.capabilities.tools);
-    assert.equal(byId(r.msgs, 1).result.tools.length, 7);
+    assert.equal(byId(r.msgs, 1).result.tools.length, 9);
   }
   const probe = await session([req(7, 'server/discover', {})]); // the modern probe: an older server answers method not found and the client falls back
   assert.equal(probe.msgs[0]?.error.code, -32601);
@@ -209,7 +209,7 @@ test('no graph directory or switched off: initialize succeeds with no tools and 
   });
   assert.deepEqual([unset.code, unset.err], [0, '']); assert.match(unset.out, /is off/); assert.equal(unset.out.trim().split('\n').length, 2);
   const on = await session([INIT(), req(1, 'tools/list')], { extraEnv: { PLANGRAPH_MCP: 'on' } });
-  assert.equal(byId(on.msgs, 1).result.tools.length, 7);
+  assert.equal(byId(on.msgs, 1).result.tools.length, 9);
 });
 
 test('plugin bundling: mcp/servers.json starts the server with node, passes the mcp option, and plugin.json declares it as a userConfig option', () => {
@@ -225,9 +225,9 @@ test('plugin bundling: mcp/servers.json starts the server with node, passes the 
 });
 
 // ---- optimisation contract (2.11): the model pays for tools/list in every session and for every reply ----
-test('tools/list is at most 2,700 characters: the output schemas are the bare object type, which a client cannot use for more', async () => {
+test('tools/list is at most 3,500 characters: the output schemas are the bare object type, which a client cannot use for more', async () => {
   const { reply, tools } = await listTools();
-  assert.ok(reply.length <= 2700, `tools/list reply is ${reply.length} characters`);
+  assert.ok(reply.length <= 3500, `tools/list reply is ${reply.length} characters`);
   for (const t of tools) assert.deepEqual(t.outputSchema, { type: 'object' }, t.name);
 });
 

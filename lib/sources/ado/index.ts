@@ -1,13 +1,14 @@
 // The Azure DevOps source (docs/sources/ADO.md): projects, repositories (with branch policies), pipelines (with 30 and 90 day run summaries
-// aggregated from builds) and pull requests (with threads, commits and work item links), as drafts of the history kinds. Read-only, through an
+// aggregated from builds), one row per finished build of those 90 days, and pull requests (with threads, commits and work item links), as drafts of the history kinds. Read-only, through an
 // injected client; nothing here starts a process, reads a file or holds a secret. Units: one per project and one per repository for pull requests.
+// A plan that is told which units will load (`only`) asks for those alone: one request per project named, never the list of every project.
 import { limiter, pool } from '../../pool.ts';
 import { AzError } from '../../fetch/az.ts';
 import { validateRow } from '../../history/validate.ts';
 import type { HistoryRowDraft, HistorySink, OpenItemDraft, PutResult, Source, SourceContext, SourceRun, SourceUnit } from '../port.ts';
 import { makeAdoApi } from './api.ts';
 import type { AdoApi } from './api.ts';
-import { DEFAULT_CAPS, DEFAULT_KEYS, SYSTEM, aggregateRuns, mapPipeline, mapProject, mapPullRequest, mapRepo, obj, pipelineIdOf, policiesFor, prIdOf, projectIdOf, repoIdOf, str } from './map.ts';
+import { DEFAULT_CAPS, DEFAULT_KEYS, SYSTEM, aggregateRuns, mapPipeline, mapProject, mapPullRequest, mapRepo, mapRun, obj, pipelineIdOf, policiesFor, prIdOf, projectIdOf, repoIdOf, str } from './map.ts';
 import type { Caps, J, KeyRules, RunStats } from './map.ts';
 
 export { DEFAULT_CAPS, DEFAULT_KEYS };
@@ -44,12 +45,20 @@ export interface AdoOptions {
 
 /** A source run plus what the caller stores for the next load. `complete` is true when every request of the unit succeeded: only then may rows be marked gone. */
 export interface AdoRun extends SourceRun { complete: boolean; mode: 'full' | 'delta'; watermark?: string }
+/** The items without the repeats of an id (the first of each stays); an item without an id is kept. */
+function oncePerId(items: readonly J[]): J[] {
+  const seen = new Set<unknown>();
+  return items.filter((i) => i.id === undefined || (!seen.has(i.id) && seen.add(i.id) !== undefined));
+}
+
 export interface AdoSource extends Source { load(unit: SourceUnit, sink: HistorySink, ctx: SourceContext): Promise<AdoRun> }
 
 const ZERO: PutResult = { added: 0, changed: 0, same: 0 };
 const addPut = (a: PutResult, b: PutResult): PutResult => ({ added: a.added + b.added, changed: a.changed + b.changed, same: a.same + b.same, trimmed: (a.trimmed ?? 0) + (b.trimmed ?? 0) });
 const DAY = 86_400_000;
 const NO_RUNS: RunStats = { windows: [{ window_days: 30, total: 0, succeeded: 0, failed: 0 }, { window_days: 90, total: 0, succeeded: 0, failed: 0 }], recent: [] };
+
+const failText = (e: unknown): string => `${e instanceof AzError ? `${e.code}${e.status !== undefined ? ` ${e.status}` : ''}` : 'unexpected error'}: ${(e as Error)?.message ?? ''}`;
 
 type Reposet = { ok: true; repos: J[] } | { ok: false; err: unknown };
 
@@ -83,7 +92,7 @@ export function adoSource(o: AdoOptions): AdoSource {
             openItems.push({ class: 'limit', subject, text: `Azure DevOps ${what} for ${subject} is larger than the answer size that is read; the rows that need it are left out.`, needs });
           } else if (e instanceof AzError && e.code === 'not_found' && soft) { /* a disabled repository answers 404: expected */ } else {
             st.partial = true;
-            errors.push(`${unitId}: ${what}: ${e instanceof AzError ? `${e.code}${e.status !== undefined ? ` ${e.status}` : ''}` : 'unexpected error'}: ${(e as Error)?.message ?? ''}`.slice(0, 300));
+            errors.push(`${unitId}: ${what}: ${failText(e)}`.slice(0, 300));
           }
           return undefined;
         }
@@ -121,7 +130,8 @@ export function adoSource(o: AdoOptions): AdoSource {
 
     // pipelines: the list, then one definition each (triggers, repository, YAML path), then the YAML text and the build aggregates
     const defs = (await t.guard(pid, 'the pipeline list', 'Read access to builds and pipelines of the project', () => api.pipelines(project))) ?? [];
-    const builds = defs.length === 0 ? [] : await t.guard(pid, 'the builds', 'Read access to builds of the project', () => api.builds(project, new Date(now.getTime() - 90 * DAY).toISOString(), o.maxBuildPages ?? 100));
+    const answered = defs.length === 0 ? [] : await t.guard(pid, 'the builds', 'Read access to builds of the project', () => api.builds(project, new Date(now.getTime() - 90 * DAY).toISOString(), o.maxBuildPages ?? 100));
+    const builds = answered === undefined ? undefined : oncePerId(answered); // the list moves while its pages are read: a build may come twice
     const runs = builds === undefined ? undefined : aggregateRuns(builds, now, caps.recentRuns);
     const pipelineRows: (HistoryRowDraft | undefined)[] = [];
     const pipelinesOfRepo = new Map<string, string[]>();
@@ -149,19 +159,24 @@ export function adoSource(o: AdoOptions): AdoSource {
     for (const r of repos) {
       const name = str(r.name), guid = str(r.id), disabled = r.isDisabled === true;
       const rid = name === undefined ? undefined : repoIdOf(org, project, name);
-      // a repository nobody has pushed to has no default branch and no statistics: asking is an error, not a finding
-      const stats = !disabled && str(r.defaultBranch) !== undefined && o.branchStats !== false && guid !== undefined && rid !== undefined ? await t.guard(rid, 'the branches', 'Read access to the code of the project', () => api.branchStats(project, guid), true) : undefined;
+      // a repository without a branch (nobody has pushed to it, or only tags) has no default branch and no statistics: asking is an error, so it is said once as a warning (an open item) and nothing is asked
+      const empty = !disabled && str(r.defaultBranch) === undefined;
+      if (empty && rid !== undefined) t.openItems.push({ class: 'gap', subject: rid, text: 'The Azure DevOps repository has no branch, so nothing of its code can be read: nobody has pushed a branch to it (it may hold tags).', needs: 'A first push of a branch, or the removal of the repository when nobody uses it' });
+      const stats = !disabled && !empty && o.branchStats !== false && guid !== undefined && rid !== undefined ? await t.guard(rid, 'the branches', 'Read access to the code of the project', () => api.branchStats(project, guid), true) : undefined;
       repoRows.push(mapRepo({ org, project, repo: r, pipelines: rid === undefined ? [] : pipelinesOfRepo.get(rid) ?? [], policies: guid === undefined ? [] : policiesFor(configs, guid), ...(stats !== undefined ? { stats } : {}), now, person: ctx.person }));
     }
 
     const projectRows = accept('project', [proj === undefined ? mapProject(org, { name: project }) : mapProject(org, proj)], excluded);
     const pRows = accept('pipeline', pipelineRows, excluded), rRows = accept('repo', repoRows, excluded);
+    // one row per finished build of the window: a run that leaves the window is still a fact, so these rows are never marked gone
+    const runRows = accept('pipeline_run', (builds ?? []).map((b) => mapRun(org, project, b, ctx.person)).filter((r) => r !== undefined), excluded);
     const expected = 1 + repos.length + defs.length;
     const fetched = projectRows.length + pRows.length + rRows.length;
     const complete = !t.st.partial && !t.st.truncated && excluded.length === 0;
     await put('project', projectRows, false);
     await put('repo', rRows, complete);
     await put('pipeline', pRows, complete);
+    await put('pipeline_run', runRows, false);
     if (complete) {
       await reconcileGone(sink, 'repo', `${SYSTEM}/${org}/${project}/`, new Set(rRows.map((r) => r.id)), at);
       await reconcileGone(sink, 'pipeline', `${SYSTEM}:${org}/${project}/pipeline/`, new Set(pRows.map((r) => r.id)), at);
@@ -229,7 +244,7 @@ export function adoSource(o: AdoOptions): AdoSource {
       await reconcileGone(sink, 'edge', `references|${repoId}#`, new Set(keepEdges.map((e) => e.id)), at);
     }
     const overlap = o.overlapMs ?? 3_600_000;
-    return { source: SYSTEM, unit: unit.id, fetched: rows.length, written, expected: byId.size, excluded, openItems: t.openItems, errors: t.errors, complete: clean, mode, ...(clean && !listCut ? { watermark: new Date(now.getTime() - overlap).toISOString() } : {}) };
+    return { source: SYSTEM, unit: unit.id, fetched: rows.length, written, expected: byId.size, excluded, openItems: t.openItems, errors: t.errors, complete: clean && !t.st.truncated, mode, ...(clean && !listCut ? { watermark: new Date(now.getTime() - overlap).toISOString() } : {}) };
   }
 
   function loadDenied(unit: SourceUnit): AdoRun {
@@ -238,13 +253,49 @@ export function adoSource(o: AdoOptions): AdoSource {
       openItems: [{ class: 'access', subject: `${SYSTEM}:${org}`, text: `Azure DevOps ${d?.what ?? 'the project list'} of the organization answered ${d?.status ?? 'an access error'}; nothing was loaded.`, needs: 'Read access to the projects of the organization (Project and team: read) for the signed-in Azure account' }] };
   }
 
+  /** The units of `only` that exist, in the order of a whole plan, from one request per project named: the project itself for a `project:` unit, its repository list (the one the
+   *  load reads anyway) for a `prs:` unit. A name is taken only in the spelling the organization answers with, since the row ids are built from it; a project that is not there
+   *  (404) has no unit; any other failure is the `error` of the units it was asked for, and the other projects are planned as usual. */
+  async function planOnly(only: readonly string[]): Promise<SourceUnit[]> {
+    const allow = o.projects === undefined ? undefined : new Set(o.projects);
+    const want = new Map<string, { project: boolean; repos: Set<string> }>();
+    for (const id of only) {
+      const pulls = id.startsWith('prs:'), rest = pulls ? id.slice(4) : id.startsWith('project:') ? id.slice(8) : '', cut = pulls ? rest.indexOf('/') : rest.length;
+      const name = rest.slice(0, Math.max(cut, 0)), repo = rest.slice(cut + 1);
+      if (name === '' || (pulls && repo === '') || (allow !== undefined && !allow.has(name))) continue;
+      const w = want.get(name) ?? { project: false, repos: new Set<string>() };
+      want.set(name, w);
+      if (pulls) w.repos.add(repo); else w.project = true;
+    }
+    const missing = (e: unknown): boolean => e instanceof AzError && e.code === 'not_found';
+    const failure = (what: string, e: unknown): string => `${what}: ${failText(e)}`.slice(0, 300);
+    const units: SourceUnit[] = [];
+    for (const [name, w] of [...want].sort((a, b) => a[0].localeCompare(b[0]))) {
+      if (w.project) {
+        const unit: SourceUnit = { id: `project:${name}`, label: `${org}/${name}` };
+        try { if (str((await api.project(name)).name) === name) units.push(unit); } catch (e) { if (!missing(e)) units.push({ ...unit, error: failure('the project', e) }); }
+      }
+      if (w.repos.size === 0) continue;
+      const rs = await reposOf(name);
+      if (!rs.ok && missing(rs.err)) continue;
+      for (const rn of [...w.repos].sort((a, b) => a.localeCompare(b))) {
+        const unit: SourceUnit = { id: `prs:${name}/${rn}`, label: `${org}/${name}/${rn} pull requests` };
+        if (!rs.ok) { units.push({ ...unit, error: failure('the repository list', rs.err) }); continue; }
+        const r = rs.repos.find((x) => str(x.name) === rn);
+        if (r !== undefined && r.isDisabled !== true && (str(obj(r.project).name) ?? name) === name) units.push(unit);
+      }
+    }
+    return units;
+  }
+
   return {
     concurrency: o.unitConcurrency ?? 4,
     id: 'ado',
-    kinds: Object.freeze(['project', 'repo', 'pipeline', 'pull_request', 'edge']),
-    async plan(): Promise<SourceUnit[]> {
+    kinds: Object.freeze(['project', 'repo', 'pipeline', 'pipeline_run', 'pull_request', 'edge']),
+    async plan(_ctx, only): Promise<SourceUnit[]> {
       repoMemo = new Map();
       denied.clear();
+      if (only !== undefined && only.length > 0) return planOnly(only);
       const key = `denied:${org}`;
       let list: J[];
       try { list = await api.projects(); } catch (e) {

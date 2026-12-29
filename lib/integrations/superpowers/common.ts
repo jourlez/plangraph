@@ -1,18 +1,25 @@
 // lib/integrations/superpowers/common.ts: the record and parse shapes and the small helpers the modules share.
 import type { Edge, ImplStatus, ScheduleRow, Ticket } from '../../model.ts';
+import type { ConsumesRef } from './consumes.ts';
 import type { RefsRow } from '../../stale.ts';
 import { IngestError } from '../../jsonl.ts';
 
+/** A task the plan text takes out of the plan: `**Removed:**`, `**Cancelled:**` (or `Canceled`), `**Backlog:**` (or `Parked`). `into` is the task or ticket a removed task was merged into
+ *  (`Same work as Task 1`, `Merged into sp:SLUG/ID`, `Duplicate of`, `Replaced by`, `Moved to`): a plan task key as stored, or a tracker key. */
+export interface PlanState { kind: 'removed' | 'cancelled' | 'parked'; reason: string; into?: string }
 /** One task of a parsed plan. */
 export interface SpTask {
   id: string; alias: string | null; title: string; level: number; line: number; files: string[]; consumes: string[]; produces: string[]; steps: number; ticked: number;
   refs: string[]; points: number | null;
+  state?: PlanState;
+  /** every reference of the task's Consumes text (consumes.ts): tasks of this plan (the ids of `refs`), tasks of other plans, key-shaped tokens; each with the reason in brackets after it */ deps?: ConsumesRef[];
   /** `**Files:** none (reason)`: the task declares it touches no file; the reason (or `none`) */ noFiles?: string;
   coverage: string[]; enabling: boolean; // criteria refs from `**Spec coverage:**` (sorted, unique; a spec-qualified ref is kept as `<spec-stem>:<ref>`); true for a `none directly (enabling: ...)` line
   noRefs?: true; // set only when a `**Spec coverage:**` line named no criteria (not even in a note) and was not an enabling line
   noteRefs?: string[]; // set only when refs appear on coverage lines only inside balanced `( ... )`: not coverage (sorted, unique, none of them in coverage)
   coverageSpecs?: Record<string, string[]>; // set only in a plan whose header names 2+ specs: a bare coverage ref -> the lowercase file stems of the specs that label every occurrence of it (rule R-b1, labelRefs)
   coverageWords?: Record<string, string[]>; // set only when a coverage ref follows a hyphenated word (`widget-ledger CA36`): ref -> the lowercase words before its mentions, '' for a mention without one (sorted); ingest trace uses a word that is a spec file stem
+  /** the lines (index, from 0) the Assignee and Sprint of the task were read from, empty ones included, a value that was not recorded left out; `nested`: one of them is under a nested task heading (`#### Task 7a`) */ slotLines: { assignee: number[]; sprint: number[]; nested?: true };
   assignee?: string; sprint?: number; lag?: number; due?: string; ticket?: string; repo?: string; requirements?: string[]; // set only when the plan names them
   extends?: string[]; // set only by an `**Extends:** sp:SLUG/N, ABC-12` line: the other plans' tasks and tracker keys this task builds on (valid tokens only)
 }
@@ -50,7 +57,10 @@ export interface SpProblem { code: 'UNPLACED_ASSIGNEE' | 'XREF_DUPLICATE'; key: 
 export interface SpIngestReport {
   key: string; format: string; tasks: number; edges: number; findings: number; statuses: number; ledger: boolean; kept: number; unclassified: number; firstUnclassified: number;
   removed: number; moved: number; seeded: number; seededPoints: number; seededWithPoints: number; orphanSchedule: number; links: number; xrefs: number; problems: SpProblem[]; warnings: string[]; planWarnings: string[]; ledgerWarnings: string[];
+  /** the tasks the text marks as out of the plan (by key), and the keys that have a stored mark (lib/plan-marks.ts) and none in the text: src/commands/plan-state.ts applies both */ states: Array<{ key: string } & PlanState>; restored: string[];
 }
+/** What the store says about the tasks the plan text took out (lib/plan-marks.ts), by ticket key: the command passes it to ingestPlan as `existing.marks`. */
+export type PlanMarks = ReadonlyMap<string, { kind: string; into?: string }>;
 /** ingestPlan's answer: the full desired content of each file, and a summary. */
 export interface IngestResult { tickets: Ticket[]; edges: Edge[]; findings: SpFinding[]; refs: RefsRow[]; schedule: ScheduleRow[]; links: GraphRow[]; xrefs: GraphRow[]; report: SpIngestReport }
 /** One ledger found on disk. */

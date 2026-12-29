@@ -9,6 +9,7 @@ import type { RefInfo, TreeEntry } from './parse.ts';
 import { hasControl, isSecretFile } from './paths.ts';
 import { repoIdentity } from './remote.ts';
 import type { RepoIdentity } from './remote.ts';
+import type { Watermarks } from './watermark.ts';
 
 /** A clone folder: a working copy (`.git` folder or file) or a bare repository. */
 function isClone(dir: string): boolean {
@@ -52,20 +53,34 @@ async function identityOf(exec: GitExec, dir: string): Promise<RepoIdentity> {
   return repoIdentity(url, path.basename(dir));
 }
 
-/** The clones to load: one unit per repository id. A second clone of the same repository is reported in `duplicates` and skipped (the first, in path order, wins). */
-export async function planClones(o: CloneOptions, exec: GitExec): Promise<{ repos: RepoRef[]; duplicates: string[] }> {
-  const find = o.discover ?? ((r: string) => discoverClones(r)), seenDir = new Set<string>(), byId = new Map<string, RepoRef>(), duplicates: string[] = [];
-  for (const root of o.roots) {
-    for (const dir of find(root)) {
-      const abs = path.resolve(dir);
-      if (seenDir.has(abs)) continue;
-      seenDir.add(abs);
-      const identity = await identityOf(exec, abs);
-      if (byId.has(identity.id)) { duplicates.push(abs); continue; }
-      byId.set(identity.id, { dir: abs, identity });
+/** How a plan that loads only some repositories finds them: `only` are the repository ids wanted, `marks` remembers under `<prefix><repository id>` the folder the last whole plan read each repository from. */
+export interface ClonePick { only?: readonly string[] | undefined; marks?: Watermarks | undefined; prefix: string }
+
+/** The clones to load: one unit per repository id. A second clone of the same repository is reported in `duplicates` and skipped (the first, in path order, wins).
+ *  Naming a clone costs one git process each. With `pick.only`, the folders remembered for those ids are asked alone (one process per repository wanted): the answer is theirs
+ *  when every one of them is still a clone under the roots and still has that id. Otherwise (an id never seen, a folder that moved, no memory) every clone is named as before. */
+export async function planClones(o: CloneOptions, exec: GitExec, pick?: ClonePick): Promise<{ repos: RepoRef[]; duplicates: string[] }> {
+  const find = o.discover ?? ((r: string) => discoverClones(r)), dirs: string[] = [], seenDir = new Set<string>();
+  for (const root of o.roots) for (const dir of find(root)) { const abs = path.resolve(dir); if (!seenDir.has(abs)) { seenDir.add(abs); dirs.push(abs); } }
+  const byId = new Map<string, RepoRef>(), duplicates: string[] = [], sorted = (): RepoRef[] => [...byId.values()].sort((a, b) => (a.identity.id < b.identity.id ? -1 : 1));
+  if (pick?.marks !== undefined && pick.only !== undefined && pick.only.length > 0) {
+    let known = true;
+    for (const id of new Set(pick.only)) {
+      const dir = await pick.marks.get(pick.prefix + id);
+      const identity = dir !== undefined && seenDir.has(dir) ? await identityOf(exec, dir) : undefined;
+      if (dir === undefined || identity?.id !== id) { known = false; break; }
+      byId.set(id, { dir, identity });
     }
+    if (known) return { repos: sorted(), duplicates };
+    byId.clear();
   }
-  return { repos: [...byId.values()].sort((a, b) => (a.identity.id < b.identity.id ? -1 : 1)), duplicates };
+  for (const abs of dirs) {
+    const identity = await identityOf(exec, abs);
+    if (byId.has(identity.id)) { duplicates.push(abs); continue; }
+    byId.set(identity.id, { dir: abs, identity });
+  }
+  if (pick?.marks !== undefined) for (const r of byId.values()) await pick.marks.set(pick.prefix + r.identity.id, r.dir);
+  return { repos: sorted(), duplicates };
 }
 
 export interface RefState {

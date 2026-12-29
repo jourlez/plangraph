@@ -21,7 +21,7 @@ test('progressLine: the full line, the count fallback, unknown finish, no module
   assert.equal(progressLine(base, 'zz'), null);
   assert.equal(progressLine(null, 'a1'), null);
   assert.match(progressLine({ ...base, pctPts: null }, 'a1') as string, /^progress: 58% of tickets done, finish S14-S16/);
-  assert.match(progressLine({ ...base, finish: { p50: null, p85: null } }, 'a1') as string, /finish unknown \(needs 3 finished sprints\)/);
+  assert.match(progressLine({ ...base, finish: { p50: null, p85: null } }, 'a1') as string, /no forecast \(needs 3 finished sprints of this plan: plangraph record history\)/);
   assert.equal(progressLine({ ...base, modules: 0, behind: 0 }, 'a1'), 'progress: 62% pts done, finish S14-S16');
   assert.equal(progressLine({ ...base, behind: null }, 'a1'), 'progress: 62% pts done, finish S14-S16');
 });

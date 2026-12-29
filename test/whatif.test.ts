@@ -441,3 +441,14 @@ test('capacity boundary: a move landing exactly on capacity is accepted; one poi
   assert.equal(cap.detail, '6/5');
   assert.equal(cap.fix, 'Ben has room in S2');
 });
+
+test('the range ends at the later of end_sprint and the last placed sprint: a sprint the schedule already uses is never out of range', () => {
+  const m = world({ end_sprint: 4 }); // B1 is placed in S5, past the configured end
+  assert.ok(!codes(whatif(m, { key: 'C2', sprint: 5 })).includes('OUT_OF_RANGE'), 'S5 is in use');
+  const past = whatif(m, { key: 'C2', sprint: 6 }).reasons.find((r) => r.code === 'OUT_OF_RANGE');
+  assert.equal(past?.detail, 'S6 outside S1..S5');
+  assert.equal(past?.fix, 'use S1..S5');
+  const inside = world({ end_sprint: 8 }); // a configured end past the plan still bounds the range
+  assert.ok(!codes(whatif(inside, { key: 'C2', sprint: 8 })).includes('OUT_OF_RANGE'));
+  assert.ok(codes(whatif(inside, { key: 'C2', sprint: 9 })).includes('OUT_OF_RANGE'));
+});

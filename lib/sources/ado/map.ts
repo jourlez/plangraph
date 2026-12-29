@@ -32,6 +32,7 @@ export const repoIdOf = (org: string, project: string, repo: string): string => 
 export const projectIdOf = (org: string, project: string): string => `${SYSTEM}:${org}/${project}`;
 export const pipelineIdOf = (org: string, project: string, id: number | string): string => `${SYSTEM}:${org}/${project}/pipeline/${id}`;
 export const prIdOf = (repoId: string, n: number): string => `${repoId}#${n}`;
+const runIdOf = (org: string, project: string, id: number | string): string => `${SYSTEM}:${org}/${project}/run/${id}`;
 const commitIdOf = (repoId: string, sha: string): string => `${repoId}@${sha}`;
 const edgeIdOf = (type: string, from: string, to: string): string => `${type}|${from}|${to}`;
 /** The work item id of an Azure Boards work item. */
@@ -149,6 +150,17 @@ export function aggregateRuns(builds: readonly J[], now: Date, recentCap: number
     });
   }
   return out;
+}
+
+/** One row per finished build (docs/HISTORY.md `pipeline_run`): what a deployment record is matched against. A build without an id, a definition or a finish time gives no row. */
+export function mapRun(org: string, project: string, b: J, person: WhoFn): HistoryRowDraft | undefined {
+  const id = int(b.id), def = int(obj(b.definition).id) ?? int(obj(b.pipeline).id), at = buildKey(b);
+  if (id === undefined || def === undefined || at === undefined) return undefined;
+  const sha = str(b.sourceVersion)?.toLowerCase();
+  return draft('pipeline_run', runIdOf(org, project, id), { system: SYSTEM, tenant: org, native_id: String(id), url: `${webBase(org, project)}/_build/results?buildId=${id}` }, {
+    pipeline: pipelineIdOf(org, project, def), project, org, build: String(id), number: str(b.buildNumber) ?? str(b.name), result: str(b.result), started: iso(b.startTime), finished: new Date(at).toISOString(),
+    commit: sha !== undefined && /^[0-9a-f]{7,64}$/.test(sha) ? sha : undefined, branch: branchName(b.sourceBranch), reason: str(b.reason), requested_for: who(person, b.requestedFor),
+  });
 }
 
 /** `continuousIntegration:+refs/heads/main`, `schedule:02:30 +refs/heads/main`: one short, secret-free line per trigger. */

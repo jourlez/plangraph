@@ -39,10 +39,14 @@ async function indexStale(ctx: Ctx): Promise<boolean> {
 
 /** The index build runs in a child process (`plangraph maintain build`) with a hard deadline: buildIndex is synchronous, so inside this process the budget
  *  could never fire while it ran, and a hook killed by its own timeout would stop it partway. At the deadline the child gets SIGKILL and the temp
- *  files it made (`<index>.tmp-<its pid>` and the SQLite sidecars of that name) are removed; the build writes a temp file and renames it, so the
- *  old index is untouched. A failed build throws (the command turns that into exit 0 under --quiet). */
+ *  files it made (`<index>.tmp-<its pid>` and the SQLite sidecars of that name) are removed; a full build writes a temp file and renames it, so the
+ *  old index is untouched; an in-place update (src/db.ts patchInPlace) killed inside its
+ *  transaction leaves a journal beside the index, which the next `plangraph maintain build` answers with a full build. A failed build throws (the command turns that into exit 0 under --quiet). */
 async function rebuildIndex(ctx: Ctx, ms: number, command?: readonly string[]): Promise<void> {
-  if (!(await indexStale(ctx))) return;
+  if (!(await indexStale(ctx))) { // nothing to build: the temp file of a build that was killed (up to the size of the index) would otherwise stay until the next write
+    try { const { removeStaleTemps, INDEX_FILE: index } = await import('../db.ts'); removeStaleTemps(ctx.dir, `${index}.tmp-`); } catch { /* no directory to sweep */ }
+    return;
+  }
   const { checkFormat } = await import('../../lib/store.ts');
   checkFormat(ctx.dir); // a directory of another format version is left alone
   ctx.config(); // a bad config.json is refused as everywhere

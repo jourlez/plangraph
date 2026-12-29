@@ -111,3 +111,14 @@ test('a draft from a lane that is not listed, or that names none, never overwrit
   await sink.put('person', [{ ...person, src: { system: 'plangraph' }, display_name: 'Ana T.' } as never], { seen: T2, source: 's', unit: 'u', complete: false });
   assert.equal((readHistory(dir, 'person')[0] as Record<string, unknown>).display_name, 'Ana T.');
 });
+
+test('stored answers the rows of the ids by id as drafts that can be put again, a row marked gone included and an unknown id left out', async () => {
+  const dir = graph(), sink = historySink(dir), w = draft('work_item') as Record<string, unknown>, id = w.id as string;
+  await sink.put('work_item', [w as never], { seen: T1, source: 'jira', unit: 'p', complete: true });
+  const was = await sink.stored('work_item', [id, 'jira:NONE-1']);
+  assert.deepEqual([...was.keys()], [id]);
+  assert.deepEqual(was.get(id), w, 'none of the fields the sink adds');
+  assert.deepEqual(await sink.put('work_item', [was.get(id) as never], { seen: T2, source: 'jira', unit: 'p', complete: false }), { added: 0, changed: 0, same: 1 });
+  await sink.markGone('work_item', [id], T2);
+  assert.deepEqual((await sink.stored('work_item', [id])).get(id), w);
+});

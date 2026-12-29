@@ -901,11 +901,11 @@ test('Consumes names a task by its bare id only when the token is exactly a task
   const p = parsePlan(BARE('GAD-1 (the parser), and 2 helpers from GAD-14, not GAD-1x or xGAD-1'), PLAN_REL);
   assert.deepEqual(p.tasks[1]?.refs, ['GAD-1']);
   const r = ingestPlan({ plan: p });
-  assert.deepEqual(r.edges.map((e) => [e.consumer, e.producer, e.note]), [[`${EPIC}/GAD-2`, `${EPIC}/GAD-1`, 'Task GAD-1']]);
+  assert.deepEqual(r.edges.map((e) => [e.consumer, e.producer, e.note]), [[`${EPIC}/GAD-2`, `${EPIC}/GAD-1`, 'Task GAD-1 (the parser)']], 'the text in brackets after the id is the reason');
   assert.deepEqual(r.report.warnings, [], 'no warning for ordinary words or ids not in the plan');
   const later = ingestPlan({ plan: parsePlan(BARE('GAD-3.'), PLAN_REL) });
-  assert.deepEqual(later.edges, []);
-  assert.deepEqual(later.report.warnings, ['task GAD-2: Consumes names the later Task GAD-3 (no edge)'], 'the same warning as the Task form');
+  assert.deepEqual(later.edges.map((e) => [e.consumer, e.producer]), [[`${EPIC}/GAD-2`, `${EPIC}/GAD-3`]], 'a later task is a dependency like an earlier one');
+  assert.deepEqual(later.report.warnings, []);
   const same = ingestPlan({ plan: parsePlan(BARE('Task GAD-1 and GAD-1'), PLAN_REL) });
   assert.equal(same.edges.length, 1, 'one edge for both forms');
   const numeric = parsePlan('# P\n\n### Task 1: a\n\n### Task 2: b\n\n**Interfaces:**\n- Consumes: 1 map from the store, 3 rows\n\n### Task 3: c\n', PLAN_REL);
@@ -1144,7 +1144,8 @@ test('a dropped task stays dropped: reading its plan document again does not bri
   const again = ingest(PLAN, LEDGER, withTomb);
   assert.ok(!again.tickets.some((x) => x.key === gone), 'the dropped task has no ticket after a second ingest');
   assert.equal(again.tickets.length, first.tickets.length - 1, 'every other task is still there');
-  assert.ok(!again.edges.some((e) => e.consumer === gone || e.producer === gone), 'and no link names it');
+  assert.ok(!again.edges.some((e) => e.consumer === gone), 'it holds no link of its own');
+  assert.deepEqual(again.edges.filter((e) => e.producer === gone).map((e) => e.consumer).sort(), first.edges.filter((e) => e.producer === gone).map((e) => e.consumer).sort(), 'a task whose text still names it keeps that link, so check reports it (NEEDS_DROPPED)');
   const control = ingest(PLAN, LEDGER, { ...existing, tickets: existing.tickets.filter((x) => x.key !== gone) });
   assert.ok(control.tickets.some((x) => x.key === gone), 'without the tombstone the same ingest does bring it back (the document still holds it)');
 });

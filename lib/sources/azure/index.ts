@@ -1,10 +1,14 @@
 // The Azure (ARM) source: one unit per subscription, read-only through an injected client (lib/fetch/az.ts azRunner, GET only, secret paths refused).
-// It maps what ARM says about a subscription into drafts of the history kinds `account`, `resource` and `edge` (docs/sources/AZURE-SOURCE.md):
+// It maps what ARM says about a subscription into drafts of the history kinds `account`, `resource`, `deployment` and `edge` (docs/sources/AZURE-SOURCE.md):
 //   - the subscription as an account (an unreadable one is still an account row, readable false, with an `access` open item);
 //   - every resource of the subscription with its type, kind, location, sku, tags, resource group, state and times, and an environment verdict;
 //   - for App Service and Function apps: runtime, plan, state, hostnames, slots, function names, execution counts of the last 30 days and the
 //     non-secret site configuration. App settings, connection strings, keys, Key Vault contents and Application Insights keys are NEVER requested:
 //     the names of app settings cannot be listed with a GET (only the POST that returns values), so each app type gets one `limit` open item.
+//   - for every app and deployment slot: its deployment history (when, by which tool, the author the service names, the build and commit a pipeline
+//     task wrote into the record). A record that left the service's list stops being `active`. A history that cannot be read is an open item of that app, never a failed load; a record is never marked gone.
+//   - for every app that has a deployment slot: the slot swaps the activity log holds (90 days at most), each as a deployment of the slot it swapped
+//     into, with the caller. A log that cannot be read is an open item, never a failed load.
 //   - edges: a child belongs to its parent (`in`: slot to app, database to server), an app is in its plan (`in`), and a repository is deployed as
 //     an app (`deployed_as`) only when a deployment source URL (deterministic) or a repo tag (declared) says so.
 // Nothing here touches storage or starts a process; rows go through the sink. A partial load never marks anything gone.
@@ -16,15 +20,24 @@ import { validateRow } from '../../history/validate.ts';
 import type { HistoryRowDraft, HistorySink, OpenItemDraft, PutResult, Source, SourceContext, SourceRun, SourceUnit } from '../port.ts';
 import { classifyEnv } from './env.ts';
 import type { EnvRule, EnvVerdict } from './env.ts';
-import { canonicalType, cleanTags, defaultRepoId, executionSummary, isObj, laterOf, lowerType, parentArmId, parseArmId, repoFromUrl, runtimeOf, siteConfig, strOf, toTime } from './facts.ts';
+import { canonicalType, cleanTags, defaultRepoId, deploymentFact, executionSummary, isObj, laterOf, lowerType, parentArmId, parseArmId, repoFromUrl, runtimeOf, siteConfig, strOf, swapFacts, toTime } from './facts.ts';
 import type { Json, RepoRef } from './facts.ts';
 
 
 const ARM = 'https://management.azure.com';
-const API = { subscription: '2022-12-01', resources: '2021-04-01', web: '2023-12-01', metrics: '2018-01-01' } as const;
+const API = { subscription: '2022-12-01', resources: '2021-04-01', web: '2023-12-01', metrics: '2018-01-01', activity: '2015-04-01' } as const;
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SITE = 'microsoft.web/sites', SLOT = 'microsoft.web/sites/slots';
 const REPO_TAGS = ['repo', 'repository', 'git-repo', 'source-repo'];
+/** Pages of deployment records read per app (the service answered at most 10 records and no next link for every app sampled). */
+const DEPLOYMENT_PAGES = 20;
+/** The activity log keeps 90 days and refuses a start older than that (400), so a first read starts one hour inside them. A later read starts one day before the last one: an event can reach the log late. */
+const LOG_DAYS = 90, LOG_EDGE_MS = 3_600_000, LOG_OVERLAP_MS = 86_400_000;
+/** Pages of activity log events read per app (the busiest app sampled needed 217 pages for 90 days; a page holds at most 200 events). */
+const LOG_PAGES = 400;
+const LOG_SELECT = 'eventTimestamp,operationName,caller,resourceId,status,correlationId,properties';
+/** The tool name of a deployment row that is a slot swap. */
+const SWAP_TOOL = 'SlotSwap';
 
 export interface AzureSourceDeps {
   /** The subscriptions to load (GUIDs): the trusted `azure:SUBSCRIPTION` targets. */
@@ -39,7 +52,20 @@ export interface AzureSourceDeps {
   repoIdOf?: (ref: RepoRef) => string;
   /** How many apps are read at once (default 4). */
   concurrency?: number;
+  /** Read the deployment history of every app and slot (one request each). Default true. */
+  deployments?: boolean;
+  /** Read the slot swaps of every app that has a slot from the activity log. Default true. */
+  swaps?: boolean;
+  /** The watermark a load answered under this key (`AzureRun.watermarks`), an ISO time; absent under the key of `azureSwapsMark`: the 90 days the log keeps are read. */
+  swapsSince?: (key: string) => string | undefined;
 }
+/** What a load answers: `watermarks` holds, per app whose activity log was read to its end, what the next read has to cover, under the key of `azureSwapsMark`: the time of this
+ *  read, or the time of the oldest swap that could not be placed (then the time of the read is under the same key with `-read`). */
+export interface AzureRun extends SourceRun { watermarks: Record<string, string> }
+/** The watermark key of the swaps of one app (`rowId` is the id of its `resource` row). */
+export const azureSwapsMark = (rowId: string): string => `${rowId}:swaps`;
+/** The subject of an open item about the slot swaps of an app or of a whole account: its own, because the register holds one item per class and subject. lib/history/query-deploy.ts reads it. */
+const swapsSubject = (id: string): string => `${id}:swaps`;
 
 const AZURE_SOURCE_ID = 'azure';
 /** The id of the `resource` row of a resource named `name` in subscription `account` (when two resources of a subscription share a name, the later ones carry `@<type>`, see docs/sources/AZURE-SOURCE.md). */
@@ -61,6 +87,33 @@ const propsOf = (d: Detail | undefined): Json | undefined => (d?.site !== undefi
 const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, ' ').slice(0, 200);
 const code = (e: unknown): string => (e instanceof AzError ? e.code : 'other');
 
+/** The skip token of an activity log answer, or undefined on the last page. Only the token is taken from the next link: the host, the path and the filter of the next request are always this module's own. */
+function skipTokenOf(j: unknown): string | undefined {
+  const link = isObj(j) ? strOf(j.nextLink) : undefined;
+  if (link === undefined) return undefined;
+  const m = /[?&]\$skiptoken=([^&#]+)/i.exec(link);
+  let token: string | undefined;
+  try { token = m === null ? undefined : decodeURIComponent(m[1] as string); } catch { token = undefined; }
+  if (token === undefined || token.length > 2000 || /[\x00-\x1f]/.test(token)) throw new AzError('bad_page', 'the next link of the activity log carries no usable skip token');
+  return token;
+}
+/** Every activity log event of one resource and of what is under it since `since`, newest first as the service answers. Throws when the list cannot be read to its end. */
+async function readActivity(get: AzClient['get'], sub: string, arm: string, since: string): Promise<unknown[]> {
+  const base = `${ARM}/subscriptions/${sub}/providers/Microsoft.Insights/eventtypes/management/values?api-version=${API.activity}&$filter=${encodeURIComponent(`eventTimestamp ge '${since}' and resourceUri eq '${arm}'`)}&$select=${LOG_SELECT}`;
+  const events: unknown[] = [];
+  let token: string | undefined;
+  for (let n = 0; ; n++) {
+    if (n >= LOG_PAGES) throw new AzError('bad_page', `more than ${LOG_PAGES} pages; stopping`);
+    const j = (await get(token === undefined ? base : `${base}&$skipToken=${encodeURIComponent(token)}`)).json;
+    if (!isObj(j) || !Array.isArray(j.value)) throw new AzError('bad_page', 'the answer of the activity log holds no list of events');
+    events.push(...j.value);
+    const next = skipTokenOf(j);
+    if (next === undefined) return events;
+    if (next === token) throw new AzError('bad_page', 'the skip token did not change');
+    token = next;
+  }
+}
+
 async function pool<T>(items: readonly T[], size: number, fn: (x: T) => Promise<void>): Promise<void> {
   let i = 0;
   const worker = async (): Promise<void> => { for (;;) { const at = i++; if (at >= items.length) return; await fn(items[at] as T); } };
@@ -71,14 +124,14 @@ export function azureSource(deps: AzureSourceDeps): Source {
   const repoIdOf = deps.repoIdOf ?? defaultRepoId;
   return {
     id: AZURE_SOURCE_ID,
-    kinds: ['account', 'resource', 'edge'],
+    kinds: ['account', 'resource', 'deployment', 'edge'],
     async plan(): Promise<SourceUnit[]> {
       const ids = [...new Set((await deps.subscriptions()).map((s) => String(s).toLowerCase()).filter((s) => GUID.test(s)))].sort();
       return ids.map((id) => ({ id, label: id }));
     },
     async load(unit: SourceUnit, sink: HistorySink, ctx: SourceContext): Promise<SourceRun> {
       const sub = unit.id.toLowerCase(), account = azureAccountId(sub), now = ctx.now(), at = now.toISOString();
-      const run: SourceRun = { source: AZURE_SOURCE_ID, unit: sub, fetched: 0, written: { added: 0, changed: 0, same: 0 }, excluded: [], openItems: [], errors: [] };
+      const run: AzureRun = { source: AZURE_SOURCE_ID, unit: sub, fetched: 0, written: { added: 0, changed: 0, same: 0 }, excluded: [], openItems: [], errors: [], watermarks: {} };
       const open = (o: OpenItemDraft): void => { run.openItems.push(o); };
       const add = (w: PutResult): void => { run.written.added += w.added; run.written.changed += w.changed; run.written.same += w.same; };
       const client = deps.client(sub);
@@ -117,6 +170,7 @@ export function azureSource(deps: AzureSourceDeps): Source {
           ? { class: 'access', subject: account, text: `subscription ${displayName ?? sub} is unreadable: AuthorizationFailed, needs Reader`, needs: `Reader on subscription ${sub} for the signed-in Azure CLI identity (Microsoft.Resources/subscriptions/resources/read)` }
           : { class: 'gap', subject: account, text: `subscription ${displayName ?? sub}: the resource list could not be read, nothing was changed (${code(listError)})`, needs: 'run the load again' });
         if (!denied) run.errors.push(`resource list: ${msg(listError)}`);
+        run.unseen = (i) => i.subject !== account; // no app was looked at, so nothing about one is resolved
         return run; // nothing is marked gone: an unreadable or partial list says nothing about what exists
       }
 
@@ -192,6 +246,81 @@ export function azureSource(deps: AzureSourceDeps): Source {
         if (url !== undefined) d.sourceUrl = url;
       });
       for (const d of details.values()) run.errors.push(...d.errors);
+
+      // ---- deployment history of every app and slot: at most DEPLOYMENT_PAGES pages each; what cannot be read is an open item of that app
+      const depRows: HistoryRowDraft[] = [], listed = new Map<string, Set<string>>(); // listed: per app whose list was read and understood, the ids of its rows
+      const apps = deps.deployments === false ? [] : entries.filter((e) => (e.ltype === SITE || e.ltype === SLOT) && e.lower.startsWith(`/subscriptions/${sub}/`) && details.get(e.lower)?.access.readable !== false);
+      await pool(apps, deps.concurrency ?? 4, async (e) => {
+        const found = new Map<string, HistoryRowDraft>(); // by id: a page that moves while it is read can repeat a record, and a batch holds an id once
+        let seen = 0;
+        try {
+          for await (const p of azPages(get, `${ARM}${e.arm}/deployments?api-version=${API.web}`, 'arm', { maxPages: DEPLOYMENT_PAGES })) for (const it of p.items) {
+            seen++;
+            const f = deploymentFact(it), id = f === undefined ? '' : `${e.rowId}@${f.native}`;
+            if (f === undefined || found.has(id)) continue;
+            const author = f.author === undefined ? undefined : ctx.person({ system: 'git', ...f.author });
+            found.set(id, compact({
+              v: HISTORY_VERSION, kind: 'deployment', id, src: compact({ system: 'azure', tenant, native_id: `${e.arm}/deployments/${f.native}` }),
+              resource: e.rowId, at: f.at, finished: f.finished, tool: f.tool, author, state: f.state, active: f.active, commit: f.commit, branch: f.branch, build: f.build, message: f.message,
+              x: f.status === undefined ? undefined : { 'azure.status': f.status },
+            }) as unknown as HistoryRowDraft);
+          }
+          if (seen > 0 && found.size === 0) { run.complete = false; open({ class: 'gap', subject: e.rowId, text: `deployment history of ${e.name} could not be used: none of its ${seen} records has a usable id and time` }); return; }
+          const live = [...found.values()].filter((r) => r.active === true).sort((a, b) => (String(a.at) > String(b.at) ? -1 : 1));
+          for (const r of live.slice(1)) r.active = false; // one deployment of an app is live: the newest that says so
+          listed.set(e.rowId, new Set(found.keys()));
+          depRows.push(...found.values());
+        } catch (err) {
+          if (code(err) === 'not_found') return; // the app vanished after it was listed: it is left as listed
+          run.complete = false; // the authors of its records may not have been seen: the identity pass must not take them for gone
+          const denied = code(err) === 'forbidden';
+          open(denied
+            ? { class: 'access', subject: e.rowId, text: `deployment history of ${e.name} is not readable: AuthorizationFailed, needs Reader`, needs: `Reader on subscription ${sub} for the signed-in Azure CLI identity (Microsoft.Web/sites/deployments/read)` }
+            : { class: 'gap', subject: e.rowId, text: `deployment history of ${e.name} could not be read (${code(err)})`, needs: 'run the load again' });
+        }
+      });
+
+      // ---- slot swaps: a swap puts new code into its target and leaves no deployment record, so it is read from the activity log, per app that has a slot
+      // (the log cannot be filtered by operation, and a whole subscription holds tens of thousands of other events). One app at a time: the log allows 50 requests in 30 seconds.
+      const withSlot = new Set(entries.filter((e) => e.ltype === SLOT).map((e) => parentArmId(e.arm)?.toLowerCase()));
+      const swapApps = deps.swaps === false ? [] : sites.filter((e) => withSlot.has(e.lower) && !/['\s]/.test(e.arm));
+      // an app whose log was not read: what was open about its swaps stays open. A `gap` item says only that the log could not be read, and this load says that itself
+      const notRead = new Set(swapApps.map((e) => swapsSubject(e.rowId)));
+      run.unseen = (i) => i.class !== 'gap' && notRead.has(i.subject);
+      const floor = new Date(now.getTime() - LOG_DAYS * 86_400_000 + LOG_EDGE_MS).toISOString();
+      for (const e of swapApps) {
+        const key = azureSwapsMark(e.rowId), mark = toTime(deps.swapsSince?.(key)), back = mark === undefined ? undefined : new Date(Date.parse(mark) - LOG_OVERLAP_MS).toISOString();
+        const since = back !== undefined && back > floor ? back : floor;
+        const readKey = `${key}-read`, lastRead = laterOf(mark, toTime(deps.swapsSince?.(readKey)));
+        let events: unknown[];
+        try { events = await readActivity(get, sub, e.arm, since); } catch (err) {
+          run.complete = false; // the callers of its swaps may not have been seen: the identity pass must not take them for gone
+          if (code(err) === 'forbidden') { // the permission is one of the subscription: no other app is asked
+            open({ class: 'access', subject: swapsSubject(account), text: `slot swaps of subscription ${displayName ?? sub} are not readable: AuthorizationFailed on the activity log, needs Reader`, needs: `Reader on subscription ${sub} for the signed-in Azure CLI identity (Microsoft.Insights/eventtypes/values/read)` });
+            break;
+          }
+          open({ class: 'gap', subject: swapsSubject(e.rowId), text: `slot swaps of ${e.name} could not be read (${code(err)})`, needs: 'run the load again' });
+          continue;
+        }
+        notRead.delete(swapsSubject(e.rowId));
+        if (since !== floor) run.complete = false; // the callers of the swaps before it were not seen: without the identity cache the identity pass must not take them for gone
+        if (mark !== undefined && lastRead !== undefined && lastRead < floor) open({ class: 'limit', subject: swapsSubject(e.rowId), text: `slot swaps of ${e.name} between ${lastRead.slice(0, 10)} and ${floor.slice(0, 10)} were not read: the last read is older than the ${LOG_DAYS} days the activity log keeps`, needs: 'nothing: the log no longer holds them; a load at least every 90 days misses none' });
+        let unplaced = 0, held = at; // held: the oldest swap that could not be placed, so the next read covers it again (until it is older than the log)
+        for (const f of swapFacts(events)) {
+          if (f.site !== e.lower) continue;
+          const to = f.target === undefined ? undefined : f.target === 'production' ? e : byArm.get(`${e.lower}/slots/${f.target.toLowerCase()}`);
+          if (to === undefined) { if (Date.parse(f.at) - Date.parse(since) > LOG_EDGE_MS) { unplaced++; if (f.at < held) held = f.at; } continue; } // a swap cut by the start of the window was whole in the read before this one
+          const author = f.caller !== undefined && 'email' in f.caller ? ctx.person({ system: 'directory', email: f.caller.email }) : undefined;
+          depRows.push(compact({
+            v: HISTORY_VERSION, kind: 'deployment', id: `${to.rowId}@swap-${f.native}`, src: compact({ system: 'azure', tenant, native_id: f.native }),
+            resource: to.rowId, at: f.at, finished: f.finished, tool: SWAP_TOOL, author, state: 'Succeeded', message: `swapped in from slot ${f.source}`,
+            x: compact({ 'azure.swap_source': f.source, 'azure.caller_id': f.caller !== undefined && 'id' in f.caller ? f.caller.id : undefined }),
+          }) as unknown as HistoryRowDraft);
+        }
+        if (unplaced > 0) open({ class: 'unverified', subject: swapsSubject(e.rowId), text: `${unplaced} slot swap${unplaced === 1 ? '' : 's'} of ${e.name} name${unplaced === 1 ? 's' : ''} no target slot that the resource list holds; ${unplaced === 1 ? 'it is' : 'they are'} not recorded` });
+        run.watermarks[key] = held;
+        if (held !== at) run.watermarks[readKey] = at;
+      }
 
       // ---- environments (a slot takes its app's verdict)
       const verdictOf = (e: Entry): EnvVerdict => classifyEnv({ name: e.name, group: e.group, subscriptionName: displayName, tags: cleanTags(e.raw.tags) }, deps.envRules);
@@ -280,6 +409,12 @@ export function azureSource(deps: AzureSourceDeps): Source {
       run.expected = items.length - run.excluded.length;
       await put('account', [accountRow(true)], true);
       await put('resource', rows, true);
+      // a stored record that is no longer listed cannot be the live one: its flag is cleared once, the rest of the row stays
+      for (const [app, ids] of [...listed].sort(([a], [b]) => (a < b ? -1 : 1))) {
+        const left = (await sink.existingIds('deployment', `${app}@`)).filter((i) => !ids.has(i));
+        for (const r of left.length === 0 ? [] : (await sink.stored('deployment', left)).values()) if (r.resource === app && r.active === true) depRows.push({ ...r, active: false });
+      }
+      await put('deployment', depRows, false); // a record the service no longer lists (it keeps a short list per app, and the activity log 90 days) is still a fact: never marked gone
       await put('edge', [...edges.values()], false);
 
       // ---- reconcile: what the complete list no longer returns goes gone, with the edges that pointed at it

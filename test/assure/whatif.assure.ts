@@ -5,8 +5,8 @@
 //   1. key is a ticket (else UNKNOWN_TICKET) with a current placement (else NOT_PLACED);
 //   2. `to`, when given, names a person: an owner in the schedule, a capacity person (caps key other than `default`) or opts.people, matched
 //      exactly, else by a unique case-insensitive match, else by a unique first name (else UNKNOWN_PERSON);
-//   3. the target sprint (default: the current one) is a whole number in first_sprint (default 1) .. end_sprint (default: the last sprint
-//      used in the schedule) (else OUT_OF_RANGE);
+//   3. the target sprint (default: the current one) is a whole number in first_sprint (default 1) .. the later of end_sprint and the last sprint
+//      used in the schedule (else OUT_OF_RANGE);
 //   4. the target differs from the current slot (else SAME_SLOT);
 //   5. the ticket is not frozen as history (oracle.ts: closed, a key of opts.frozen, a current sprint below frozen_before_sprint: always a
 //      stop); In Progress, and any status listed in config.frozen_statuses, only warns, and stops under opts.strict (STARTED);
@@ -34,6 +34,7 @@ import { oracleViolations, capFor, validPlacement, liveEdges, personsOf, isClose
 import type { Instance, OConfig, OTicket, Placement } from './oracle.ts';
 import { product, allGraphs, slots, keysOf, bag } from './enum.ts';
 import type { Level } from './enum.ts';
+import { Slice } from './slices.ts';
 import type { Model } from '../../lib/model.ts';
 
 /** a requested move: the ticket, the target owner name (as typed) and the target sprint */
@@ -79,7 +80,7 @@ function handoffOk(inst: Instance, sched: Map<string, Placement>, moved: Set<str
 function windowOf(inst: Instance): { first: number; end: number } {
   const cfg = inst.config || {};
   let used = 0; for (const p of inst.sched.values()) if (p.sprint > used) used = p.sprint;
-  return { first: cfg.first_sprint ?? 1, end: cfg.end_sprint ?? used };
+  return { first: cfg.first_sprint ?? 1, end: Math.max(cfg.end_sprint ?? 0, used) }; // the later of the configured end and the last sprint used
 }
 
 /** The oracle verdict: { yes, codes:Set, owner, sprint, hard } */
@@ -233,7 +234,10 @@ export const BOUNDS: Record<Level, { verdict: VerdictBound[]; repair: Bound[] }>
   },
 };
 
-export function assureWhatif(lvl: Level, parts: Array<'verdict' | 'repair'> = ['verdict', 'repair']): { instances: number; requests: number; calls: number } {
+/** The number of instances at the full bounds, checked by whatif-verdict.test.ts and whatif-repair.test.ts whatever the number of slices. */
+export const FULL = { verdict: { instances: 375824, requests: 19353696, calls: 38707392 }, repair: { instances: 81088, requests: 2825856, calls: 9908640 } };
+
+export function assureWhatif(lvl: Level, parts: Array<'verdict' | 'repair'> = ['verdict', 'repair'], slice = new Slice()): { instances: number; requests: number; calls: number } {
   const B = BOUNDS[lvl], counts = { instances: 0, requests: 0, calls: 0 };
   // Verdict family: whatif YES/NO and reason codes on every request, plain and strict.
   for (const b of parts.includes('verdict') ? B.verdict : []) {
@@ -250,7 +254,7 @@ export function assureWhatif(lvl: Level, parts: Array<'verdict' | 'repair'> = ['
         const inst = { tickets, edges, sched, config }; model.sched = sched;
         counts.instances++;
         for (const key of reqKeys) for (const to of tos) for (const s of sprintReq) { counts.requests++; counts.calls += checkRequest(inst, model, { key, ...(to !== undefined ? { to } : {}), ...(s !== undefined ? { sprint: s } : {}) }); }
-      });
+      }, slice);
     });
   }
   // Repair family: suggestions and proposeMove under every flag combination, minimality and infeasibility by brute force.
@@ -268,7 +272,7 @@ export function assureWhatif(lvl: Level, parts: Array<'verdict' | 'repair'> = ['
         for (const key of keys) for (const to of tos) for (const s of sprintReq) {
           counts.requests++; counts.calls += checkRequest(inst, model, { key, ...(to !== undefined ? { to } : {}), ...(s !== undefined ? { sprint: s } : {}) }, { repairs: true, brute: true, strictToo: false });
         }
-      });
+      }, slice);
     });
   }
   return counts;

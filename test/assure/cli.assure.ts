@@ -20,6 +20,7 @@ import { enumerate } from './verify.assure.ts';
 import { oracleViolations, cycleFacts, validPlacement } from './oracle.ts';
 import type { Instance, Placement } from './oracle.ts';
 import type { Level } from './enum.ts';
+import { sliceCount, spread } from './slices.ts';
 import { makeRepo, run, tmpBase, rmBase } from './cli.ts';
 
 const BIN = path.join(import.meta.dirname, '../../bin/plangraph');
@@ -40,6 +41,9 @@ export function strata(perStratum: number): Map<string, Instance[]> {
   return by;
 }
 
+/** The number of instances at the full bounds, checked by cli.test.ts whatever the number of processes. */
+export const FULL = { strata: 57, instances: 171, spawned: 6 };
+
 export async function assureCli(lvl: Level): Promise<{ strata: number; instances: number; spawned: number }> {
   const by = strata(lvl === 'full' ? 3 : 1);
   let picks = [...by.values()].flat();
@@ -48,9 +52,15 @@ export async function assureCli(lvl: Level): Promise<{ strata: number; instances
     for (const [k, l] of by) { const ks = k.split('|')[0].split(','); if (ks.some((x) => need.has(x))) { out.push(l[0]); for (const x of ks) need.delete(x); } }
     picks = out;
   }
-  const counts = { strata: by.size, instances: 0, spawned: 0 }, base = tmpBase();
+  const spawns = lvl === 'full' ? 6 : 1; // the first few instances also go through the real entry point
+  return { strata: by.size, ...await spread<Pick, { instances: number; spawned: number }>('./cli.assure.ts', 'cliAgree', picks.map((inst, i) => ({ inst, spawn: i < spawns })), sliceCount(lvl)) };
+}
+interface Pick { inst: Instance; spawn: boolean }
+/** `check` and `check --independent` on each instance against the library and each other. */
+export async function cliAgree(picks: Pick[]): Promise<{ instances: number; spawned: number }> {
+  const counts = { instances: 0, spawned: 0 }, base = tmpBase();
   try {
-    for (const inst of picks) {
+    for (const { inst, spawn } of picks) {
       const rows = [...inst.sched].map(([key, p]) => ({ key, owner: p.owner, sprint: p.sprint }));
       const root = makeRepo(base, { 'format.json': '{"format_version":1,"min_reader":1}\n', 'tickets.jsonl': inst.tickets, 'edges.jsonl': inst.edges, 'schedule.jsonl': rows, 'config.json': JSON.stringify(inst.config) });
       const b = await run(root, ['maintain', 'build']);
@@ -71,7 +81,7 @@ export async function assureCli(lvl: Level): Promise<{ strata: number; instances
       if (exact) {
         if (hv !== n('HANDOFF') || ov !== n('CAPACITY') || lf !== !n('CYCLE') || c.code !== (hv || ov || up || !lf ? 1 : 0)) fail('check disagrees with verify', { rows, check: c.out, code: c.code, lib });
       } else if ((!lf && !n('CYCLE')) || c.code !== (hv || ov || up || !lf ? 1 : 0)) fail('check reports a loop verify does not see', { rows, check: c.out, lib });
-      if (counts.spawned < (lvl === 'full' ? 6 : 1)) { // the real entry point gives the same bytes
+      if (spawn) { // the real entry point gives the same bytes
         for (const argv of [['check'], ['check', '--independent', '--json', '-v', ...flags]]) {
           const p = spawnSync(process.execPath, [BIN, ...argv], { cwd: root, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: root, SOURCE_DATE_EPOCH: '1' } });
           const inproc = argv.length === 1 ? c : v;

@@ -35,7 +35,7 @@ export function adoWorld(opts: { extraPrs?: O[] } = {}): World {
   const calls: string[] = [], fails: Array<[RegExp, number]> = [], overrides: Array<(u: URL) => unknown> = [];
   const repoByGuid = new Map<string, O>(repos.value.map((r: O) => [r.id, r]));
   const repoByName = new Map<string, O>(repos.value.map((r: O) => [r.name, r]));
-  const builds = Object.values(runs.byPipelineId as O).flatMap((l: O) => l.value.map((r: O) => ({ id: r.id, buildNumber: r.name, status: 'completed', result: r.result, finishTime: r.finishedDate, queueTime: r.createdDate, definition: { id: r.pipeline.id }, sourceBranch: r.resources.repositories.self.refName, reason: 'individualCI' })));
+  const builds = Object.values(runs.byPipelineId as O).flatMap((l: O) => l.value.map((r: O) => ({ id: r.id, buildNumber: r.name, status: 'completed', result: r.result, finishTime: r.finishedDate, queueTime: r.createdDate, definition: { id: r.pipeline.id }, sourceBranch: r.resources.repositories.self.refName, reason: 'individualCI', startTime: r.createdDate, sourceVersion: r.resources.repositories.self.version, requestedFor: { displayName: 'Ana Torres', uniqueName: 'ana.torres@acme.example', id: 'u-ana' } })));
   const page = (u: URL, items: O[]): O => { const top = Number(u.searchParams.get('$top') ?? items.length), skip = Number(u.searchParams.get('$skip') ?? 0); return { count: items.length, value: items.slice(skip, skip + top) }; };
 
   const answer = (u: URL): unknown => {

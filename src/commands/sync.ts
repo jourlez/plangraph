@@ -2,13 +2,16 @@
 // per finding, then a push list: what the agent would set in the tracker (through the Atlassian connector, after the user approves). Nothing
 // is written. Tracker text (the real assignee, status, sprint) is untrusted and is printed inside a fence, never on a finding line.
 import { ident, oneLine } from '../../lib/sanitize.ts';
-import { aliasSites, fenceBlock, identityMapOf, needBrain, usage, verbose } from './shared.ts';
+import { aliasSites, dataError, fenceBlock, identityMapOf, needBrain, readJsonInput, usage, verbose } from './shared.ts';
 import { withHistoryObs } from './history-obs.ts';
 import { openStore } from '../../lib/planstore.ts';
 import { effectiveStatuses, planTierStatuses } from './done-source.ts';
 import { closedStatuses } from '../../lib/frozen.ts';
+import { withDerivedStatus } from '../../lib/status-derive.ts';
 import type { Ctx, Args } from '../context.ts';
+import { buildModel } from '../../lib/model.ts';
 import type { Model } from '../../lib/model.ts';
+import { verifyPlan } from '../../lib/verify.ts';
 import type { CommandMap } from '../registry.ts';
 
 const MAX_LINES = 40, MAX_LINES_V = 500, MAX_PUSH = 20, MAX_JSON = 2000, MAX_STATUSES = 10;
@@ -144,17 +147,19 @@ function oneNeed(ctx: Ctx, consumer: string, producer: string, remove: boolean, 
   needBrain(ctx);
   const store = openStore(ctx), tickets = store.readValidated('ticket', {}) as Array<Record<string, unknown>>, have = new Set(tickets.map((t) => String(t.key))), lag = gap ?? lagsOf(tickets).get(consumer);
   if (gap !== undefined && !(Number.isInteger(gap) && gap >= 1 && gap <= 99)) throw usage('--lag is a whole number of sprints from 1 to 99');
+  const there = (store.readKind('edge', { defaults: false }) as Array<Record<string, unknown>>).find((e) => e.consumer === consumer && e.producer === producer);
   const unknown = [consumer, producer].filter((k) => !have.has(k));
-  if (unknown.length) throw usage(`no such ticket: ${unknown.map((k) => ident(k, 120)).join(', ')}`);
+  if (unknown.length && !(remove && there)) throw usage(`no such ticket: ${unknown.map((k) => ident(k, 120)).join(', ')}`); // a link that is stored can always be taken out, also when one end was dropped from the plan since
   if (consumer === producer) throw usage('a task cannot need itself');
   const name = `${ident(consumer, 120)} needs ${ident(producer, 120)}`;
   const unlinked = (on: boolean): void => { // kept on the consumer, so a removal outlives the tracker's copy of the link
-    const t = tickets.find((x) => String(x.key) === consumer) as Record<string, unknown>, was = Array.isArray(t.unlinked) ? (t.unlinked as string[]) : [];
+    const t = tickets.find((x) => String(x.key) === consumer);
+    if (t === undefined) return; // the consumer was dropped from the plan: it holds no removal list
+    const was = Array.isArray(t.unlinked) ? (t.unlinked as string[]) : [];
     if (was.includes(producer) === on) return;
     const list = on ? [...was, producer].sort() : was.filter((p) => p !== producer), { unlinked: _gone, ...rest } = t;
     store.writeChangedWithDelta([{ kind: 'ticket', rows: tickets.map((x) => (x === t ? { ...rest, ...(list.length ? { unlinked: list } : {}) } : x)) as never, old: tickets as never }], undefined, { validate: true });
   };
-  const there = (store.readKind('edge', { defaults: false }) as Array<Record<string, unknown>>).find((e) => e.consumer === consumer && e.producer === producer);
   if (remove) {
     if (!there) { ctx.io.out(`no link to remove: the plan does not hold "${name}"`); return 1; }
     store.removeRows('edge', [{ consumer, producer }], { precheck: true });
@@ -175,12 +180,95 @@ function oneNeed(ctx: Ctx, consumer: string, producer: string, remove: boolean, 
   return 0;
 }
 
+const FILE_FIELDS: ReadonlySet<string> = new Set(['consumer', 'producer', 'why', 'lag', 'remove']), MAX_FILE_LINKS = 5000, MAX_BREAKS = 20;
+const FILE_SHAPE = 'a JSON array of {"consumer": KEY, "producer": KEY, "why": TEXT, "lag": N, "remove": true} objects (why, lag and remove are optional)';
+/** `record link needs --from FILE [--dry-run]`: every link of FILE added or removed in one write (one index update). All entries are checked first: when one is wrong nothing is written and each wrong entry is
+ *  listed with its reason (exit 2). An entry is wrong when it is not an object of the known fields, names a ticket the plan does not hold, names one ticket twice, repeats a pair, removes a link that is not there,
+ *  or adds a link that would close a loop. The ordering rules the new links break in the current schedule (HANDOFF, checked by lib/verify.ts) are listed, with and without --dry-run: they do not stop the write,
+ *  because a link states a fact and the schedule is repaired after it. */
+function manyNeeds(ctx: Ctx, file: string, dry: boolean): number {
+  needBrain(ctx);
+  const input = readJsonInput(file, 'links file', undefined, { expect: `expected ${FILE_SHAPE}` });
+  if (!Array.isArray(input)) throw dataError(`links file: expected ${FILE_SHAPE}`);
+  if (input.length > MAX_FILE_LINKS) throw dataError(`links file: ${input.length} entries, the limit is ${MAX_FILE_LINKS}`);
+  type Row = Record<string, unknown>;
+  const store = openStore(ctx), tickets = store.readValidated('ticket', {}) as Row[], have = new Set(tickets.map((t) => String(t.key))), lags = lagsOf(tickets);
+  const edges = store.readKind('edge', { defaults: false }) as Row[], pair = (c: unknown, p: unknown): string => `${String(c)}\u0000${String(p)}`;
+  const stored = new Map(edges.map((e) => [pair(e.consumer, e.producer), e])), listed = new Set<string>(), problems: string[] = [];
+  const adds: Array<{ n: number; consumer: string; producer: string; why: string; lag: number | undefined }> = [], removes = new Map<string, { consumer: string; producer: string }>();
+  input.forEach((raw: unknown, i: number) => {
+    const bad = (why: string): void => { problems.push(`entry ${i + 1}: ${why}`); };
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) { bad('not an object'); return; }
+    const r = raw as Row, c = r.consumer, p = r.producer, extra = Object.keys(r).find((k) => !FILE_FIELDS.has(k));
+    if (extra !== undefined) { bad(`unknown field ${ident(extra, 40)}`); return; }
+    if (typeof c !== 'string' || typeof p !== 'string' || c === '' || p === '') { bad('consumer and producer must be ticket keys'); return; }
+    const unknown = [c, p].filter((k) => !have.has(k));
+    if (unknown.length && !(r.remove === true && stored.has(pair(c, p)))) { bad(`no such ticket: ${unknown.map((k) => ident(k, 120)).join(', ')}`); return; }
+    if (c === p) { bad(`${ident(c, 120)} cannot need itself`); return; }
+    if (listed.has(pair(c, p))) { bad(`${ident(c, 120)} needs ${ident(p, 120)} is listed twice`); return; }
+    listed.add(pair(c, p));
+    if (r.remove !== undefined && typeof r.remove !== 'boolean') { bad('remove must be true or false'); return; }
+    if (r.why !== undefined && typeof r.why !== 'string') { bad('why must be text'); return; }
+    if (r.lag !== undefined && !(Number.isInteger(r.lag) && (r.lag as number) >= 1 && (r.lag as number) <= 99)) { bad('lag is a whole number of sprints from 1 to 99'); return; }
+    if (r.remove === true) {
+      if (r.why !== undefined || r.lag !== undefined) { bad('an entry that removes a link takes no why and no lag'); return; }
+      if (!stored.has(pair(c, p))) { bad(`no link to remove: the plan does not hold "${ident(c, 120)} needs ${ident(p, 120)}"`); return; }
+      removes.set(pair(c, p), { consumer: c, producer: p });
+    } else adds.push({ n: i + 1, consumer: c, producer: p, why: typeof r.why === 'string' ? r.why : '', lag: r.lag as number | undefined });
+  });
+  // loops: the links that stay, then each new link in file order (a link whose producer already needs its consumer would close one); a restated link adds nothing, so it closes none
+  const needs = new Map<string, Set<string>>(), link = (c: string, p: string): void => { const set = needs.get(c) ?? new Set<string>(); set.add(p); needs.set(c, set); };
+  for (const [k, e] of stored) if (!removes.has(k)) link(String(e.consumer), String(e.producer));
+  const reaches = (from: string, to: string): boolean => { const seen = new Set([from]), stack = [from]; while (stack.length) { const u = stack.pop() as string; if (u === to) return true; for (const p of needs.get(u) ?? []) if (!seen.has(p)) { seen.add(p); stack.push(p); } } return false; };
+  for (const a of adds.filter((x) => !stored.has(pair(x.consumer, x.producer)))) { if (reaches(a.producer, a.consumer)) problems.push(`entry ${a.n}: ${ident(a.consumer, 120)} needs ${ident(a.producer, 120)} would close a loop (${ident(a.producer, 120)} already needs ${ident(a.consumer, 120)})`); else link(a.consumer, a.producer); }
+  if (problems.length) {
+    problems.sort((x, y) => Number(/^entry (\d+)/.exec(x)?.[1]) - Number(/^entry (\d+)/.exec(y)?.[1]));
+    for (const p of problems) ctx.io.out(p);
+    throw dataError(`links file: ${problems.length} of ${input.length} entries are wrong; nothing was written`);
+  }
+  // what changes: a new pair, a pair whose gap changes, a pair that is already there (left alone), a removed pair
+  const fresh = adds.filter((a) => !stored.has(pair(a.consumer, a.producer))), regap = adds.filter((a) => stored.has(pair(a.consumer, a.producer)) && a.lag !== undefined && a.lag !== stored.get(pair(a.consumer, a.producer))?.lag);
+  const same = adds.length - fresh.length - regap.length, changed = new Map(regap.map((a) => [pair(a.consumer, a.producer), a.lag as number]));
+  const next: Row[] = [...edges.filter((e) => !removes.has(pair(e.consumer, e.producer))).map((e) => (changed.has(pair(e.consumer, e.producer)) ? { ...e, lag: changed.get(pair(e.consumer, e.producer)) as number } : e)),
+    ...fresh.map((a) => { const lag = a.lag ?? lags.get(a.consumer); return { consumer: a.consumer, producer: a.producer, kind: 'manual', note: oneLine(a.why, 200) || 'added by hand', ...(lag ? { lag } : {}) }; })];
+  // the removal list of each consumer (kept so a removal outlives the tracker's copy of the link): a removed pair joins it, an added pair leaves it
+  const off = new Map<string, Set<string>>(), on = new Map<string, Set<string>>(), into = (m: Map<string, Set<string>>, c: string, p: string): void => { const set = m.get(c) ?? new Set<string>(); set.add(p); m.set(c, set); };
+  for (const r of removes.values()) into(off, r.consumer, r.producer);
+  for (const a of adds) into(on, a.consumer, a.producer);
+  const nextTickets = tickets.map((t) => {
+    const key = String(t.key), was = Array.isArray(t.unlinked) ? (t.unlinked as string[]) : [], list = [...new Set([...was.filter((p) => !on.get(key)?.has(p)), ...(off.get(key) ?? [])])].sort();
+    if (list.length === was.length && list.every((p, i) => p === was[i])) return t;
+    const { unlinked: _gone, ...rest } = t;
+    return { ...rest, ...(list.length ? { unlinked: list } : {}) };
+  });
+  // the ordering rules the links break in the schedule as it is now
+  const schedule = store.readKind('schedule', { defaults: false }) as Row[], config = ctx.config();
+  const seen = withDerivedStatus(ctx.dir, store, tickets as Array<Row & { key: string }>, closedStatuses(config)); // the status is derived, never stored: a producer Done in the tracker binds nothing, as in check. Read-only: never written
+  const handoffs = (rows: Row[]): Set<string> => new Set(verifyPlan(buildModel({ tickets: seen, edges: rows, schedule, config } as never)).filter((v) => v.code === 'HANDOFF').map((v) => `HANDOFF ${ident(String(v.key), 120)}: ${oneLine(v.detail, 200)}`));
+  const before = handoffs(edges), breaks = [...handoffs(next)].filter((v) => !before.has(v)).sort();
+  const head = `links file: ${input.length} entries: ${fresh.length} to add, ${removes.size} to remove, ${regap.length} lag change${regap.length === 1 ? '' : 's'}, ${same} already recorded`;
+  for (const b of breaks.slice(0, MAX_BREAKS)) ctx.io.out(`breaks: ${b}`);
+  if (breaks.length > MAX_BREAKS) ctx.io.out(`breaks: ... and ${breaks.length - MAX_BREAKS} more`);
+  const data = { entries: input.length, add: fresh.length, remove: removes.size, lag: regap.length, same, breaks: breaks.length };
+  if (dry) { ctx.io.out(`${head}; ${breaks.length} ordering rule${breaks.length === 1 ? '' : 's'} broken in the current schedule; dry run, nothing written`); ctx.io.data?.({ ...data, written: false }, { next: [] }); return 0; }
+  if (!fresh.length && !removes.size && !regap.length && nextTickets.every((t, i) => t === tickets[i])) { ctx.io.out(`${head}; nothing to write`); ctx.io.data?.({ ...data, written: false }, { next: [] }); return 0; }
+  store.writeChangedWithDelta([{ kind: 'ticket', rows: nextTickets as never, old: tickets as never }], { kind: 'edge', old: edges as never, next: next as never }, { validate: true }); // edges as a delta: they were read before the store lock, and a link another process added since stays
+  ctx.io.out(`${head}; written${breaks.length ? `; ${breaks.length} ordering rule${breaks.length === 1 ? '' : 's'} broken in the current schedule: run plangraph check` : '; run plangraph check'}`);
+  ctx.io.data?.({ ...data, written: true }, { next: ['plangraph check'] });
+  return 0;
+}
+
 /** `record link needs --from-tracker [--write]`: adopt the tracker's "A blocks B" links as plan edges (`B needs A`, kind `tracker_blocks`) for every pair `check --drift` reports
  *  as a DRIFT_LINK. The tracker stays the source of those dependencies; the edges are ordinary rows of edges.jsonl, so `check`, `try` and the solver see them. A dry run unless --write. */
-async function linkNeeds(ctx: Ctx, args: Args<{ 'from-tracker'?: boolean; write?: boolean; remove?: boolean; why?: string; lag?: number }>): Promise<number> {
-  const keys = args.positionals;
+async function linkNeeds(ctx: Ctx, args: Args<{ 'from-tracker'?: boolean; write?: boolean; remove?: boolean; why?: string; lag?: number; from?: string; 'dry-run'?: boolean }>): Promise<number> {
+  const keys = args.positionals, v = args.values;
+  if (v.from !== undefined) {
+    if (keys.length || v['from-tracker'] || v.write || v.remove || v.why !== undefined || v.lag !== undefined) throw usage('usage: plangraph record link needs --from FILE [--dry-run] (no other argument: the file names each link, its reason, its gap and whether it is removed)');
+    return manyNeeds(ctx, v.from, v['dry-run'] === true);
+  }
+  if (v['dry-run']) throw usage('--dry-run goes with --from FILE');
   if (keys.length === 2 && !args.values['from-tracker']) return oneNeed(ctx, keys[0] as string, keys[1] as string, args.values.remove === true, args.values.why, args.values.lag);
-  if (keys.length || !args.values['from-tracker']) throw usage('usage: plangraph record link needs CONSUMER PRODUCER [--why TEXT | --remove], or record link needs --from-tracker [--write]');
+  if (keys.length || !args.values['from-tracker']) throw usage('usage: plangraph record link needs CONSUMER PRODUCER [--why TEXT | --remove], record link needs --from FILE [--dry-run], or record link needs --from-tracker [--write]');
   needBrain(ctx);
   const { drift } = await import('../../lib/graph/drift.ts');
   const found = drift(await driftInput(ctx)).filter((f) => f.code === 'DRIFT_LINK' && f.needs !== undefined);
@@ -204,8 +292,8 @@ async function linkNeeds(ctx: Ctx, args: Args<{ 'from-tracker'?: boolean; write?
 
 export const commands: CommandMap = {
   needs: {
-    run: linkNeeds as never, positionals: [0, 2], writes: 'text', guard: 'soft', options: { 'from-tracker': { type: 'boolean' }, write: { type: 'boolean' }, remove: { type: 'boolean' }, why: { type: 'string' }, lag: { type: 'integer' } },
-    summary: 'CONSUMER PRODUCER [--why TEXT] [--lag N] | --remove: add or take out one edge by hand; --from-tracker [--write]: record the tracker\'s "A blocks B" links the plan lacks as plan edges (B needs A, kind tracker_blocks); a dry run unless --write',
+    run: linkNeeds as never, positionals: [0, 2], writes: 'text', guard: 'soft', options: { 'from-tracker': { type: 'boolean' }, write: { type: 'boolean' }, remove: { type: 'boolean' }, why: { type: 'string' }, lag: { type: 'integer' }, from: { type: 'string' }, 'dry-run': { type: 'boolean' } },
+    summary: 'CONSUMER PRODUCER [--why TEXT] [--lag N] | --remove: add or take out one edge by hand; --from FILE [--dry-run]: every link of a JSON file in one write, nothing written when an entry is wrong; --from-tracker [--write]: record the tracker\'s "A blocks B" links the plan lacks as plan edges (B needs A, kind tracker_blocks); a dry run unless --write',
   },
   sync: {
     run: sync as never, positionals: [0, 0], writes: 'none', guard: 'strict', options: { plan: { type: 'boolean' } },

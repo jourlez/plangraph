@@ -10,11 +10,12 @@ export const keysOf = (n: number): string[] => Array.from({ length: n }, (_, i) 
 // Call fn(choice) for every element of the product of the given arrays (a choice is a fresh array, index-aligned with `dims`).
 // tuple-preserving: product([[1, 2], ['a']], ([n, s]) => ...) types n as number and s as string
 export type Choice<D> = { [K in keyof D]: D[K] extends Array<infer E> ? E : never };
-export function product<D extends unknown[][] | [unknown[]]>(dims: D, fn: (choice: Choice<D>) => void): void {
+// `slice` (test/assure/slices.ts): fn is called only for the elements this slice takes; the others are counted and never built, which keeps the walk cheap
+export function product<D extends unknown[][] | [unknown[]]>(dims: D, fn: (choice: Choice<D>) => void, slice?: { take(): boolean }): void {
   const n = dims.length, idx = new Array(n).fill(0);
   if (dims.some((d) => d.length === 0)) return;
   for (;;) {
-    fn(idx.map((i, j) => dims[j][i]) as Choice<D>); // one element per dimension, in order
+    if (!slice || slice.take()) fn(idx.map((i, j) => dims[j][i]) as Choice<D>); // one element per dimension, in order
     let j = n - 1;
     while (j >= 0 && ++idx[j] === dims[j].length) { idx[j] = 0; j--; }
     if (j < 0) return;

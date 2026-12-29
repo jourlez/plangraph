@@ -4,7 +4,7 @@
 // Tracker text (status, assignee, sprint name) is untrusted: it is compared and counted, never printed outside a fence, as for any observation.
 import { scanHistory } from '../../lib/history/shards.ts';
 import type { Ctx } from '../context.ts';
-import { historyObservations } from '../../lib/status-derive.ts';
+import { historyObservations, standingObs } from '../../lib/status-derive.ts';
 import type { Obs } from '../../lib/status-derive.ts';
 import type { DatedItem } from '../../lib/scope.ts';
 
@@ -31,11 +31,26 @@ export function historyObsOf(ctx: Ctx, key: string): Obs | undefined {
 }
 
 /** The index `obs` rows (the file tracker cache) plus the history-tier observations, in the row shape the SQL readers of `obs` use (`check --drift`, `flow acts`, the identity
- *  view). A (sys, xid) the cache already holds is not duplicated: the cache row stands. */
+ *  view). A (sys, xid) both hold is one row, chosen by the one precedence rule (standingObs, lib/status-derive.ts): the one seen later, the history row on the same day,
+ *  and a summary, status or updated it holds empty comes from the other. A cache row keeps the form the query gave it (`fields` as JSON text or as an object). */
 export function withHistoryObs<T extends { sys: unknown; xid?: unknown }>(ctx: Ctx, rows: readonly T[]): Array<T | { sys: string; xid: string; type: string; fields: Rec; links: unknown[]; seen: string }> {
-  const have = new Set(rows.map((r) => `${String(r.sys)}\0${String(r.xid)}`));
-  const extra = historyObs(ctx).filter((o) => !have.has(`${o.sys}\0${o.xid}`)).map((o) => ({ sys: o.sys, xid: o.xid, type: 'ticket', fields: o.fields, links: [] as unknown[], seen: o.seen }));
-  return extra.length ? [...rows, ...extra] : [...rows];
+  const hist = new Map(historyObs(ctx).map((o) => [`${o.sys}\0${o.xid}`, o]));
+  if (!hist.size) return [...rows];
+  const asRow = (o: Obs) => ({ sys: o.sys, xid: o.xid, type: 'ticket', fields: o.fields, links: (o.links ?? []) as unknown[], seen: o.seen });
+  const out: Array<T | ReturnType<typeof asRow>> = [];
+  for (const r of rows) {
+    const k = `${String(r.sys)}\0${String(r.xid)}`, h = hist.get(k);
+    if (!h) { out.push(r); continue; }
+    hist.delete(k);
+    const raw = (r as { fields?: unknown }).fields, text = typeof raw === 'string';
+    let held: Rec = {};
+    try { const p: unknown = text ? JSON.parse(raw as string) : raw; if (p !== null && typeof p === 'object' && !Array.isArray(p)) held = p as Rec; } catch { /* a damaged row says nothing */ }
+    const s = standingObs({ sys: h.sys, xid: h.xid, fields: held, seen: str((r as { seen?: unknown }).seen) }, h);
+    if (s.history) out.push(asRow(s.obs));
+    else out.push(s.obs.fields === held ? r : { ...r, fields: text ? JSON.stringify(s.obs.fields) : s.obs.fields });
+  }
+  for (const h of hist.values()) out.push(asRow(h));
+  return out;
 }
 
 const datedMemo = new WeakMap<Ctx, DatedItem[]>();

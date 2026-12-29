@@ -3,6 +3,7 @@
 // state, day, reason, the removed row and the slot. The index, the solver input, verify, readiness and capacity then never see it. Done tickets are never dropped.
 // Run `plangraph maintain build` after it: the text changed, the index did not.
 import { openStore } from '../../lib/planstore.ts';
+import { marksOf, mergeTarget, withMarks } from '../../lib/plan-marks.ts';
 import { buildModel } from '../../lib/model.ts';
 import { closedStatuses, isClosed } from '../../lib/frozen.ts';
 import { withDerivedStatus } from '../../lib/status-derive.ts';
@@ -15,15 +16,28 @@ import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
 type Row = Record<string, unknown>;
-const COLS = ['state', 'dropped_at', 'dropped_reason', 'dropped_owner', 'dropped_sprint', 'dropped_row'] as const;
-const isDropped = (r: Row): boolean => r.state === 'dropped';
-const current = (r: Row): boolean => (r.version ?? 'current') === 'current';
-const rowOf = (r: Row): Row | null => { try { const t = JSON.parse(String(r.dropped_row)) as unknown; return t !== null && typeof t === 'object' && (t as Row).key === r.key ? t as Row : null; } catch { return null; } };
+/** The columns a tombstone adds to a ref row. */
+export const DROP_COLS = ['state', 'dropped_at', 'dropped_reason', 'dropped_owner', 'dropped_sprint', 'dropped_row'] as const;
+const COLS = DROP_COLS;
+export const isDropped = (r: Row): boolean => r.state === 'dropped';
+export const isCurrent = (r: Row): boolean => (r.version ?? 'current') === 'current';
+const current = isCurrent;
+/** Every key a rename moves: the tickets of the plan and the tasks that are out of it. */
+export const storedKeys = (store: ReturnType<typeof openStore>): string[] => [...new Set([...store.readKind('ticket', { defaults: false }) as Row[], ...(store.readKind('ref', { defaults: false }) as Row[]).filter(isDropped)].map((r) => String(r.key)))];
+export const droppedRow = (r: Row): Row | null => { try { const t = JSON.parse(String(r.dropped_row)) as unknown; return t !== null && typeof t === 'object' && (t as Row).key === r.key ? t as Row : null; } catch { return null; } };
 
 /** `dropped 2026-12-09: <fenced reason> (...)` for a key that is a tombstone, else null; used by `ticket KEY` for a key that is not in the plan. */
 export function droppedNote(ctx: Ctx, key: string): string | null {
-  const r = (openStore(ctx).readKind('ref', { defaults: false }) as Row[]).find((x) => x.key === key && isDropped(x));
+  const store = openStore(ctx), gone = new Map((store.readKind('ref', { defaults: false }) as Row[]).filter(isDropped).map((x) => [String(x.key), x])), r = gone.get(key), marks = r ? marksOf(store.readKind('meta', { defaults: false }) as Row[]) : new Map<string, never>(), into = mergeTarget(marks, (k) => !gone.has(k), key);
+  if (r && marks.has(key)) return `dropped ${oneLine(r.dropped_at, 20)}: ${fenceInline(r.dropped_reason, 80)}${into !== null ? `, its links moved to ${ident(into, 120)}` : ''} (the plan file marks it: remove that line and run plangraph ingest plan to restore it)`;
   return r ? `dropped ${oneLine(r.dropped_at, 20)}: ${fenceInline(r.dropped_reason, 80)} (plangraph record drop ${oneLine(key, 120)} --undo restores it)` : null;
+}
+
+/** The meta write that forgets the plan-text marks of `keys`, or none when they have no mark: a task dropped or brought back by hand is no longer the plan text's, so a later `ingest plan` neither restores nor forgets it. */
+function forgetMarks(store: ReturnType<typeof openStore>, keys: Iterable<string>): Array<{ kind: 'meta'; rows: never; old: never }> {
+  const meta = store.readKind('meta', { defaults: false }) as Row[], marks = marksOf(meta), n = marks.size;
+  for (const k of keys) marks.delete(k);
+  return marks.size === n ? [] : [{ kind: 'meta', rows: withMarks(meta, marks) as never, old: meta as never }];
 }
 
 function recordDrop(ctx: Ctx, args: Args<{ reason?: string; 'dry-run'?: boolean; undo?: boolean; by?: string }>): number {
@@ -38,17 +52,17 @@ function recordDrop(ctx: Ctx, args: Args<{ reason?: string; 'dry-run'?: boolean;
   const day = ctx.now().toISOString().slice(0, 10);
 
   if (v.undo) {
-    const tombs = refs.filter((r) => isDropped(r) && (r.key === key || rowOf(r)?.epic === key));
+    const tombs = refs.filter((r) => isDropped(r) && (r.key === key || droppedRow(r)?.epic === key));
     if (!tombs.length) { out(`nothing to restore: ${ident(key, 120)} is not dropped`); return 1; }
     const live = new Set(tickets.map((t) => String(t.key))), back: Row[] = [], slots: Row[] = [], nextRefs = refs.filter((r) => !tombs.includes(r));
     for (const r of tombs) {
-      const t = rowOf(r); if (!t || live.has(String(r.key))) continue;
+      const t = droppedRow(r); if (!t || live.has(String(r.key))) continue;
       back.push(t);
       const rest: Row = Object.fromEntries(Object.entries(r).filter(([k]) => !(COLS as readonly string[]).includes(k)));
       if (Object.keys(rest).length > 1) nextRefs.push(rest); // the ref row had columns of its own (plans, files, ...): they stay
       if (typeof r.dropped_owner === 'string' && Number.isInteger(r.dropped_sprint) && !cur.has(String(r.key))) slots.push({ version: 'current', key: r.key, owner: r.dropped_owner, sprint: r.dropped_sprint });
     }
-    store.writeChangedWithDelta([{ kind: 'ref', rows: nextRefs as never, old: refs as never }], { kind: 'ticket', old: tickets as never, next: [...tickets, ...back] as never }, { validate: true });
+    store.writeChangedWithDelta([{ kind: 'ref', rows: nextRefs as never, old: refs as never }, ...forgetMarks(store, back.map((t) => String(t.key)))], { kind: 'ticket', old: tickets as never, next: [...tickets, ...back] as never }, { validate: true });
     if (slots.length) writeScheduleText(ctx, [...sched, ...slots], meta);
     out(`restored ${back.length}`); out('run plangraph maintain build: the index must follow the text');
     ctx.io.data?.({ restored: back.length, keys: back.slice(0, 50).map((t) => oneLine(t.key, 120)) }, { next: [] });
@@ -72,7 +86,7 @@ function recordDrop(ctx: Ctx, args: Args<{ reason?: string; 'dry-run'?: boolean;
     nextRefs.set(String(t.key), { ...(byKey.get(String(t.key)) ?? { key: t.key }), state: 'dropped', dropped_at: day, dropped_reason: meta.reason, dropped_row: text, ...(s && typeof s.owner === 'string' && Number.isInteger(s.sprint) ? { dropped_owner: s.owner, dropped_sprint: s.sprint } : {}) });
   }
   // the ref rows and the ticket delta are written in ONE transaction (writeChangedWithDelta), so a crash leaves either the old plan or the new one
-  store.writeChangedWithDelta([{ kind: 'ref', rows: [...nextRefs.values()] as never, old: refs as never }], { kind: 'ticket', old: tickets as never, next: tickets.filter((t) => !gone.has(String(t.key))) as never }, { validate: true });
+  store.writeChangedWithDelta([{ kind: 'ref', rows: [...nextRefs.values()] as never, old: refs as never }, ...forgetMarks(store, gone)], { kind: 'ticket', old: tickets as never, next: tickets.filter((t) => !gone.has(String(t.key))) as never }, { validate: true });
   if ([...gone].some((k) => cur.has(k))) { // the plan as it was stays as an archive; the dropped keys leave `current`
     const names = new Set(sched.map((r) => String(r.version ?? 'current')));
     let archive = `before-drop-${day}`; for (let i = 2; names.has(archive); i++) archive = `before-drop-${day}-${i}`;

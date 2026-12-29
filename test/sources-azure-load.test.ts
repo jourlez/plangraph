@@ -38,7 +38,7 @@ test('plan: subscriptions come from the trusted targets, lower-cased, de-duplica
   const { src } = setup({ deps: { subscriptions: async () => [PROD.toUpperCase(), NONPROD, PROD, 'not-a-guid', ''] } });
   assert.deepEqual(await src.plan(ctx), [{ id: NONPROD, label: NONPROD }, { id: PROD, label: PROD }].sort((a, b) => (a.id < b.id ? -1 : 1)));
   assert.equal(src.id, 'azure');
-  assert.deepEqual([...src.kinds], ['account', 'resource', 'edge']);
+  assert.deepEqual([...src.kinds], ['account', 'resource', 'deployment', 'edge']);
 });
 
 test('a readable subscription: the account row and one resource row per listed resource, every draft valid, counts reconcile', async () => {
@@ -55,8 +55,8 @@ test('a readable subscription: the account row and one resource row per listed r
   assert.equal(acc.src.tenant, '6b904e01-f8b2-4b6d-a2e2-8ad9e57935d4');
   assert.equal(sink.rows('resource').length, listed);
   for (const kind of ['account', 'resource', 'edge']) for (const r of sink.rows(kind)) assert.equal(validateRow(kind, r, { draft: true }), null, `${kind} ${r.id}`);
-  assert.equal(run.written.added, 1 + listed + sink.rows('edge').length);
-  assert.ok(sink.batches.filter((b) => b.kind !== 'edge').every((b) => b.complete && b.unit === PROD));
+  assert.equal(run.written.added, 1 + listed + sink.rows('deployment').length + sink.rows('edge').length);
+  assert.ok(sink.batches.filter((b) => b.kind !== 'edge' && b.kind !== 'deployment').every((b) => b.complete && b.unit === PROD));
 });
 
 test('generic resources carry type, kind, location, sku, tags, group and state; plans, databases and vaults keep names and tiers only', async () => {
@@ -298,9 +298,9 @@ test('a repo edge to a resource that went gone is marked gone too', async () => 
 test('deterministic: two loads at the same time give the same rows byte for byte, and a repeat load changes nothing', async () => {
   const a = setup(), b = setup();
   await a.load(PROD); await b.load(PROD);
-  for (const k of ['account', 'resource', 'edge']) assert.equal(JSON.stringify(a.sink.rows(k)), JSON.stringify(b.sink.rows(k)), k);
+  for (const k of ['account', 'resource', 'deployment', 'edge']) assert.equal(JSON.stringify(a.sink.rows(k)), JSON.stringify(b.sink.rows(k)), k);
   const again = await a.load(PROD);
-  assert.deepEqual(again.written, { added: 0, changed: 0, same: a.sink.rows('account').length + a.sink.rows('resource').length + a.sink.rows('edge').length });
+  assert.deepEqual(again.written, { added: 0, changed: 0, same: a.sink.rows('account').length + a.sink.rows('resource').length + a.sink.rows('deployment').length + a.sink.rows('edge').length });
 });
 
 test('an app that cannot be read is a resource row with access readable false and an access open item; one that vanished (404) is left as listed', async () => {

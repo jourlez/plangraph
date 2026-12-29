@@ -7,6 +7,7 @@ import type { GraphFiles } from './files.ts';
 import { loadModel, buildModel } from '../model.ts';
 import type { ModelRecords, PlanConfig, ScheduleRow, Ticket } from '../model.ts';
 import { carriedOver } from '../sprint-now.ts';
+import { isClosed } from '../frozen.ts';
 import type { OpenItem } from '../openitems.ts';
 import { oneLine } from '../sanitize.ts';
 import { suggestExtends } from '../integrations/superpowers.ts';
@@ -78,8 +79,12 @@ export function integrity(files: GraphFiles, v1: ModelRecords, items: readonly O
   if (gone.size) {
     const live = new Set((v1.tickets ?? []).map((t) => t.key));
     const pairs = [...new Set((v1.edges ?? []).filter((e) => gone.has(e.producer) && live.has(e.consumer)).map((e) => `${e.consumer}\0${e.producer}`))].sort();
-    for (const p of pairs.slice(0, 20)) { const [c, q] = p.split('\0') as [string, string], g = gone.get(q) as { at: string; reason: string }; put('NEEDS_DROPPED', '', `${s(c, 120)} -> ${s(q, 120)} (dropped ${s(g.at, 20)}: ${s(g.reason, 80)})`, true); }
-    if (pairs.length > 20) put('NEEDS_DROPPED', '', `... ${pairs.length - 20} more`, true);
+    // a scheduled task that is still open and needs a dropped one is an error: the order that link states is enforced on nothing. Finished or unscheduled, it is a note.
+    const placed = new Set((v1.schedule ?? []).filter((r) => (r.version ?? 'current') === 'current').map((r) => r.key)), model = buildModel({ tickets: (v1.tickets ?? []) as Ticket[], schedule: v1.schedule ?? [], config: v1.config ?? {} });
+    const failing = (c: string): boolean => placed.has(c) && !isClosed(model, c);
+    pairs.sort((a, b) => Number(failing((b.split('\0') as [string, string])[0])) - Number(failing((a.split('\0') as [string, string])[0])) || (a < b ? -1 : a > b ? 1 : 0));
+    for (const p of pairs.slice(0, 20)) { const [c, q] = p.split('\0') as [string, string], g = gone.get(q) as { at: string; reason: string }; put('NEEDS_DROPPED', '', `${s(c, 120)} -> ${s(q, 120)} (dropped ${s(g.at, 20)}: ${s(g.reason, 80)})${failing(c) ? `: ${s(c, 120)} is scheduled and waits for work that is out of the plan; point the link at the live task or remove it (plangraph record link needs ${s(c, 120)} ${s(q, 120)} --remove)` : ''}`, !failing(c)); }
+    if (pairs.length > 20) put('NEEDS_DROPPED', '', `... ${pairs.length - 20} more`, !pairs.slice(20).some((p) => failing((p.split('\0') as [string, string])[0])));
   }
   // two plans list one file and nothing orders them: a suggestion only, never written (the owner adds an **Extends:** line)
   const sug = suggestExtends((v1.refs ?? []) as Array<{ key: string; files?: Record<string, unknown> | null }>, v1.edges ?? []);

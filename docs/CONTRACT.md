@@ -10,7 +10,8 @@ Goal: the best planning memory for AI coding agents. Hard rules, in priority ord
 6. **Determinism.** Same input gives byte-identical output. Sort with plain `<` comparison (not localeCompare). Seeded RNG only (`rng` from the fixtures file; copy the tiny function into lib if the module needs randomness).
 7. **Merge-friendly data.** Text files are JSONL, one record per line, sorted by primary key, canonical key order, `\n` endings, trailing newline.
 
-Exhaustive small-scope suite: `npm run assure` (minutes; `test/assure/`) checks `lib/verify`, `check` against `check --independent` agreement, `try` (`proposeMove`), `try --relieve`, merge, stale, ready (single and bulk), forecast gates and the canonical round trip against clean-room oracles on EVERY instance up to small bounds (each file's header states them; a reduced variant runs in every `npm test` run as `test/assure.test.ts`). It is exhaustive within those bounds, not a proof beyond them.
+Exhaustive small-scope suite: `npm run assure` (minutes; `test/assure/`) checks `lib/verify`, `check` against `check --independent` agreement, `try` (`proposeMove`), `try --relieve`, merge, stale, ready (single and bulk), forecast gates and the canonical round trip against clean-room oracles on EVERY instance up to small bounds (each file's header states them; a reduced variant runs in every `npm test` run as `test/assure.test.ts`). It is exhaustive within those bounds, not a proof beyond them. The long families run as slices in several processes (`test/assure/slices.ts`,
+`ASSURE_SLICES=N` overrides); each run checks that the slices took every instance once and that the full counts equal the pinned ones.
 
 CI (`.github/workflows/ci.yml`) runs parallel jobs so that no job is long: `unit` (ubuntu; every test file but the slow no-coverage group,
 with the coverage floors), `slow` (ubuntu with uv; smoke, then the solver, evals and icon tests, which reach no `lib/` or `src/` code the
@@ -19,7 +20,9 @@ coverage group does not), `static` (typecheck, lint, plugin layout), `macos` (ev
 split, and a file joins the no-coverage group only after measuring that the coverage group alone keeps the same coverage.
 
 Mutation testing: `npm run mutate` runs the hand-written mutants of known past defects (`--list` prints them; all must be killed; they run
-in parallel on min(cores, 4) workers, `--jobs N` overrides; the required CI `mutation` job runs it on every push). `npm run mutate:all`
+in parallel on half the cores, between min(cores, 4) and 16 workers, `--jobs N` or `MUTATE_JOBS` overrides; the required CI `mutation` job runs it on every push). The run of a mutant stops at the
+first test that fails by itself, and the output names that test for every mutant; a run that only passed a time limit (`TIMEOUT`) or ended with no named
+failure (`ERROR`) is not a kill and fails the gate. `--control` runs the same tests with no mutation applied, to show that load alone fails none of them. `npm run mutate:all`
 (`scripts/mutate-all.ts`, long run) generates every mutant of `lib/`, `lib/integrations/`, `src/` and `mcp/` (relational, arithmetic,
 logical, boolean, condition negation, return value, string literal, off-by-one, guard and throw removal; never comments, JSDoc, regex
 literals or import specifiers), applies each to a temporary copy of the repository, syntax-checks it and runs the test files mapped to
@@ -109,7 +112,9 @@ keeps the real clock. The golden tests force their own value whatever the parent
 schedule row; an `sp:` task is exempt until someone places it). Its one line adds ` | unplaced N (plangraph check --independent lists them)` only when N > 0, and
 `--json` data is `{ tickets, links, violations, overCap, loopFree, lastSprint, unplaced }` (`tickets` counts the placed ones, as the line does). N is
 `plangraph check --independent`'s own UNPLACED count (check calls `verifyPlan`, the function behind the card's violation count), so `check --independent` exiting 1 on UNPLACED
-and `check` saying all is well can no longer both happen.
+and `check` saying all is well can no longer both happen. When there are any, the data also holds the count and the lines (200 at most) of the strict-rule violations
+(`violationList`), the person-sprints over cap (`overCapList`), `PLAN_SLOT_MISMATCH` (`slotMismatches`, `slotMismatchList`), `TICKET_RULE` (`ticketRules`,
+`ticketRuleList`) and `CONFIG` (`configErrors`, `configErrorList`).
 
 Session hook: `plangraph maintain card --if-present` (with or without `--refresh`) prints nothing and exits 0 whenever anything fails: a too-old Node, a bad
 `.plangraphrc`, a refused graph directory (`PLANGRAPH_DIR` or `--dir` absolute or escaping), a missing or corrupt index, a bad option, or any
@@ -155,7 +160,7 @@ Relieve (`plangraph try --relieve NAME --sprint N [--earlier] [--owner-change]`,
 `--write` are usage errors; `--slip` is implied and `--strict` has no effect: frozen tickets never move): `lib/whatif.ts` `relieve` (behind `try --relieve`).
 The name resolves like `try --to`. Move space: only the tickets of that cell move, each once, to one slot: the same owner in a later
 sprint; with `--earlier` an earlier one; with `--owner-change` another person (an owner or a caps person) in sprint N or later (earlier too
-with both flags); every sprint in first_sprint..end_sprint. Frozen tickets stay (the one predicate of `lib/frozen.ts`: closed statuses,
+with both flags); every sprint from first_sprint to the later of end_sprint and the last placed sprint. Frozen tickets stay (the one predicate of `lib/frozen.ts`: closed statuses,
 an `sp:` task with impl_status done, frozen_statuses as config lists them, N below frozen_before_sprint). Frozen history: only the free load of the cell must fit in max(0, cap -
 frozen load), so a cell over cap by frozen tickets alone needs no relief (`OK: ... over capacity (L/C) only by frozen tickets, which are
 history: nothing to relieve`). A set is valid when, applied together, the free load left fits, every link with a moved ticket at either end
@@ -180,7 +185,7 @@ first_sprint); `OK:
 Find (`plangraph try KEY --find [--earlier] [--owner-change] [--strict]`, read-only; `--to`, `--sprint`, `--relieve`, `--apply-plan` and
 `--write` are usage errors; `--slip` is implied): `lib/whatif.ts` `findSlots`. Slot space (relieve's for one ticket): the same owner in
 every later sprint; with `--earlier` an earlier one; with `--owner-change` every other person (an owner or a caps person) in the current
-sprint or later (earlier too with both); sprints first_sprint..end_sprint; at most `FIND_MAX` (5000) slots are tried. A slot is valid when
+sprint or later (earlier too with both); sprints from first_sprint to the later of end_sprint and the last placed sprint; at most `FIND_MAX` (5000) slots are tried. A slot is valid when
 `try` says OK (a STARTED warning keeps it, marked; `--strict` makes it a stop) and, applied to a copy, verifyPlan finds nothing it did not
 already find (an internal error otherwise). Ranked by |to sprint - current sprint|, the same owner first, the least load on the target cell,
 owner name, sprint. Text: `FIND KEY (O Sn): V valid slots of T tried (space); best: S5 Ana (no change), ...`, the best 5 (`-v` 20) with
@@ -231,7 +236,9 @@ database it came from, and a read-only open of a database with a hot journal fai
 forged index (digest recomputed as above) would otherwise become the index on the next `maintain schedule` or `record repair --write`, and block every
 read until removed by hand. plangraph never uses WAL, builds with `journal_mode=OFF` (no journal at all for the temp file), and its own writes
 (journal mode DELETE) remove their journal on commit, so no sidecar is ever legitimately beside the index when a command starts (tested:
-build, reads, `record repair --write`, `maintain schedule` and `export` leave none). So: every index open (reads, writes, the hook's card) refuses a
+build, reads, `record repair --write`, `maintain schedule` and `export` leave none). The one legitimate journal is the one a build keeps for the length of its in-place transaction: a reader that
+meets a journal while the build lock (`.txn/index-build.lock`) is held waits about three seconds for it to go, then refuses like any other (`test/index-in-place.test.ts`). A build killed inside that
+transaction leaves its journal; it is refused, never replayed, and `plangraph maintain build` then builds in full. So: every index open (reads, writes, the hook's card) refuses a
 `plangraph.sqlite-journal`, `-wal` or `-shm` beside the index before SQLite sees the file: exit 2, `error: the index has a SQLite journal file
 beside it (plangraph.sqlite-journal); it is never replayed`, `try: plangraph maintain build` (the hook prints nothing, exit 0). `plangraph maintain build` removes a
 regular sidecar of the index and of its own temp name right before the rename (it belongs to a prior or foreign index and is never
@@ -242,6 +249,12 @@ sidecar beside the index, a git-tracked sidecar, and a `.gitignore` without the 
 a crash in the middle of `maintain schedule` or `record repair --write` leaves a real hot journal; it is refused like a planted one, and `plangraph maintain build`
 rebuilds from the text, so index-only changes not yet exported are lost (export after every index write, as above). A reader that starts
 while another process is inside an index write sees that writer's journal and is refused (exit 2) for that moment.
+
+Reads during an in-place update: opening an index checks its schema, digest and fingerprint in one read transaction, so a commit never looks like
+tampering. That transaction ends before the command's own queries, and each query then reads the index as it is at that moment: a command that
+runs several queries may see the state before a concurrent in-place commit in one and the state after it in the next. Run the command again for an
+answer from one state. An in-place update runs no `PRAGMA integrity_check` (it checks the content digest before it changes anything and stores a
+new one); only a full build runs it.
 
 `plangraph docs report [--out DIR] [--jira SNAPSHOT --as-of YYYY-MM-DD]` writes `report.md` and `report.html` (default: the graph directory; `--out` must be an existing directory inside the repository) atomically, after checking both targets (a symlink or non-file target: exit 4, nothing written). Same inputs give the same bytes: no clock, sorted order, no randomness. Sections: sprint load against cap, can start today (the same set `plangraph ticket` accepts: one shared function, `lib/ready.ts`, checked against the CLI and an independent brute-force oracle; a ticket whose own status is closed (`Done` or a `closed_statuses` entry; an `sp:` task with `impl_status` done) is `DONE` for `plangraph ticket`, exit 1, and never listed), blocked by an open item, per person, critical chain, stale count, forecast state tag. Each section carries a source label: `computed`, `from jira snapshot dated X` (X is the `--as-of` you gave; the file's own age is not read), `from history n=N`, or `not computed`. All free text is sanitized and escaped; the HTML has no script, handler or external resource. The stale count and forecast state are computed when possible and shown as `not computed` when git or history is unavailable. Publishing and sharing are not done by the command (see the plangraph:report skill). Race left: a target swapped for a symlink between the pre-check and the rename is replaced by the rename, not followed.
 
@@ -267,15 +280,18 @@ Every name below is registered (`plangraph explain --json`) and covered by a tes
 | `docs report --audience client` | one-page report without ticket keys | 0 |
 | `scenario --scale\|--without\|--drop-epic`, named sets in `--caps` | scenarios over capacities, people and scope | 0 |
 | `setup init --agents [FILE]` | plan-question steer between plangraph markers | 0, 2 unpaired markers, 4 refused target |
-| `setup init --workspace [--consent TOKEN]` | the graph directory becomes its own private git repository (`git init`), `/.plangraph/` goes into the parent's local `.git/info/exclude`; every later writing command ends with one local commit `plangraph: <command> (<a> added, <c> changed, <g> gone)` (off with `workspace.autocommit: false` in `config.json`; never pushed, never in another repository) | 0, 2 without the approval token or with `--dir`, 4 refused target |
-| `ingest source SRC [--unit ID] [--full] [--dry-run] [--root PATH]...` | read a configured source (jira, git, docs, openapi, catalog, symbols, confluence, sharepoint, ado, azure, entra, all) read-only into the history tier: rows, a `source_run` row per source, merged open items, people, `coverage.md`, a fresh index; settings are the `sources` and `identity` keys of `config.json` (docs/sources/CONFIG.md), the run is docs/sources/INGEST.md | 0; 1 a unit failed or a count does not reconcile; 2 bad usage, bad config or an unknown unit; 3 a source that cannot be used here (no credential or site address); 4 a target that is not trusted |
+| `setup init --workspace [--consent TOKEN]` | the graph directory becomes its own private git repository (`git init`), `/.plangraph/` goes into the parent's local `.git/info/exclude`; every later writing command ends with one local commit `plangraph: <command> (<a> added, <c> changed, <g> gone)` (off with `workspace.autocommit: false` in `config.json`; never pushed, never in another repository). That commit never starts git's own automatic packing. After it, a command that is not a hook packs the repository when it holds 6,700 loose objects (one batch of at most 20,000 objects or 128 MiB a command, into one new pack) or 50 packs (`git gc`; one that does not help is tried again after a day), and prints one line on stderr first: `plangraph: packing the graph repository (<n> loose objects, <p> packs): ...`. A failure is one warning and never changes the exit code. Two plangraph processes never commit or pack at the same time (`.txn/git.lock`); a hook does not wait for the other one, its change goes into the next commit | 0, 2 without the approval token or with `--dir`, 4 refused target |
+| `ingest source SRC [--unit ID]... [--full] [--dry-run] [--no-wait] [--root PATH]... [--saved FILE]...` | read a configured source (jira, git, docs, openapi, catalog, symbols, confluence, sharepoint, ado, azure, entra, all) read-only into the history tier: rows, a `source_run` row per source, merged open items, people, `coverage.md`, a fresh index; settings are the `sources` and `identity` keys of `config.json` (docs/sources/CONFIG.md), the run is docs/sources/INGEST.md; `--unit` is repeatable; one run writes a graph at a time (a second run waits, or stops under `--no-wait`); `jira --saved FILE` loads a saved result through the same loader with no request and lists what the file cannot say as `gap CODE` lines and `data.gaps` | 0; 1 a unit failed, a count does not reconcile or one of several units named was not found; 2 bad usage, bad config or no unit named was found; 3 a source that cannot be used here (no credential or site address); 4 a target that is not trusted, or `--no-wait` while another run holds the lock |
 | `maintain migrate [--dry-run] [--to N] [--backup DIR] \| --restore DIR` | convert the source-of-truth files to a newer data format by the registered steps (`lib/migrate/steps.ts`, empty while the current format is the latest); `--dry-run` writes nothing; a backup comes first (a git restore-point commit, or `--backup DIR`); one staged transaction with the `format.json` bump, then an index rebuild; idempotent; `--restore DIR` puts a `--backup` copy back (`--json` data: `files`, `format`, `indexNote`); `--json` data: `status` (`current`, `dry-run`, `migrated`), `from`, `to`, `steps[{id,from,to,summary,files}]`, `backup`, `skipped`, `indexNote` | 0; 2 for TOO_NEW, NO_PATH and BAD_TARGET; 4 for a missing or failed backup and for more than 512 MiB of rewritten text |
 | `setup harden --managed [--plugin-id ID] [--otel-endpoint URL]` | print a managed-settings.json for administrators (nothing is written) | 0 |
 | `ingest absorb PATH` | merge a child graph's nodes by id with `absorbed_from`; a conflicting id stays and becomes an open item `conflict` | 0, 2 for the graph itself or a path with no graph, 4 for a path outside the workspace root or a link |
 | `maintain card --fast` | the hook form: no fetch, no documents | 0 |
 | `OPEN_IN_CLOSED_SPRINT` | an open ticket placed in a closed sprint (`check`, exit 1) | |
 | `OWNER_UNKNOWN` | a schedule owner with no person node while person nodes exist | |
-| `NEEDS_DROPPED` | a consumer of a dropped producer (a note, exit unchanged) | |
+| `NEEDS_DROPPED` | a task that needs a task that is out of the plan (dropped by `record drop`, or marked `**Removed:**`, `**Cancelled:**` or `**Backlog:**` in its plan document): an error, exit 1, while the task that needs it is scheduled and open; a note otherwise | |
+| `PLAN_SLOT_MISMATCH` | a plan task whose document states an owner or a sprint that the current schedule does not hold (an error, exit 1); only what a line of the document states is judged (the `**Sprint:**` of the plan header counts for a task that names its owner), so an owner or a sprint given by `ingest plan --owner --sprint` is not. A task the schedule does not hold is reported also when its own lines state only an owner or only a sprint, unless the header `**Sprint:**` supplies the missing sprint; a task with no slot line of its own is never reported, nor is a finished task the schedule does not hold | |
+| `TICKET_RULE` | a scheduled open ticket that breaks `max_points` or `titles` of config `conformance` (an error, exit 1); printed only when the config names one of the two | |
+| `CONFIG` | an option of `conformance.max_points` or `conformance.titles` that cannot be read, such as a pattern that is not valid or a text where a list belongs (an error, exit 1; the rest of the check runs; `check --conformance` exits 2 on it, and so do `check --all` and `record tracker sync --apply`, which run the conformance rules, until the option is corrected). For `handoff_delay` it is a warning | |
 | `EXTENDS_SUGGESTED` | two plans list one file and no needs edge orders them (a note, never written; add an `**Extends:**` line) | |
 
 ### Modules, progress, scope and live documents
@@ -289,7 +305,7 @@ Every name below is registered (`plangraph explain --json`) and covered by a tes
 | `forecast --by module` | ETA per module, project ETA is the slowest module | 0, 4 when every module is refused |
 | `check --drift --code` | the tracker's done count against merged code; in a shallow clone it prints one warning line that commit evidence is incomplete (and that pull request evidence is absent when `cache/github.jsonl` is missing) | 0, 1 on drift |
 | `check --hygiene` | read-only plan hygiene from the index: `UNSIZED` (a task, never an epic, with no size and no tracker points), `CLOSED_SPRINT_OPEN` (an open task in a closed sprint, with a `record repair` line; nothing is moved), `CAPACITY_MISSING` (an owner with planned work and no cap and no `caps.default` in `config.json`); not part of `--all`; `status` prints the counts when any is nonzero | 0, 1 when any code is reported |
-| `check --pace` | read-only: the delivered median of the finished sprints against the heaviest planned sprint still to come (ratio, sprints it rests on); warns above 20 percent more; with fewer than 3 finished sprints it says `unreliable: prior only`; not part of `--all` | 0, 1 when the plan asks more than 20 percent above the delivered pace |
+| `check --pace` | read-only: the delivered median of the finished sprints against the heaviest planned sprint still to come (ratio, sprints it rests on); warns above 20 percent more; with fewer than 3 finished sprints it says `unreliable: prior only`; only finished sprints of the plan's own sprint numbering count (`docs/FORECAST.md`, Deriving history), a line names the tracker sprints left out when none counts, and a line names the `history.jsonl` rows numbered apart, which are counted; not part of `--all` | 0, 1 when the plan asks more than 20 percent above the delivered pace |
 | `docs check --ci` | one line per region; an edited region does not fail | 0, 1 when a region is stale or missing |
 | `docs build --auto [--quiet]` | rebuild existing documents, never overwrite a hand edit; exclusive with `--force` | 0 |
 

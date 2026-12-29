@@ -190,8 +190,7 @@ test('incremental: a load with a watermark reads only new commits, never deletes
   const wm = memoryWatermarks(), sink = memorySink();
   const first = await loadAll({ roots: [c.api], watermarks: wm }, sink);
   assert.equal(first.runs[0]!.fetched, 38);
-  assert.equal(wm.entries().length, 1);
-  assert.match(wm.entries()[0]![0], /^git:local\/acme-api$/);
+  assert.deepEqual(wm.entries().map(([k]) => k), ['git-clone:local/acme-api', 'git:local/acme-api']); // where the clone is, and what was read of it
   const before = sink.batches.length;
   const idle = await loadAll({ roots: [c.api], watermarks: wm }, sink);
   assert.deepEqual([idle.runs[0]!.fetched, idle.runs[0]!.expected, idle.runs[0]!.written.added, idle.runs[0]!.written.changed], [0, 0, 0, 0]);
@@ -366,6 +365,7 @@ test('an empty repository loads as a repo row with no commits; a shallow clone i
   git(path.dirname(c.api), 'clone', '-q', '--depth', '3', `file://${c.api.replace(/\\/g, '/')}`, shallow);
   const s = await loadAll({ roots: [shallow] });
   assert.deepEqual(s.runs[0]!.openItems.map((o) => [o.class, o.subject]), [['limit', 'local/shallow']]);
+  assert.equal(s.runs[0]!.complete, false, 'the authors before the cut were not seen');
   assert.match(s.runs[0]!.openItems[0]!.text, /shallow/);
 });
 

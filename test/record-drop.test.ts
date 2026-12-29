@@ -21,7 +21,9 @@ test('dropping an epic drops its open tasks, keeps the done one and breaks no li
   assert.match(r.stdout, /^dropped 4, kept 1 done$/m); assert.match(r.stdout, /^run plangraph maintain build: the index must follow the text$/m);
   assert.equal(w.run('maintain', 'build').status, 0);
   const keys = w.rows('tickets.jsonl').map((x) => x.key); assert.deepEqual(keys, [D(3), O], 'only the done task and the other epic remain');
-  const c = w.run('check'); assert.equal(c.status, 0, c.stdout); assert.doesNotMatch(c.stdout + c.stderr, /DANGLING_LINK|UNKNOWN_TICKET|XREF_MISSING_NODE|LINK_MISSING_NODE/);
+  const c = w.run('check'); assert.doesNotMatch(c.stdout + c.stderr, /DANGLING_LINK|UNKNOWN_TICKET|XREF_MISSING_NODE|LINK_MISSING_NODE/);
+  assert.equal(c.status, 1, 'sp:other/1 is scheduled and still needs the dropped sp:demo/2'); assert.match(c.stdout + c.stderr, /^error: NEEDS_DROPPED sp:other\/1 -> sp:demo\/2 /m);
+  assert.equal(w.run('record', 'link', 'needs', O, D(2), '--remove').status, 0); assert.equal(w.run('check').status, 0, 'with the link taken out the plan is sound again');
 });
 test('the tombstone fields: state, dropped_at, dropped_reason, the removed row and the slot', () => {
   const w = world(); drop(w);
@@ -30,13 +32,13 @@ test('the tombstone fields: state, dropped_at, dropped_reason, the removed row a
   assert.equal((JSON.parse(String(ref.dropped_row)) as { summary: string }).summary, 'demo task 2');
   assert.equal(w.rows('refs.jsonl').some((x) => x.key === D(3) && x.state === 'dropped'), false, 'the done task is untouched');
 });
-test('a consumer of a dropped ticket becomes ready, and check says so once as a note', () => {
+test('a consumer of a dropped ticket becomes ready; check fails while that consumer is scheduled, and says it once', () => {
   const w = world();
   assert.equal(w.run('status', '--ready', O).status, 1, 'before: it waits for sp:demo/2');
   drop(w); w.run('maintain', 'build');
   const r = w.run('status', '--ready', O); assert.equal(r.status, 0, r.stdout); assert.match(r.stdout, /^READY TO START /);
-  const c = w.run('check'); assert.equal(c.status, 0);
-  assert.equal(c.stdout.split('\n').filter((l) => l.startsWith('warning: NEEDS_DROPPED')).join('\n'), 'warning: NEEDS_DROPPED sp:other/1 -> sp:demo/2 (dropped 2026-12-09: client cut)');
+  const c = w.run('check'); assert.equal(c.status, 1);
+  assert.equal((c.stdout + c.stderr).split('\n').filter((l) => l.includes('NEEDS_DROPPED')).join('\n'), 'error: NEEDS_DROPPED sp:other/1 -> sp:demo/2 (dropped 2026-12-09: client cut): sp:other/1 is scheduled and waits for work that is out of the plan; point the link at the live task or remove it (plangraph record link needs sp:other/1 sp:demo/2 --remove)');
 });
 test('status --changes shows the removal with the reason; the plan before is kept as an archive', () => {
   const w = world(); drop(w); w.run('maintain', 'build');

@@ -23,6 +23,7 @@ import { oracleReady, oracleReadyScope } from './oracle.ts';
 import type { OConfig, OFinding, OItem, OSnapshot, OTicket, Placement, ReadyInstance } from './oracle.ts';
 import { allGraphs, product, keysOf } from './enum.ts';
 import type { Level } from './enum.ts';
+import { sliceCount, spread } from './slices.ts';
 import { makeRepo, run, tmpBase, rmBase } from './cli.ts';
 
 /** a ready instance as this file builds it: findings always set */
@@ -86,6 +87,12 @@ function* instances(B: Bound): Generator<Case> {
 const pending: Case[] = [];
 function statusVectors(n: number): string[][] { const out: string[][] = []; product(Array.from({ length: n }, () => ['To Do', 'Done']), (v) => out.push(v)); return out; }
 
+/** The number of instances at the full bounds, checked by ready.test.ts whatever the number of processes. */
+export const FULL = {
+  single: { graph: 3158220, attr: 62424, sp: 18432, cliInstances: 400, cliCalls: 1127, strata: 37588 },
+  bulk: { bulkGraph: 263184, bulkState: 4128, filters: 2138496, cliInstances: 40, cliCalls: 233, strata: 470 },
+};
+
 export async function assureReady(lvl: Level): Promise<Record<string, number>> {
   const B = BOUNDS[lvl], counts: Record<string, number> = { graph: 0, attr: 0, sp: 0, cliInstances: 0, cliCalls: 0 }, strata = new Map<string, Case>();
   for (const x of instances(B)) {
@@ -99,9 +106,15 @@ export async function assureReady(lvl: Level): Promise<Record<string, number>> {
     }
   }
   // CLI: the first instance of each stratum, up to cliMax (strata are ordered by first appearance, so small instances come first)
-  const base = tmpBase();
+  Object.assign(counts, await spread('./ready.assure.ts', 'cliReady', [...strata.values()].slice(0, B.cliMax), sliceCount(lvl)));
+  counts.strata = strata.size;
+  return counts;
+}
+/** `plangraph status --ready KEY --json` on every ticket of each case against the oracle. */
+export async function cliReady(cases: Case[]): Promise<{ cliInstances: number; cliCalls: number }> {
+  const counts = { cliInstances: 0, cliCalls: 0 }, base = tmpBase();
   try {
-    for (const x of [...strata.values()].slice(0, B.cliMax)) {
+    for (const x of cases) {
       const root = makeRepo(base, { 'format.json': '{"format_version":1,"min_reader":1}\n', 'tickets.jsonl': x.inst.tickets, 'edges.jsonl': x.inst.edges, 'schedule.jsonl': [], 'findings.jsonl': x.inst.findings, 'open-items.jsonl': x.items, 'config.json': JSON.stringify(x.inst.config) });
       if (x.snap) fs.writeFileSync(path.join(root, 'snap.json'), JSON.stringify(x.snap));
       const b = await run(root, ['maintain', 'build']);
@@ -120,7 +133,6 @@ export async function assureReady(lvl: Level): Promise<Record<string, number>> {
       counts.cliInstances++;
     }
   } finally { rmBase(base); }
-  counts.strata = strata.size;
   return counts;
 }
 function causes(x: Case, t: OTicket): string {
@@ -181,10 +193,17 @@ export async function assureReadyBulk(lvl: Level): Promise<Record<string, number
     counts[x.fam]++;
     if (!strata.has(sig)) strata.set(sig, x);
   }
-  const base = tmpBase();
+  const picks = [...strata.values()].slice(0, B.cliMax).map((x, i) => ({ x, first: i === 0 }));
+  Object.assign(counts, await spread('./ready.assure.ts', 'cliBulk', picks, sliceCount(lvl)));
+  counts.strata = strata.size;
+  return counts;
+}
+/** The bulk form on each case and every filter against the oracle; the process that holds the first case also types one name in lower case. */
+export async function cliBulk(cases: Array<{ x: BCase; first: boolean }>): Promise<{ cliInstances: number; cliCalls: number }> {
+  const counts = { cliInstances: 0, cliCalls: 0 }, base = tmpBase();
   try {
-    let lower = false;
-    for (const x of [...strata.values()].slice(0, B.cliMax)) {
+    let lower = !cases.some((c) => c.first);
+    for (const { x } of cases) {
       const sched = [...x.inst.sched].map(([key, p]) => ({ version: 'current', key, ...p }));
       const root = makeRepo(base, { 'format.json': '{"format_version":1,"min_reader":1}\n', 'tickets.jsonl': x.inst.tickets, 'edges.jsonl': x.inst.edges, 'schedule.jsonl': sched, 'findings.jsonl': [], 'open-items.jsonl': x.items, 'config.json': JSON.stringify(x.inst.config) });
       const b = await run(root, ['maintain', 'build']);
@@ -204,6 +223,5 @@ export async function assureReadyBulk(lvl: Level): Promise<Record<string, number
       counts.cliInstances++;
     }
   } finally { rmBase(base); }
-  counts.strata = strata.size;
   return counts;
 }

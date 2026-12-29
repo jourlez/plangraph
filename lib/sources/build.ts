@@ -11,6 +11,7 @@ import { oneLine } from '../sanitize.ts';
 import { DEFAULT_KEYS, adoSource } from './ado/index.ts';
 import type { AdoRun, KeyRules } from './ado/index.ts';
 import { azureSource } from './azure/index.ts';
+import type { AzureRun } from './azure/index.ts';
 import { githubSource } from './github/index.ts';
 import type { GithubRun } from './github/index.ts';
 import type { GhGet } from './github/api.ts';
@@ -26,11 +27,12 @@ import { createDocsSource } from './docs/source.ts';
 import { createConfluenceSource } from './confluence/index.ts';
 import { createSymbolsSource } from './symbols/source.ts';
 import { createJiraSource } from './jira/index.ts';
+import type { SavedJira } from './jira/saved.ts';
 import type { Prepared, Skipped, Step } from './run.ts';
 import type { SourcesSettings } from './config.ts';
 import type { WatermarkStore } from './state.ts';
 
-interface JiraConnection { client: JiraClient; /** the tenant alias or host recorded in `src.tenant` */ tenant: string; /** the site address, when the connection knows it (else sources.jira.site_url) */ siteUrl?: string; /** the connected query, when there is one */ jql?: string }
+interface JiraConnection { client: JiraClient; /** the tenant alias or host recorded in `src.tenant` */ tenant: string; /** the site address, when the connection knows it (else sources.jira.site_url) */ siteUrl?: string; /** the connected query, when there is one */ jql?: string; /** the client answers from a saved result (lib/sources/jira/saved.ts): no site is read */ saved?: SavedJira }
 export interface SourceDeps {
   /** The read-only Jira client of the connected, trusted site. Throws JiraError: `not_trusted` is a refusal, anything else makes Jira unavailable. */
   jira(): Promise<JiraConnection>;
@@ -85,6 +87,11 @@ export function projectsOfJql(jql: string): string[] {
   for (const m of jql.matchAll(/\bproject\s*(?:=\s*"?([A-Za-z][A-Za-z0-9_]*)"?|\bin\s*\(([^)]*)\))/gi)) for (const k of (m[1] ?? m[2] ?? '').split(',')) { const key = k.trim().replace(/^["']|["']$/g, '').toUpperCase(); if (/^[A-Z][A-Z0-9_]{0,23}$/.test(key)) out.add(key); }
   return [...out].sort();
 }
+/** Whether a JQL condition is more than the list of the projects that are read. */
+const narrows = (jql: string, projects: readonly string[]): boolean => {
+  const named = new Set(projectsOfJql(jql));
+  return named.size === 0 || !/^\s*project\s*(?:=\s*"?\w+"?|in\s*\([^)]*\))\s*$/i.test(jql) || projects.some((p) => !named.has(p.toUpperCase()));
+};
 const withoutOrder = (jql: string): string => jql.replace(/\s+order\s+by\b[\s\S]*$/i, '').trim();
 
 /** The trusted subset of `targets`: their proofs, and a refusal line for each of the others. */
@@ -112,6 +119,13 @@ export function buildSteps(i: BuildInput): Step[] {
         if (!(e instanceof JiraError)) throw e;
         return e.code === 'not_trusted' ? { skipped: 'the Jira site is not trusted on this machine', kind: 'refused', lines: [oneLine(e.message, 600)] } : { skipped: oneLine(e.message, 300), kind: 'unavailable', lines: ['plangraph setup doctor'] };
       }
+      if (conn.saved !== undefined) {
+        const siteUrl = conn.siteUrl ?? s.jira?.siteUrl, allowed = s.jira?.projects, projects = conn.saved.projects.filter((k) => allowed === undefined || allowed.includes(k));
+        if (siteUrl === undefined) return { skipped: 'the site address is not known: the saved result carries no webUrl, so set sources.jira.site_url in config.json', kind: 'unavailable' };
+        // a saved result is a partial read by nature: every unit is a delta (nothing is marked gone, no open item is closed) and no watermark is stored
+        const source = createJiraSource({ client: conn.client, siteUrl, tenant: conn.tenant, projects, saved: conn.saved, since: () => '1970-01-01T00:00:00.000Z' });
+        return { id: 'jira', source, note: `jira scope: a saved result, ${conn.saved.issues} issue(s) of project${projects.length === 1 ? '' : 's'} ${projects.join(', ') || '(none)'}; no request is sent`, isDelta: () => true };
+      }
       // one scope for both readers: config.json sources.jira wins; else the connected alias query (`setup connect jira --jql`), its project keys read from the query
       const derived = conn.jql === undefined ? '' : withoutOrder(conn.jql);
       const jql = s.jira?.jql ?? (derived !== '' ? derived : undefined);
@@ -128,6 +142,7 @@ export function buildSteps(i: BuildInput): Step[] {
       });
       return {
         id: 'jira', source, note,
+        ...(jql !== undefined && narrows(jql, projects ?? []) ? { filter: `only the issues of ${s.jira?.jql !== undefined ? 'sources.jira.jql' : 'the connected Jira query'} are read` } : {}),
         isDelta: (unit) => unit.id !== 'catalog' && marks.peek(mark(unit.id)) !== undefined,
         after: (unit) => { const w = source.watermark(unit.id); if (w !== undefined) marks.set(mark(unit.id), w); },
       };
@@ -268,7 +283,7 @@ export function buildSteps(i: BuildInput): Step[] {
         ...(keys !== undefined ? { projects: new Set(keys) } : {}),
       });
       return {
-        id: 'github', source, refusals: t.refusals,
+        id: 'github', source, refusals: t.refusals, ...(g.since !== undefined ? { filter: 'only the pull requests updated since sources.github.since are read' } : {}),
         isDelta: (_unit, run) => (run as GithubRun | null)?.mode === 'delta',
         after: (unit, run) => { const w = (run as GithubRun).watermark; if (w !== undefined) marks.set(mark(unit.id), w); },
       };
@@ -286,10 +301,11 @@ export function buildSteps(i: BuildInput): Step[] {
       const source = azureSource({
         subscriptions: async () => [...t.proofs.keys()].map((k) => k.slice('azure:'.length)),
         client: (id) => deps.az(t.proofs.get(`azure:${id.toLowerCase()}`) as SiteProof),
-        resolveRepo: resolver(repos),
+        resolveRepo: resolver(repos), swapsSince: (key) => marks.peek(key),
         ...(a.envRules !== undefined ? { envRules: a.envRules } : {}), ...(a.concurrency !== undefined ? { concurrency: a.concurrency } : {}),
       });
-      return { id: 'azure', source, isDelta: () => false, refusals: t.refusals };
+      // the resource list is read whole every time (never a delta); only the activity log of each app is read from where the last read ended
+      return { id: 'azure', source, isDelta: () => false, refusals: t.refusals, after: (_unit, run) => { for (const [k, v] of Object.entries((run as AzureRun).watermarks)) marks.set(k, v); } };
     },
   };
 

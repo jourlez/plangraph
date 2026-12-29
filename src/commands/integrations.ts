@@ -7,7 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { openStore } from '../../lib/planstore.ts';
 import type { Kind } from '../../lib/planstore.ts';
-import { oneLine } from '../../lib/sanitize.ts';
+import { ident, oneLine } from '../../lib/sanitize.ts';
+import { storedKeys } from './drop.ts';
 import { assertInside } from '../../lib/fsafe.ts';
 import { readCapped } from '../../lib/jsonl.ts';
 import { regexSafe } from '../../lib/regexsafe.ts';
@@ -102,7 +103,7 @@ function spWrite(ctx: Ctx, next: Array<[Kind, Rec[], Rec[]]>): number {
  * written. A stored path that is gone (the plan was moved or renamed) or names the same file keeps today's behaviour: the keys follow the plan. */
 function applyWas(ctx: Ctx, SP: typeof import('../../lib/integrations/superpowers.ts'), parsed: { slug: string }, newRel: string, wasArg: string): void {
   const was = normalized(checkRepoPath(normalized(wasArg))), oldEpic = `sp:${SP.planSlugOf(was)}`, newEpic = `sp:${parsed.slug}`;
-  const tickets = spRead(ctx, 'ticket').map((t) => String(t.key)), map = new Map<string, string>();
+  const tickets = storedKeys(openStore(ctx)), map = new Map<string, string>();
   if (!tickets.includes(oldEpic)) throw usage(`--was ${oneLine(was, 120)}: no stored plan ${oneLine(oldEpic, 120)}`);
   if (oldEpic !== newEpic) {
     if (tickets.some((k) => k === newEpic || k.startsWith(`${newEpic}/`))) throw usage(`${oneLine(newEpic, 120)} already holds tasks: --was moves the old plan's tickets onto a new key`);
@@ -114,7 +115,7 @@ function applyWas(ctx: Ctx, SP: typeof import('../../lib/integrations/superpower
 function applyRenumber(ctx: Ctx, SP: typeof import('../../lib/integrations/superpowers.ts'), slug: string, file: string): void {
   const real = spFile(ctx, file, 'renumber map').real;
   let raw: unknown; try { raw = JSON.parse(SP.readSpFile(real, { max: 1 << 20 })); } catch { throw usage('--renumber needs a JSON object that maps old task ids to new ones, such as {"3":"4"}'); }
-  const ID = /^[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*$/, epic = `sp:${slug}`, have = new Set(spRead(ctx, 'ticket').map((t) => String(t.key))), map = new Map<string, string>();
+  const ID = /^[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*$/, epic = `sp:${slug}`, have = new Set(storedKeys(openStore(ctx))), map = new Map<string, string>();
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw usage('--renumber needs a JSON object that maps old task ids to new ones, such as {"3":"4"}');
   for (const [o, n] of Object.entries(raw as Record<string, unknown>)) {
     if (typeof n !== 'string' || !ID.test(o) || !ID.test(n)) throw usage('--renumber ids are task ids such as 3 or 5.1');
@@ -164,17 +165,22 @@ async function spIngest(ctx: Ctx, args: IngestArgs): Promise<number> {
     for (const n of names) files.push(path.join(g, n));
   }
   let failed = 0;
-  const uniq = [...new Set(files.map((f) => path.resolve(base, f)))];
-  for (const f of uniq) {
+  const uniq = [...new Set(files.map((f) => path.resolve(base, f)))], again = new Set<string>(), bad = new Set<string>();
+  const one = async (f: string, first: boolean): Promise<void> => {
     const shown = oneLine(path.relative(base, f) || f, 160);
-    try { await spIngestOne(ctx, { ...args, positionals: [f] } as IngestArgs); } catch (e) { failed++; ctx.io.out(`error: ${shown}: ${oneLine(e instanceof Error ? e.message : String(e), 300)}`); }
-  }
+    try { await spIngestOne(ctx, { ...args, positionals: [f] } as IngestArgs, first ? again : undefined); } catch (e) { if (!bad.has(f)) failed++; bad.add(f); ctx.io.out(`error: ${shown}: ${oneLine(e instanceof Error ? e.message : String(e), 300)}`); }
+  };
+  for (const f of uniq) await one(f, true);
+  // a plan may name a task of a plan that is read after it: those plans are read once more, now that every plan of the batch is stored
+  const second = uniq.filter((f) => again.has(f) && !bad.has(f));
+  if (second.length) { ctx.io.out(`second pass: ${second.length} plan${second.length === 1 ? '' : 's'} with a reference that the first pass could not resolve`); for (const f of second) await one(f, false); }
   ctx.io.out(`batch: ${uniq.length - failed} of ${uniq.length} plan${uniq.length === 1 ? '' : 's'} ingested${failed ? `, ${failed} failed` : ''}; the index is rebuilt once`);
   if (failed) { ctx.release?.(); if (failed < uniq.length) syncIndexAfterWrite(ctx.dir); throw new PlangraphError('DATA', `${failed} of ${uniq.length} plans failed (the rest were ingested)`, { hint: 'fix the plans named above and run the same command again' }); }
   return 0;
 }
 
-async function spIngestOne(ctx: Ctx, args: IngestArgs): Promise<number> {
+/** `again` (a batch's first pass): a plan with an UNRESOLVED reference is added to it and those warnings are left for the second pass to print. */
+async function spIngestOne(ctx: Ctx, args: IngestArgs, again?: Set<string>): Promise<number> {
   const v = args.values, out = ctx.io.out, V = verbose(args);
   try {
     const SP = await import('../../lib/integrations/superpowers.ts');
@@ -206,9 +212,15 @@ async function spIngestOne(ctx: Ctx, args: IngestArgs): Promise<number> {
     const gone = (epic: string): boolean => { const ps = (existing.refs as Rec[]).filter((r) => String(r.key) === epic || String(r.key).startsWith(`${epic}/`)).flatMap((r) => (Array.isArray(r.plans) ? (r.plans as Array<{ plan?: unknown }>) : [])).map((p) => String(p?.plan ?? '')).filter(Boolean); return ps.length > 0 && ps.every((p) => !fs.existsSync(path.resolve(ctx.root, p))); };
     const sus = SP.findRenamedPlan(parsed, existing.tickets as Rec[], gone);
     if (sus) throw new PlangraphError('DATA', `${oneLine(parsed.slug, 60)}: ${sus.matched} of ${sus.total} task titles match ${oneLine(sus.epic, 120)}, whose plan file is gone (renamed?)`, { hint: 're-run with --was PATH_OF_THE_OLD_FILE to keep its tickets, or restore that file to keep both plans' });
-    const r = SP.ingestPlan({ plan: parsed, ledger, existing: { ...existing, repos: spRead(ctx, 'repo') }, reassign: Boolean(v.reassign), owner, sprint: sprintArg !== undefined ? +sprintArg : undefined } as IngestOpts); // ingestPlan destructures owner and sprint without defaults: undefined and absent read the same
+    const r = SP.ingestPlan({ plan: parsed, ledger, existing: { ...existing, repos: spRead(ctx, 'repo'), marks: (await import('../../lib/plan-marks.ts')).marksOf(spRead(ctx, 'meta')) }, reassign: Boolean(v.reassign), owner, sprint: sprintArg !== undefined ? +sprintArg : undefined } as IngestOpts); // ingestPlan destructures owner and sprint without defaults: undefined and absent read the same
     spWrite(ctx, Object.entries(names).map(([k, kind]) => [kind, r[k as keyof typeof names], existing[k]] as [Kind, Rec[], Rec[]])); // k is a key of names; ingestPlan returns one record list per name
     const p = r.report, n = (k: number, w: string) => `${k} ${w}${k === 1 ? '' : 's'}`, extra: string[] = [];
+    const marks = (await import('./plan-state.ts')).applyPlanStates(ctx, p.states, p.restored, new Map([...(await import('../../lib/plan-slots.ts')).statedSlots(parsed)].map(([id, s]) => [`${p.key}/${id}`, s]))); // after the write: the marked tasks leave the plan as record drop would take them out
+    const out1 = marks.dropped.length, back1 = marks.restored.length, keysOf = (ks: readonly string[]): string => ks.map((k) => ident(k, 120)).join(', ');
+    if (out1) extra.push(`took ${n(out1, 'task')} out of the plan (the text marks ${out1 === 1 ? 'it' : 'them'} removed, cancelled or parked)`);
+    if (back1) extra.push(`restored ${n(back1, 'task')} whose mark is gone (run the same command again to read ${back1 === 1 ? 'its' : 'their'} links)`);
+    if (marks.moved) extra.push(`moved ${n(marks.moved, 'link')} to the task a removed one was merged into`);
+    if (marks.unmoved) extra.push(`${n(marks.unmoved, 'link')} could not move (plangraph check lists ${marks.unmoved === 1 ? 'it' : 'them'})`);
     if (p.unclassified) extra.push(`${n(p.unclassified, 'unclassified ledger line')} (first: line ${p.firstUnclassified})`);
     if (p.removed) extra.push(`removed ${n(p.removed, 'task')} no longer in the plan`);
     if (p.orphanSchedule) extra.push(`${n(p.orphanSchedule, 'schedule row')} for removed tasks left in place`);
@@ -218,13 +230,24 @@ async function spIngestOne(ctx: Ctx, args: IngestArgs): Promise<number> {
     if (p.xrefs) extra.push(`${n(p.xrefs, 'xref')} (tracked_by)`);
     if (p.warnings.length) extra.push(n(p.warnings.length, 'warning') + (V ? '' : ' (-v lists them)'));
     out(`ingested ${oneLine(p.key, 120)}: ${p.tasks} tasks, ${p.edges} edges, ${p.findings} findings${p.ledger || lo !== undefined || V ? `, ${p.statuses} statuses from ledger` : ''}${p.ledger || (lo === undefined && !V) ? '' : ` (${lo === 'none' ? '--ledger none' : 'no ledger found'}: ${p.kept ? `kept the previous impl_status of ${n(p.kept, 'task')}` : 'no impl_status set'}; plan checkboxes are never read as progress)`}${extra.length ? `; ${extra.join('; ')}` : ''}`);
+    if (out1) out(`out of the plan: ${keysOf(marks.dropped)}`);
+    if (back1) out(`restored: ${keysOf(marks.restored)}`);
+    for (const x of marks.ignored) out(`mark ignored: ${ident(x.key, 120)} stays in the plan (${x.why})`);
+    for (const x of marks.left) { // not moved back by itself: a link of the text is read again from its plan, one recorded by hand is the owner's to move
+      const [c, pr] = x.producer === x.now ? [x.consumer, x.was] : [x.was, x.producer];
+      out(`link not moved back: ${ident(x.consumer, 120)} needs ${ident(x.producer, 120)} (it was a link of ${ident(x.was, 120)}${x.stated ? '; its plan states it: ingest that plan again' : x.now === null ? '' : `; to move it: plangraph record link needs ${ident(c, 120)} ${ident(pr, 120)}, then plangraph record link needs ${ident(x.consumer, 120)} ${ident(x.producer, 120)} --remove`})`);
+    }
     for (const x of p.problems) out(`${x.code} ${oneLine(x.key, 120)}: ${oneLine(x.detail, 300)}`);
     for (const w of discovery) out(`warning: ${oneLine(w, 300)}`);
     if (p.seededWithPoints && owner !== undefined && sprintArg !== undefined) out(`warning: seeded ${n(p.seeded, 'task')} for ${oneLine(owner, 80)} in sprint ${+(sprintArg as string)}: ${n(p.seededPoints, 'story point')} (capacity is not checked here)`); // seeded only when --sprint was given
     // Parser warnings quote plan and ledger text: untrusted, so printed only inside a fence (research section 6.3).
     // A task hidden inside an HTML comment, or a **Assignee:**, **Points:**, ... value that was not recorded, is silent data loss: those warnings are always shown (with the task and the value); the rest only with -v.
-    const shownPlan = V ? p.planWarnings : p.planWarnings.filter((w) => /swallows a task heading| value not recorded|names a duration/.test(w));
-    if (shownPlan.length) ctx.io.outBlock(fenceBlock('sp-plan', shownPlan.slice(0, WARN_SHOWN).map((x) => oneLine(x, 400)))); // fenceBlock gives the fence its nonce
+    // A reference that made no link is lost work order: always shown too (a count is never enough to find it).
+    const unresolved = p.planWarnings.some((w) => w.includes('UNRESOLVED'));
+    if (again && unresolved) again.add(planArg); // as the batch names it, not the resolved path (a symlinked folder)
+    const kept = again && unresolved ? p.planWarnings.filter((w) => !w.includes('UNRESOLVED')) : p.planWarnings;
+    const shownPlan = V ? kept : kept.filter((w) => /swallows a task heading| value not recorded|names a duration|\(no edge|UNRESOLVED| is not a mark: | names no other task /.test(w));
+    if (shownPlan.length) ctx.io.outBlock(fenceBlock('sp-plan', [...shownPlan.slice(0, WARN_SHOWN).map((x) => oneLine(x, 400)), ...(shownPlan.length > WARN_SHOWN ? [`... and ${shownPlan.length - WARN_SHOWN} more`] : [])])); // fenceBlock gives the fence its nonce
     if (V && p.ledgerWarnings.length) ctx.io.outBlock(fenceBlock('sp-ledger', p.ledgerWarnings.slice(0, WARN_SHOWN).map((x) => oneLine(x, 400))));
   } catch (e) { spErrors(e); }
   return 0;

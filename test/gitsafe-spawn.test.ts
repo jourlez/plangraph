@@ -62,8 +62,11 @@ test('spawnLines: only the first 400 bytes of stderr reach the message', async (
 });
 test('spawnLines refuses one token over the per-line cap (1 MiB) quickly and kills the child', async () => {
   const t = Date.now();
+  // the child never ends by itself: without the cap nothing would settle, so a deadline turns that hang into a failed assertion
+  let late: NodeJS.Timeout | undefined;
+  const deadline = new Promise<void>((_, reject) => { late = setTimeout(() => reject(new Error('not refused within 10 s: the child still runs')), 10000); });
   await assert.rejects(
-    spawnLines(node, ['-e', "const c='x'.repeat(65536);let n=0;const w=()=>{while(n++<80){if(!process.stdout.write(c)){process.stdout.once('drain',w);return;}}setInterval(()=>{},1000)};w()"], () => {}),
+    Promise.race([deadline, spawnLines(node, ['-e', "const c='x'.repeat(65536);let n=0;const w=()=>{while(n++<80){if(!process.stdout.write(c)){process.stdout.once('drain',w);return;}}setInterval(()=>{},1000)};w()"], () => {})]).finally(() => clearTimeout(late)),
     (e: NodeJS.ErrnoException) => e.code === 'LINE_TOO_LONG' && /line over 1048576 bytes/.test(e.message));
   assert.ok(Date.now() - t < 3000, `${Date.now() - t} ms`);
 });

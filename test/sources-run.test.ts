@@ -9,7 +9,7 @@ import { readHistory } from '../lib/history/index.ts';
 import { validateRow } from '../lib/history/validate.ts';
 import type { IdentityObservation, OpenItemDraft, Source, SourceRun, SourceUnit } from '../lib/sources/port.ts';
 import { historySink } from '../lib/sources/history-sink.ts';
-import { identityStore } from '../lib/sources/identity-store.ts';
+import { identityStore, readIdentityState } from '../lib/sources/identity-store.ts';
 import { aggregate, openItemRow, readOpenItems, reconcileOf, scrubber, sourceRunInput, sourceRunRow } from '../lib/sources/insight-rows.ts';
 import { runIngest } from '../lib/sources/run.ts';
 import type { IngestInput, Prepared, Skipped, Step } from '../lib/sources/run.ts';
@@ -95,7 +95,7 @@ test('open items: found items are opened once, an item the source stops reportin
   assert.deepEqual(r.rows('open_item').map((i) => [i.subject, i.status, i.x['insight.source'], i.x['insight.unit']]).sort(), [['s:u1', 'open', 's', 'u1'], ['s:u2', 'open', 's', 'u2']]);
   const opened = r.rows('open_item')[0]?.opened;
   // a second run of one unit: the other unit's item stays; the item it still reports keeps its opened date
-  await r.go([fake('s', { units: ['u1', 'u2'], items: { u1: [access('s:u1')] } }).step], { unit: 'u1' });
+  await r.go([fake('s', { units: ['u1', 'u2'], items: { u1: [access('s:u1')] } }).step], { units: ['u1'] });
   assert.deepEqual(r.rows('open_item').map((i) => i.status), ['open', 'open']);
   assert.equal(r.rows('open_item')[0]?.opened, opened);
   // a full run that no longer reports u2: closed as resolved
@@ -137,14 +137,63 @@ test('a source whose plan fails gets a run row with the error and counts as fail
 
 test('--unit: only the unit asked for is loaded; one that is nowhere writes nothing', async () => {
   const r = rig(), a = fake('s', { units: ['u1', 'u2'] });
-  const one = await r.go([a.step], { unit: 'u2' });
+  const one = await r.go([a.step], { units: ['u2'] });
   assert.deepEqual(a.loads, ['u2']);
   assert.equal(one.noUnit, false);
+  assert.deepEqual(one.missing, []);
   const dir = fs.readdirSync(r.dir).sort();
-  const none = await r.go([fake('s', { units: ['u1'] }).step], { unit: 'nope' });
+  const none = await r.go([fake('s', { units: ['u1'] }).step], { units: ['nope', 'nada'] });
   assert.equal(none.noUnit, true);
+  assert.deepEqual(none.missing, []);
   assert.deepEqual(fs.readdirSync(r.dir).sort(), dir);
   assert.equal(r.rows('source_run').length, 1);
+});
+
+test('several units: the ones named load in one run, across sources, in the order of each plan; one that no source has is reported, and nothing is closed for the units not read', async () => {
+  const r = rig(), both = { u1: [access('s:u1')], u3: [access('s:u3')] };
+  await r.go([fake('s', { units: ['u1', 'u2', 'u3'], items: both }).step, fake('t', { units: ['t1', 't2'] }).step]);
+  const s = fake('s', { units: ['u1', 'u2', 'u3'] }), t = fake('t', { units: ['t1', 't2'] }), asked: Array<readonly string[] | undefined> = [];
+  const plan = s.source.plan.bind(s.source);
+  s.source.plan = (ctx, only) => { asked.push(only); return plan(ctx, only); };
+  const res = await r.go([s.step, t.step], { units: ['u3', 't2', 'u1', 'nope'] });
+  assert.deepEqual(s.loads, ['u1', 'u3']);
+  assert.deepEqual(t.loads, ['t2']);
+  assert.deepEqual(asked, [['u3', 't2', 'u1', 'nope']], 'the source is told which units will load');
+  assert.equal(res.noUnit, false);
+  assert.deepEqual(res.missing, ['nope']);
+  assert.deepEqual(res.sources.map((x) => [x.source, x.units.map((u) => u.id)]), [['s', ['u1', 'u3']], ['t', ['t2']]]);
+  // u1 and u3 were read in full and report nothing now: their items close; a run of some units is never a full read of the source
+  assert.deepEqual(r.rows('open_item').map((i) => [i.subject, i.status]).sort(), [['s:u1', 'closed'], ['s:u3', 'closed']]);
+  const whole = await r.go([fake('s', { units: ['u1'] }).step]);
+  assert.deepEqual(whole.missing, []);
+});
+
+test('--unit: a source whose plan failed is not a source without the unit: its error is reported, and the units it may have are not called missing', async () => {
+  const r = rig();
+  const alone = await r.go([fake('bad', { planThrows: true }).step], { units: ['u1'] });
+  assert.equal(alone.noUnit, false);
+  assert.deepEqual(alone.missing, []);
+  assert.equal(alone.failed, 1);
+  assert.deepEqual(alone.sources[0]?.errors, ['plan: 403 on the project list']);
+  const ok = fake('ok', { units: ['u2'] }), beside = await r.go([fake('bad', { planThrows: true }).step, ok.step], { units: ['u1', 'u2'] });
+  assert.deepEqual([beside.noUnit, beside.missing, beside.failed, ok.loads], [false, [], 1, ['u2']]);
+  const refused = await r.go([skip('ado', { skipped: 'not trusted', kind: 'refused' })], { units: ['u1'] });
+  assert.equal(refused.noUnit, false, 'a source that was not allowed to answer does not prove that the unit is not there');
+  assert.deepEqual(refused.missing, []);
+  const prepared = (await fake('s').step.prepare()) as Prepared, target = await r.go([{ id: 's', prepare: async () => ({ ...prepared, refusals: ['refused azure:1: not trusted'] }) }], { units: ['in-azure-1'] });
+  assert.deepEqual([target.noUnit, target.missing, target.unsure], [false, [], ['in-azure-1']], 'the unit may belong to the target that was refused');
+  assert.equal((await r.go([skip('ado', { skipped: 'no settings', kind: 'unconfigured' })], { units: ['u1'] })).noUnit, true);
+});
+
+test('a unit the plan could not look up is not loaded: its error is a failure of that unit alone, also in a dry run', async () => {
+  const r = rig(), s = fake('s', { units: ['u1', 'u2'] }), plan = s.source.plan.bind(s.source);
+  s.source.plan = async (ctx, only) => (await plan(ctx, only)).map((u) => (u.id === 'u1' ? { ...u, error: 'forbidden 403' } : u));
+  const res = await r.go([s.step], { units: ['u1', 'u2', 'nope'] });
+  assert.deepEqual(s.loads, ['u2']);
+  assert.deepEqual([res.failed, res.missing, res.sources[0]?.errors], [1, ['nope'], ['u1: forbidden 403']]);
+  const dry = await r.go([s.step], { units: ['u1', 'u2'], dryRun: true });
+  assert.deepEqual([dry.failed, dry.noUnit, dry.planned.map((p) => p.units.map((u) => u.id))], [1, false, [['u2']]]);
+  assert.match(r.lines.join('\n'), /s: could not plan u1: forbidden 403/);
 });
 
 test('a dry run plans and loads nothing', async () => {
@@ -255,6 +304,96 @@ test('a person who stops existing after two identities merge is marked gone, nev
   assert.equal(res.identity?.people, 1);
   assert.equal(res.identity?.renames, 2);
   assert.equal(res.unchanged, false);
+});
+
+test('without the identity cache a partial run keeps the people and the identity items it did not see, and so do the runs after it, until everything is read again', async () => {
+  const r = rig(), ana: IdentityObservation = { system: 'git', name: 'Ana Torres', email: 'ana@acme.example' }, ben: IdentityObservation = { system: 'git', name: 'Ben Okafor', email: 'ben@acme.example' };
+  const names = (): string[] => r.rows('person').filter((p) => p.gone === undefined).map((p) => p.display_name).sort();
+  const item = (): string => r.rows('open_item').find((i) => i.subject === 'identity-split:person:x')?.status;
+  await r.go([namers('n', { a: [ana], b: [ben] })]);
+  await historySink(r.dir, { mergeKinds: [] }).put('open_item', [openItemRow({ id: 'oi-gap-1', class: 'gap', text: 't', needs: 'n', subject: 'identity-split:person:x', opened: T(0), owner: null, status: 'open', closed_reason: null, closed_at: null }, { source: 'identity', unit: '' })], { seen: T(0), source: 'plangraph', unit: 'seed', complete: false });
+  // the cache is gone; what the runs keep in it is read back as the command does
+  let cache: unknown = null;
+  const go = async (people: Record<string, IdentityObservation[]>, over: Partial<IngestInput>): Promise<void> => { const identity = identityStore(readIdentityState(cache)); await r.go([namers('n', people)], { identity, ...over }); cache = JSON.parse(JSON.stringify(identity.state())); };
+  await go({ a: [ana], b: [ben] }, { units: ['a'], allSources: true });
+  assert.deepEqual([names(), item()], [['Ana Torres', 'Ben Okafor'], 'open'], 'a run of one unit');
+  assert.match(r.lines.join('\n'), /plangraph ingest source all --full/);
+  await go({ a: [ana] }, { units: ['a'], allSources: true });
+  assert.deepEqual([names(), item()], [['Ana Torres', 'Ben Okafor'], 'open'], 'the cache is there again, but holds only what one unit named');
+  await go({ a: [ana] }, {});
+  assert.deepEqual([names(), item()], [['Ana Torres', 'Ben Okafor'], 'open'], 'a run of one source of several');
+  await go({ a: [ana] }, { allSources: true });
+  assert.deepEqual([names(), item()], [['Ana Torres'], 'closed'], 'every source was read in full: who is not there is gone');
+  assert.equal('partial' in (cache as object), false);
+});
+
+const ANA: IdentityObservation = { system: 'git', name: 'Ana Torres', email: 'ana@acme.example' }, BEN: IdentityObservation = { system: 'git', name: 'Ben Okafor', email: 'ben@acme.example' };
+/** Ana (source g) and Ben (source h) are on record, the identity cache is gone, and a run of all sources that does not see Ben follows. */
+async function unseenBen(steps: Step[], seed: (r: Run) => Promise<unknown> = async () => {}): Promise<{ live: string[]; partial: boolean; notice: string }> {
+  const r = rig(), identity = identityStore();
+  await r.go([namers('g', { a: [ANA] }), namers('h', { b: [BEN] })], { allSources: true });
+  await seed(r);
+  r.lines.length = 0;
+  await r.go([namers('g', { a: [ANA] }), ...steps], { allSources: true, identity });
+  return { live: r.rows('person').filter((p) => p.gone === undefined).map((p) => p.display_name).sort(), partial: identity.state().partial === true, notice: r.lines.find((l) => l.startsWith('identity:')) ?? '' };
+}
+const KEPT = ['Ana Torres', 'Ben Okafor'];
+
+test('without the identity cache a run of all sources is not whole when one of them could not show everybody, and the notice names it', async () => {
+  const h = (over: Partial<SourceRun> & { complete?: boolean }): Step => { const f = fake('h', { units: ['b'] }), load = f.source.load.bind(f.source); f.source.load = async (...a) => ({ ...(await load(...a)), ...over }); return f.step; };
+  const cases: Array<[string, Step[], RegExp]> = [
+    ['access denied, no error', [h({ openItems: [access('h:b')], errors: [] })], /h b: access was denied/],
+    ['not read completely', [h({ complete: false })], /h b: not read completely/],
+    ['a source that ran before and plans nothing', [fake('h', { units: [] }).step], /h: has history but nothing to read/],
+    ['a source that ran before and is not configured now', [skip('h', { skipped: 'no settings', kind: 'unconfigured' })], /h: has history but nothing to read/],
+    ['a source that is not usable', [skip('h', { skipped: 'no credential', kind: 'unavailable' })], /h: not usable/],
+    ['a unit that failed', [fake('h', { units: ['b'], throws: ['b'] }).step], /h b: failed/],
+    ['a plan that failed', [fake('h', { planThrows: true }).step], /h: could not plan/],
+    ['a count that does not match', [fake('h', { units: ['b'], expected: { b: 9 } }).step], /h: the count does not match/],
+    ['a configured filter', [{ id: 'h', prepare: async () => ({ ...((await fake('h', { units: ['b'] }).step.prepare()) as Prepared), filter: 'only what sources.h.since lets through is read' }) }], /h: only what sources\.h\.since lets through is read/],
+    ['a delta read', [fake('h', { units: ['b'], delta: ['b'] }).step], /h b: only what changed was read/],
+  ];
+  for (const [name, steps, why] of cases) {
+    const got = await unseenBen(steps);
+    assert.deepEqual([got.live, got.partial], [KEPT, true], name);
+    assert.match(got.notice, why, name);
+  }
+  assert.deepEqual(await unseenBen([fake('h', { units: ['b'] }).step, fake('never', { units: [] }).step, skip('off', { skipped: 'no settings', kind: 'unconfigured' })]), { live: ['Ana Torres'], partial: false, notice: '' }, 'everything was read: a source that never held anything is not in the way');
+});
+
+test('without the identity cache a repository or project with history that no source planned keeps the state incomplete', async () => {
+  const put = (kind: string, rows: Json[]) => (r: Run): Promise<unknown> => historySink(r.dir, { mergeKinds: [] }).put(kind, rows.map(({ seen: _s, first_seen: _f, h: _h, ...x }) => x) as never, { seen: T(1), source: 'seed', unit: 'seed', complete: false });
+  const S = SAMPLES as Record<string, Json>, h = (): Step => fake('h', { units: ['b'] }).step, repo = S.repo?.id as string, tail = repo.split('/').slice(2).join('/');
+  const commits = async (r: Run): Promise<void> => { await put('repo', [S.repo as Json])(r); await put('commit_ref', [S.commit_ref as Json])(r); };
+  const git = await unseenBen([h(), fake('git', { units: ['local/other'] }).step], commits);
+  assert.deepEqual([git.live, git.partial], [KEPT, true]);
+  assert.ok(git.notice.includes(`git ${repo}: has history but was not planned`), git.notice);
+  assert.equal((await unseenBen([h(), fake('git', { units: [repo] }).step], commits)).partial, false);
+  assert.equal((await unseenBen([h(), fake('git', { units: ['local/other'] }).step], put('repo', [S.repo as Json]))).partial, false, 'a repository known only from its server was never read by git');
+  const pulls = put('pull_request', [S.pull_request as Json]);
+  const ado = await unseenBen([h(), fake('ado', { units: ['project:proj1'] }).step], pulls);
+  assert.equal(ado.partial, true);
+  assert.ok(ado.notice.includes(`ado prs:${tail}: has history but was not planned`), ado.notice);
+  assert.equal((await unseenBen([h(), fake('ado', { units: [`prs:${tail}`] }).step], pulls)).partial, false);
+  const hub = put('pull_request', [{ ...S.pull_request, id: 'github/acme/web#1', repo: 'github/acme/web', src: { system: 'github' } }]);
+  assert.match((await unseenBen([h(), fake('github', { units: ['prs:Acme/Api'] }).step], hub)).notice, /github prs:acme\/web: has history but was not planned/);
+  assert.equal((await unseenBen([h(), fake('github', { units: ['prs:Acme/Web'] }).step], hub)).partial, false);
+  const tenants = put('directory', ['aaaa', 'BBBB'].map((t) => ({ ...S.directory, id: `entra:${t}`, src: { system: 'entra', tenant: t }, tenant_id: t })));
+  const entra = await unseenBen([h(), fake('entra', { units: ['aaaa'] }).step], tenants);
+  assert.match(entra.notice, /entra bbbb: has history but was not planned/);
+  assert.equal((await unseenBen([h(), fake('entra', { units: ['aaaa', 'bbbb'] }).step], tenants)).partial, false);
+  const issues = async (r: Run): Promise<void> => { await put('project', [S.project as Json])(r); await put('work_item', [S.work_item as Json])(r); };
+  assert.match((await unseenBen([h(), fake('jira', { units: ['catalog'] }).step], issues)).notice, /jira project:ST: has history but was not planned/);
+  assert.equal((await unseenBen([h(), fake('jira', { units: ['catalog', 'project:ST'] }).step], issues)).partial, false);
+});
+
+test('an incomplete identity cache still marks a person gone who became another one', async () => {
+  const r = rig(), policy = { ...POLICY, config: { domains: ['acme.example'] } };
+  await r.go([namers('n', { u: [{ system: 'git', name: 'A. Torres', email: 'atorres@acme.example' }, { system: 'git', name: 'Ben Okafor', email: 'ben@acme.example' }] })], { policy });
+  const identity = identityStore();
+  await r.go([namers('n', { u: [{ system: 'git', name: 'A. Torres', email: 'atorres@acme.example' }, { system: 'tracker', name: 'Zed Other', id: 'z' }] })], { policy, identity });
+  await r.go([namers('n', { u: [{ system: 'directory', name: 'Zed Other', email: 'atorres@acme.example', id: 'z' }] })], { policy, identity });
+  assert.deepEqual(r.rows('person').filter((p) => p.gone === undefined).map((p) => p.id).sort(), ['person:ben-okafor', 'person:zed-other']);
 });
 
 test('an observation with nothing to tell people apart is the unattributed person, written once', async () => {

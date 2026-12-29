@@ -23,7 +23,7 @@ test('plan: one unit per project and one per readable repository; the disabled r
   assert.deepEqual(units.map((u) => u.id), ['project:platform', 'prs:platform/acme-api', 'prs:platform/acme-batch', 'prs:platform/acme-web']);
   assert.deepEqual((await make(w, { projects: ['nothing'] }).plan(ctxFor())).map((u) => u.id), []);
   assert.equal(make(w).id, 'ado');
-  assert.deepEqual([...make(w).kinds], ['project', 'repo', 'pipeline', 'pull_request', 'edge']);
+  assert.deepEqual([...make(w).kinds], ['project', 'repo', 'pipeline', 'pipeline_run', 'pull_request', 'edge']);
 });
 
 test('project load: project, repositories (disabled flag, branches, policies, pipelines), pipelines (repo, yaml, triggers, runs); every draft validates; the count reconciles', async () => {
@@ -33,7 +33,7 @@ test('project load: project, repositories (disabled flag, branches, policies, pi
   assert.equal(run.complete, true);
   assert.equal(run.expected, 9);
   assert.equal(run.fetched, 9);
-  assert.deepEqual(sink.kinds(), ['pipeline', 'project', 'repo']);
+  assert.deepEqual(sink.kinds(), ['pipeline', 'pipeline_run', 'project', 'repo']);
   allValid(sink);
   assert.deepEqual(sink.rows('project').map((r) => r.id), ['azure-devops:acme/platform']);
   const repos = sink.rows('repo');
@@ -298,6 +298,26 @@ test('a repository with no default branch is empty: no branch statistics are ask
   const sink = memorySink();
   await make(w, { definitions: false }).load({ id: 'project:platform', label: 'x' }, sink, ctxFor());
   assert.equal(w.calls.some((u) => /stats\/branches/.test(u)), false);
+});
+
+test('an empty repository is a warning, not an error: one gap open item names it, its row is written, the load stays complete and nothing is marked partial', async () => {
+  const w = adoWorld();
+  const EMPTY = { id: '00000000-0000-4000-8000-000000000000', name: 'acme-empty', project: { name: 'platform' }, size: 0, isDisabled: false };
+  const OFF = { id: '00000000-0000-4000-8000-000000000001', name: 'acme-off', project: { name: 'platform' }, isDisabled: true };
+  const LIVE = { id: '985b045f-3471-4112-afd3-f20aa213a25a', name: 'acme-api', project: { name: 'platform' }, defaultBranch: 'refs/heads/main' };
+  w.override((u) => (/_apis\/git\/repositories$/.test(u.pathname) ? { count: 3, value: [EMPTY, OFF, LIVE] } : undefined));
+  const sink = memorySink();
+  const run = await make(w, { definitions: false }).load({ id: 'project:platform', label: 'x' }, sink, ctxFor());
+  assert.deepEqual(run.errors, []);
+  assert.deepEqual(run.excluded, []);
+  assert.deepEqual(run.openItems, [{ class: 'gap', subject: REPO('acme-empty'), text: 'The Azure DevOps repository has no branch, so nothing of its code can be read: nobody has pushed a branch to it (it may hold tags).', needs: 'A first push of a branch, or the removal of the repository when nobody uses it' }]);
+  assert.equal(run.complete, true, 'a warning does not make the load partial');
+  assert.equal(run.fetched, run.expected);
+  allValid(sink);
+  const row = sink.rows('repo').find((r) => r.id === REPO('acme-empty'))!;
+  assert.deepEqual([row.disabled, row.default_branch, row.branches], [false, undefined, undefined]);
+  assert.equal(w.calls.some((u) => /00000000-0000-4000-8000-00000000000[01]\/stats\/branches/.test(u)), false, 'no branch statistics are asked for the empty or the disabled repository');
+  assert.equal(w.calls.some((u) => /985b045f-3471-4112-afd3-f20aa213a25a\/stats\/branches/.test(u)), true, 'a repository with a default branch is still asked');
 });
 
 test('pull requests are read several at a time, and the rows come out the same as one at a time', async () => {

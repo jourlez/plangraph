@@ -1,6 +1,6 @@
 // Safe reassignment: whatif (dry run), proposeMove (minimal repair search), relieve (fewest moves to bring one cell under cap), renderWhatif and renderRelieve (token-lean text).
 // Pure functions over the model; nothing is mutated. Handoff rule: sprint[c] >= sprint[p] + (owner[c] !== owner[p] ? 1 : 0).
-// Extra reason codes beyond the contract spec: OUT_OF_RANGE (sprint outside first_sprint..end_sprint), NO_REPAIR (proposeMove only).
+// Extra reason codes beyond the contract spec: OUT_OF_RANGE (sprint outside first_sprint..the later of end_sprint and the last placed sprint), NO_REPAIR (proposeMove only).
 // CAPACITY is a NEW violation only (as lib/verify.ts counts them): the target cell ends over its capacity AND the move added load to it, so a
 // 0-SP ticket may move into a cell that is already over capacity (its load and its verify violation are unchanged).
 // Gate and slot (0.5.0): BLOCKED (the moved ticket has an open held_by item or a verdict other than READY: a warning, a stop under opts.strict;
@@ -113,7 +113,7 @@ function range(model: Model, opts: { allowOverflow?: boolean; overflowLimit?: nu
   const cfg = model.config || {};
   const first = cfg.first_sprint ?? 1;
   let used = 0; for (const p of (model.sched as SchedView).values()) if (p.sprint > used) used = p.sprint; // schedule rows are read as placed slots: a null owner or sprint is compared and printed as before (unchecked, pre-existing)
-  const end = cfg.end_sprint ?? used;
+  const end = Math.max(cfg.end_sprint ?? 0, used); // the later of the configured end and the last placed sprint, as forecast does (src/commands/analysis.ts): a ticket already placed past end_sprint is inside the range it is judged by
   return { first, end, max: opts.allowOverflow ? end + (opts.overflowLimit ?? 12) : end };
 }
 
@@ -405,7 +405,7 @@ export function applyMoves(sched: ReadonlyMap<string, Placement>, moves: Readonl
 // ---- relieve: the smallest valid set of single-ticket moves that brings one person's load in one sprint to <= cap. ----
 // Move space: only the tickets of that cell (owner PERSON, sprint N) move, each once, to one slot: the same owner in a later sprint (always),
 // an earlier sprint (opts.allowEarlier), another person (opts.allowOwnerChange; in sprint N or later, earlier too with allowEarlier); every
-// sprint in first_sprint..end_sprint (as whatif). Frozen tickets never move (closed statuses, frozen_statuses as whatif reads them, an sp:
+// sprint in the range whatif judges by. Frozen tickets never move (closed statuses, frozen_statuses as whatif reads them, an sp:
 // task with impl_status done, a sprint below frozen_before_sprint). A set is valid when, all moves applied together: the cell ends <= cap;
 // every link with a moved ticket at either end (other end a placed ticket of the plan) satisfies the strict handoff rule (as whatif's
 // PRODUCER_LATE / CONSUMER_EARLY, which also refuse a link that was already broken); every cell that gained load ends <= its owner's cap
@@ -583,7 +583,7 @@ export function relieve(model: Model, { person, sprint }: { person: string; spri
 // ---- findSlots: every (owner, sprint) slot one ticket may move to with NO violation anywhere (`plangraph try KEY --find`, read-only). ----
 // Slot space (relieve's move space for one ticket): the same owner in every later sprint (always); an earlier sprint with opts.allowEarlier;
 // every other person (an owner or a caps person) with opts.allowOwnerChange, in the current sprint or later (earlier too with both);
-// sprints first_sprint..end_sprint; --slip is implied. A slot is VALID when whatif() says ok (a STARTED warning keeps it valid, marked warn;
+// sprints in the range whatif judges by; --slip is implied. A slot is VALID when whatif() says ok (a STARTED warning keeps it valid, marked warn;
 // opts.strict turns it into a stop) and, applied to a copy, verifyPlan finds nothing it did not already find (every violation after was
 // there before; a CAPACITY cell may only get lighter): an internal error otherwise. Ranked by slip |to sprint - current sprint|, then the
 // same owner first, then the least load on the target cell, then owner name, then sprint. At most FIND_MAX slots are tried (searchComplete

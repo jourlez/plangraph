@@ -127,7 +127,7 @@ function plain(v: unknown): unknown {
   return typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? v : undefined;
 }
 
-const byTime = (a: Rec, b: Rec): number => {
+export const byTime = (a: Rec, b: Rec): number => {
   const x = iso(a.created) ?? '', y = iso(b.created) ?? '';
   if (x !== y) return x < y ? -1 : 1;
   const i = Number(a.id), j = Number(b.id);
@@ -154,7 +154,7 @@ export function supersedesEdge(newKey: string, oldKey: string, env: MapEnv): His
 }
 
 // ---------------------------------------------------------------- one issue
-function derive(changelog: Rec[], created: string | undefined, resolved: string | undefined, statusCat: ReadonlyMap<string, string>): { derived: Rec; statusSince: string | undefined } {
+export function derive(changelog: Rec[], created: string | undefined, resolved: string | undefined, statusCat: ReadonlyMap<string, string>): { derived: Rec; statusSince: string | undefined } {
   const moves: { at: string; from: string; to: string }[] = [];
   for (const h of changelog) {
     const at = iso(h.created);

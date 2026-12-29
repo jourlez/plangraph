@@ -14,7 +14,7 @@ import { trackerSprints } from '../../lib/sprint-history.ts';
 import { newestObs, newestPerTicket, sprintWindowsOf, sysName } from './tracker-obs.ts';
 import { scopeFacts } from './analysis.ts';
 import { MAX_DATA, modelFromDb, needBrain, usage } from './shared.ts';
-import { derivedSprints } from './history-derive.ts';
+import { derivedSprints, heldApart } from './history-derive.ts';
 import { lagText, trackerLag } from './sync.ts';
 import type { ModuleForecastInput } from '../../lib/module-forecast.ts';
 import type { Model } from '../../lib/model.ts';
@@ -60,16 +60,20 @@ export function progressRows(ctx: Ctx, model: Model = modelFromDb(ctx)): Progres
   return { rows, modules: links.ids, model, problem: links.problem };
 }
 
-/** The points per finished sprint the forecasts resample: history.jsonl rows with actuals, plus the sprints the tracker cache and the flow events can derive that it lacks. */
-export function projectPace(ctx: Ctx): { done: number[]; lastDone: number | null } {
+/** The points per finished sprint the forecasts resample: history.jsonl rows with actuals, plus the sprints the tracker cache and the flow events can derive that it lacks.
+ *  Only sprints of the plan's own numbering are derived (derivedSprints); `apart` is the line that names the tracker sprints left out, `held` the line about history.jsonl rows numbered
+ *  apart, which are counted (null: none). `own` is the finished tracker sprints that are the plan's, `lastOwn` the last finished sprint of its numbering (`lastDone` may be a held row). */
+export function projectPace(ctx: Ctx): { done: number[]; lastDone: number | null; apart: string | null; held: string | null; own: ReadonlySet<number>; lastOwn: number | null } {
   const bySprint = new Map<number, number>();
   try {
     const f = path.join(ctx.dir, 'history.jsonl');
     if (fs.existsSync(f)) for (const r of assessHistory(parseHistory(readCapped(f, MAX_DATA)).records, ctx.config()).records) bySprint.set(r.sprint, r.done);
   } catch { /* a damaged history is reported by forecast itself */ }
-  try { for (const f of derivedSprints(ctx, undefined).facts) if (!bySprint.has(f.sprint)) bySprint.set(f.sprint, f.done); } catch { /* no cache, no plan data: no derived sprint */ }
+  const kept = heldApart(ctx, [...bySprint.keys()]), foreign = new Set(kept.other);
+  let apart: string | null = null, own: ReadonlySet<number> = new Set();
+  try { const d = derivedSprints(ctx, undefined); apart = d.apart; own = d.own; for (const f of d.facts) if (!bySprint.has(f.sprint)) bySprint.set(f.sprint, f.done); } catch { /* no cache, no plan data: no derived sprint */ }
   const sorted = [...bySprint].sort((a, b) => a[0] - b[0]);
-  return { done: sorted.map((e) => e[1]), lastDone: sorted.length ? (sorted[sorted.length - 1] as [number, number])[0] : null };
+  return { done: sorted.map((e) => e[1]), lastDone: sorted.at(-1)?.[0] ?? null, apart, held: kept.line, own, lastOwn: sorted.filter((e) => !foreign.has(e[0])).at(-1)?.[0] ?? null };
 }
 
 /** The delivered median against the heaviest planned sprint still to come (open points per sprint after the last finished one); null when either side is missing. Built on projectPace and paceGapOf. */
@@ -82,8 +86,8 @@ export function paceGap(ctx: Ctx, rows: readonly ProgressTicket[] = progressRows
 /** `check --pace`: the delivered median against the heaviest planned sprint, with the 20 percent warning of the forecast. */
 export function paceView(ctx: Ctx): number {
   const pace = projectPace(ctx), g = paceGap(ctx), out = ctx.io.out;
-  if (!pace.done.length) { out('no finished sprint is recorded: there is no delivered pace to compare the plan with (plangraph record history --write)'); ctx.io.data?.({ pace: null }, { next: [] }); return 0; }
-  if (g === null) { out(`no open points are planned after the last finished sprint, or the delivered median is zero (${pace.done.length} finished sprint${pace.done.length === 1 ? '' : 's'})`); ctx.io.data?.({ pace: null }, { next: [] }); return 0; }
+  if (!pace.done.length) { out('no finished sprint is recorded: there is no delivered pace to compare the plan with (plangraph record history --write)'); if (pace.apart) out(pace.apart); ctx.io.data?.({ pace: null }, { next: [] }); return 0; }
+  if (g === null) { out(`no open points are planned after the last finished sprint, or the delivered median is zero (${pace.done.length} finished sprint${pace.done.length === 1 ? '' : 's'})`); if (pace.held) out(pace.held); /* a held row is after the schedule's last sprint, so nothing is planned after it: always this branch */ ctx.io.data?.({ pace: null }, { next: [] }); return 0; }
   const num = (x: number): string => String(Math.round(x * 10) / 10);
   out(`planned up to ${num(g.planned_max)} per sprint (S${peak(ctx, pace.lastDone)}) against delivered median ${num(g.delivered_median)} over ${g.sprints} finished sprint${g.sprints === 1 ? '' : 's'}: ratio ${num(g.ratio)}`);
   const warn = g.ratio > 1.2;
@@ -124,7 +128,7 @@ export async function modulesView(ctx: Ctx, o: { limit?: number }): Promise<numb
 }
 
 /** What `forecast --by module` and the card's finish range resample: open points per module, points closed per sprint per module (the tracker cache joined to the
- *  module links through the xref), the project pace and the measured scope growth. `unmapped` is the open points no module holds (they are in no module's ETA). */
+ *  module links through the xref; only the finished sprints of the plan's own numbering, and none when the project has no finished sprint), the project pace and the measured scope growth. `unmapped` is the open points no module holds (they are in no module's ETA). */
 export function moduleForecastFacts(ctx: Ctx, seed = 1, got: ProgressRows = progressRows(ctx)): { input: ModuleForecastInput; problem: ProgressRows['problem']; unmapped: number } {
   const p = progressByModule(got.rows), pace = projectPace(ctx);
   const remaining = new Map(p.modules.filter((m) => m.openPts > 0).map((m) => [m.module, m.openPts] as const));
@@ -133,6 +137,6 @@ export function moduleForecastFacts(ctx: Ctx, seed = 1, got: ProgressRows = prog
   const fields = new Map<string, Row[]>();
   for (const o of newestPerTicket(newestObs(ctx))) { const m = sysName(o.sys) === 'jira' ? moduleOf.get(keyOf.get(o.xid) ?? '') : undefined; if (m) fields.set(m, [...(fields.get(m) ?? []), o.fields]); }
   const closed = closedStatuses(ctx.config()), rows: Array<{ sprint: number; module: string; pts: number }> = [];
-  for (const [module, f] of fields) for (const s of trackerSprints(f, closed, undefined, sprintWindowsOf(ctx)).sprints.values()) rows.push({ sprint: s.sprint, module, pts: s.done });
-  return { input: { remaining, throughput: moduleThroughput(rows, pace.lastDone ?? undefined), projectPace: pace.done, growth: scopeFacts(ctx).growth, lastDone: pace.lastDone, seed }, problem: got.problem, unmapped: p.unmapped?.openPts ?? 0 };
+  if (pace.done.length) for (const [module, f] of fields) for (const s of trackerSprints(f, closed, undefined, sprintWindowsOf(ctx)).sprints.values()) if (pace.own.has(s.sprint)) rows.push({ sprint: s.sprint, module, pts: s.done });
+  return { input: { remaining, throughput: moduleThroughput(rows, pace.lastOwn ?? undefined), projectPace: pace.done, growth: scopeFacts(ctx).growth, lastDone: pace.lastDone, seed }, problem: got.problem, unmapped: p.unmapped?.openPts ?? 0 };
 }

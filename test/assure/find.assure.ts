@@ -3,7 +3,7 @@
 // The specified rule (docs/CONTRACT.md "Find"), stated here once, written from the contract and not from the library:
 //   slot space of KEY (current owner O, sprint C): O in every sprint C+1..end; with allowEarlier O in first..C-1; with allowOwnerChange every
 //   other person (an owner in the schedule or a caps key other than default) in C..end (first..end with allowEarlier). first = first_sprint
-//   ?? 1, end = end_sprint ?? the last sprint used. A slot is VALID when the clean-room whatif oracle (whatif.assure.ts oracleMove) says YES
+//   ?? 1, end = the later of end_sprint and the last sprint used. A slot is VALID when the clean-room whatif oracle (whatif.assure.ts oracleMove) says YES
 //   for {key, to, sprint} (a STARTED warning alone keeps it valid; strict makes it a stop) AND, applied to a copy, the multiset of oracle
 //   violations after is contained in the one before. Ranking: |to sprint - C|, then the same owner first, then the load of the target cell
 //   (before the move), then owner name, then sprint. The library's ordered list of valid slots equals the brute force's, its counts
@@ -37,7 +37,7 @@ const spOf = (t: OTicket | undefined): number => (t && typeof t.sp === 'number' 
 export function oracleFind(inst: Instance, key: string, flags: FindFlags, strict: boolean): { tried: number; valid: FoundSlot[] } {
   const cur = inst.sched.get(key) as Placement, cfg = inst.config || {};
   let used = 0; for (const p of inst.sched.values()) if (p.sprint > used) used = p.sprint;
-  const first = cfg.first_sprint ?? 1, end = cfg.end_sprint ?? used;
+  const first = cfg.first_sprint ?? 1, end = Math.max(cfg.end_sprint ?? 0, used); // the later of the configured end and the last sprint used
   const space: Placement[] = [];
   for (let s = cur.sprint + 1; s <= end; s++) space.push({ owner: cur.owner, sprint: s });
   if (flags.allowEarlier) for (let s = first; s < cur.sprint; s++) space.push({ owner: cur.owner, sprint: s });

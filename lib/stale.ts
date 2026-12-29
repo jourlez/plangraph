@@ -1,6 +1,7 @@
 // Incremental re-audit: which audited tickets no longer match their inputs. Pure core (IO is injected through `deps`), see docs/STALE.md.
 // Contract: computeStale(...) lists EXACTLY the tickets a full from-scratch re-derivation would list (proved by test/stale.test.ts).
 import crypto from 'node:crypto';
+import { withoutSlotLines } from './plan-slots.ts';
 import { checkRef, checkRepoPath, compileHeading, makeGit } from './gitsafe.ts';
 import { oneLine } from './sanitize.ts';
 import type { Model, PlanRecord } from './model.ts';
@@ -112,11 +113,12 @@ export function normalizePlanText(t: unknown): string {
 }
 
 // The section of a plan file for task `id` (suffix .pN stripped), from its heading to the next heading of the same shape.
-export function planSection(text: string, id: unknown, heading: string = DEFAULT_HEADING): string | null {
+export function planSection(text: string, id: unknown, heading: string = DEFAULT_HEADING): string | null { const at = sectionSpan(text, id, heading); return at && text.slice(...at); }
+function sectionSpan(text: string, id: unknown, heading: string): [number, number] | null {
   const base = String(id).replace(/\.p\d+$/, '');
   const h = compileHeading(heading); const hit = h.find(text, base); if (!hit) return null;
   const rest = text.slice(hit.end); const n = h.nextIndex(rest);
-  return text.slice(hit.start, hit.end + (n < 0 ? rest.length : n));
+  return [hit.start, hit.end + (n < 0 ? rest.length : n)];
 }
 
 export const resolveRef = (config: { default_ref?: unknown } | null | undefined, flag?: string | null): string => checkRef(flag || (config && config.default_ref) || 'HEAD');
@@ -130,7 +132,13 @@ export function fingerprintTicket(row: RefsRow, deps: StaleDeps, opts: StaleOpts
   const plans = (row.plans || []).map((p) => {
     const raw = deps.normalizedPlanText ? deps.normalizedPlanText(opts.ref, p.plan) : (() => { const t = deps.readPlanText(opts.ref, p.plan); return t == null ? t : normalizePlanText(t); })();
     let fp: string;
-    if (raw == null) fp = 'nofile'; else { const sec = planSection(raw, p.task, heading); fp = sec == null ? 'nosection' : sha(heading + '\0' + normalizePlanText(sec)); }
+    // The Assignee and Sprint lines of a task are a copy of the schedule, not part of what the task is: the fingerprint leaves them out, so a move never makes a task stale. A stamp taken
+    // before this rule (over the whole section) stays valid for as long as the section is the same.
+    if (raw == null) fp = 'nofile';
+    else {
+      const at = sectionSpan(raw, p.task, heading), whole = at && sha(heading + '\0' + normalizePlanText(raw.slice(...at)));
+      fp = at === null ? 'nosection' : whole === p.fp ? whole as string : sha(heading + '\0' + normalizePlanText(withoutSlotLines(raw, ...at))); // whole is set with at
+    }
     return { ...p, fp };
   });
   const paths = Object.keys(row.files || {}).sort(lt);
