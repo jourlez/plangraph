@@ -8,7 +8,7 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ### Added
 
-- `conformance.titles.verbs_except`: ticket keys the verb rule does not judge, so it can be switched on for new tickets without renaming old ones.
+- `conformance.titles.except`: ticket keys no title rule judges, so the rules can be switched on for new tickets without renaming old ones.
 
 ### Fixed
 
