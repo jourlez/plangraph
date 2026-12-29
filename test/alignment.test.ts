@@ -124,6 +124,13 @@ test('README and the docs name only registered commands in their command lines',
   }
 });
 
+test('the command table of docs/HANDOFF.md has one row for every command word of the registry, and its heading has the count', () => {
+  const doc = read('docs/HANDOFF.md'), at = doc.indexOf('\nCommands ('), table = doc.slice(at, doc.indexOf('\nWhat these forms do', at));
+  const rows = [...table.matchAll(/^\| `([a-z-]+)[^`]*` \|/gm)].map((m) => m[1] as string);
+  assert.deepEqual([...rows].sort(), [...TOP].sort());
+  assert.equal(/^\nCommands \((\d+) words;/.exec(table)?.[1], String(TOP.size));
+});
+
 test('no two skill descriptions share a six-word phrase', () => {
   const words = (n: string): string[] => /^description: (.*)$/m.exec(read(`skills/${n}/SKILL.md`))?.[1]?.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean) ?? [];
   const grams = new Map<string, string>();
