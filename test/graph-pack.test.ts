@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { initGraphRepo, commitGraph, packGraph, graphObjects, PACK_LOOSE, PACK_PACKS } from '../lib/workspace.ts';
 
 const made: string[] = [];
@@ -180,4 +180,26 @@ test('a git gc that leaves the packs at the limit is not run again for a day; on
   assert.equal(fs.existsSync(mark), false);
   assert.equal(fsck(dir), '');
   assert.equal(git(dir, 'status', '--porcelain'), '');
+});
+
+test('the temp files of a killed packing go after an hour; a fresh one, another name and a link stay', async () => {
+  const dir = graph(), pack = path.join(dir, '.git', 'objects', 'pack');
+  write(dir, 3);
+  const list = (): string[] => fs.readdirSync(pack).sort(), age = (f: string): void => { const at = new Date(Date.now() - 2 * 3_600_000); fs.utimesSync(path.join(pack, f), at, at); };
+  // a real one: git writes a pack it reads from a pipe, and is killed half way
+  const child = spawn('git', ['index-pack', '--stdin'], { cwd: dir, env: { ...process.env, ...ISO }, stdio: ['pipe', 'ignore', 'ignore'] }), gone = new Promise((resolve) => { child.once('close', resolve); });
+  child.stdin.on('error', () => {});
+  child.stdin.write(Buffer.concat([Buffer.from('PACK'), Buffer.from([0, 0, 0, 2, 0, 0, 0, 9])]));
+  for (const end = Date.now() + 20_000; list().length === 0 && Date.now() < end;) await new Promise((r) => { setTimeout(r, 20); });
+  child.kill('SIGKILL'); await gone;
+  const [left] = list();
+  assert.match(left ?? '', /^tmp_pack_[A-Za-z0-9]{6}$/, 'the name git gives it');
+  assert.equal(packGraph(dir, ISO), null);
+  assert.deepEqual(list(), [left], 'a fresh one may belong to a running git');
+  for (const f of ['tmp_idx_aB3dE6', 'tmp_rev_aB3dE6', 'tmp_mine_aB3dE6', 'tmp_pack_aB3dE6.keep', 'tmp_pack_toolong1']) fs.writeFileSync(path.join(pack, f), 'x');
+  fs.mkdirSync(path.join(pack, 'tmp_pack_folder'));
+  for (const f of list()) age(f);
+  assert.equal(packGraph(dir, ISO), null, 'under the limits: nothing to pack, and the sweep is not a packing');
+  assert.deepEqual(list(), ['tmp_mine_aB3dE6', 'tmp_pack_aB3dE6.keep', 'tmp_pack_folder', 'tmp_pack_toolong1']);
+  assert.equal(fsck(dir), '');
 });

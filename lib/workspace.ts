@@ -108,6 +108,16 @@ export function graphObjects(dir: string): { loose: number; packs: number } | nu
   return { loose, packs: names(path.join(obj, 'pack')).filter((f) => f.endsWith('.pack')).length };
 }
 
+/** What git names a file of a pack it is still writing (`tmp_pack_`, `tmp_idx_` and the like, then six characters). */
+const PACK_TEMP = /^tmp_(?:pack|idx|rev|mtimes|bitmap)_[A-Za-z0-9]{6}$/;
+/** Removes the temp files a killed packing left in objects/pack: they can be as large as the batch, and only `git gc` would remove them, after two weeks. No command here runs git
+ * for an hour, so an older one in this private repository has no writer (dropStaleLock: a regular file only, by name and age). One that cannot be removed is left. */
+function dropPackTemps(obj: string): void {
+  const dir = path.join(obj, 'pack');
+  if (lstat(dir)?.isDirectory() !== true) return;
+  for (const f of names(dir)) if (PACK_TEMP.test(f)) try { dropStaleLock(path.join(dir, f)); } catch { /* the next run tries again */ }
+}
+
 export interface GraphPack { how: 'pack' | 'gc'; loose: number; packs: number; packed: number }
 export interface PackOptions { loose?: number; packs?: number; batchObjects?: number; batchBytes?: number; say?: (found: { loose: number; packs: number; how: 'pack' | 'gc' }) => void }
 /** Keeps the object store of the graph's own repository bounded. Under `loose` loose objects and under `packs` packs: nothing, null. From `loose` loose objects on: one batch
@@ -116,13 +126,14 @@ export interface PackOptions { loose?: number; packs?: number; batchObjects?: nu
  * A batch ends at `batchObjects` objects or `batchBytes` of loose files, so a run is short and the next writing command takes the next batch. The commits go into the batch
  * that takes the last of the files: git lists the unpacked files of a commit only while the commit itself is not in a pack. Else, from `packs` packs on:
  * `git gc` makes one pack of all (git's own collection: it also drops unreachable objects older than two weeks). Neither removes anything a commit, the index or the reflog
- * names. A `git gc` that leaves the packs at the limit, or fails, is not run again for a day (GC_WAIT_MS). `say` is called before the slow part, with what was found. null when `dir` is not a workspace graph, nothing was to do, or git cannot list the objects. Throws what
+ * names. First, whatever the counts, the temp files of a packing killed more than an hour ago are removed (dropPackTemps). A `git gc` that leaves the packs at the limit, or fails, is not run again for a day (GC_WAIT_MS). `say` is called before the slow part, with what was found. null when `dir` is not a workspace graph, nothing was to do, or git cannot list the objects. Throws what
  * git throws while it packs: the caller decides. */
 export function packGraph(dir: string, env: Env = process.env, opts: PackOptions = {}): GraphPack | null {
   const found = graphObjects(dir);
   if (found === null) return null;
   const { loose = PACK_LOOSE, packs = PACK_PACKS, batchObjects = PACK_BATCH_OBJECTS, batchBytes = PACK_BATCH_BYTES } = opts;
   const pin = pinned(dir, env), obj = path.join(dir, '.git', 'objects'), git = (args: string[], input?: string): string => gitBytes(dir, args, { env: pin, timeoutMs: GIT_MS, ...(input === undefined ? {} : { input }) }).toString('utf8');
+  dropPackTemps(obj);
   if (found.loose >= loose) {
     const batch: string[] = [], commits: string[] = [];
     let bytes = 0, full = false, listed = '';
