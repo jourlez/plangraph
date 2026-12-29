@@ -16,6 +16,7 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 - `ingest source` waits at most 60 minutes for another run, then exits 4 and names the lock file. Before, a lock left by a run whose process id another program had since taken was waited on for ever.
 - `ingest plan` reads a plan again after `record link plan` linked one of its tickets to a second plan document. Before, it was refused as two files with one key slug. Two files that give one key slug are still refused.
 - `record split`, `record retitle` and `check --conformance` take the plan document of a ticket that is linked to a second one from the ticket's own entry (the file whose name makes its key), not from the first entry. Before, they could rewrite or count the linked plan.
+- `ingest plan` of a graph with flow events no longer stops with `the index is stale` on a plan that marks a task removed, cancelled or parked, or brings one back, after that plan or an earlier one of the folder changed the text.
 
 ## [4.7.0] - 2026-12-28
 
