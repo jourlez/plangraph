@@ -19,7 +19,7 @@ import { UNATTRIBUTED } from './identity-store.ts';
 import type { IdentityStore } from './identity-store.ts';
 import { aggregate, insightDraft, openItemRow, personRow, readOpenItems, reconcileOf, scrubber, sourceRunInput, sourceRunRow, unattributedRow } from './insight-rows.ts';
 import type { Aggregate, Origin, UnitRun } from './insight-rows.ts';
-import { applyRenames } from './rewrite.ts';
+import { applyRenames, namedPeople } from './rewrite.ts';
 import { unplanned } from './unplanned.ts';
 
 /** A source ready to run: built from config and trust by the caller. */
@@ -207,7 +207,9 @@ export async function runIngest(input: IngestInput): Promise<IngestResult> {
     partial = input.identity.incomplete(true, why.length === 0);
     if (partial) say(`identity: the local cache does not hold everybody the graph names, so nobody is marked gone for not being seen; \`plangraph ingest source all --full\` settles it when it reads everything. Not this time: ${why.slice(0, MAX_WHY).map((w) => oneLine(w, 120)).join('; ')}${why.length > MAX_WHY ? `; and ${why.length - MAX_WHY} more` : ''}`);
   }
-  const keep = new Set(persons.map((p) => p.id)), vanished = [...before].filter((id) => !keep.has(id) && (!partial || pass.renames.has(id)));
+  // a person this run did not see is not gone while a row still names them: a source keeps only a recent part of some records (deployments, pipeline runs), which the graph keeps for good
+  const keep = new Set(persons.map((p) => p.id)), unseenPeople = partial ? new Set<string>() : new Set([...before].filter((id) => !keep.has(id) && !pass.renames.has(id)));
+  const named = namedPeople(ctx, unseenPeople), vanished = [...before].filter((id) => !keep.has(id) && (pass.renames.has(id) || (unseenPeople.has(id) && !named.has(id))));
   const gone = vanished.length > 0 ? await replace.markGone('person', vanished, at) : 0;
   const rewritten = await applyRenames(ctx, replace, pass.renames, at);
   if (put.added + put.changed + gone + rewritten.rows > 0) dataChanged = true;
