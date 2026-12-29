@@ -14,6 +14,7 @@ import { oracleViolations, cycleFacts } from './oracle.ts';
 import type { Instance, OEdge, OTicket, OViolation, Placement } from './oracle.ts';
 import { product, allGraphs, slots, keysOf, PEOPLE, bag } from './enum.ts';
 import type { Level } from './enum.ts';
+import { Slice } from './slices.ts';
 
 /** a violation of lib verifyPlan */
 export interface Violation { code: string; key: string; detail: string }
@@ -67,8 +68,8 @@ export const BOUNDS = {
 };
 export const SP = [0, 1, 2, 3, 1.5], CAPS = [0, 1, 2, 3, 5];
 
-// visit(inst, model) is called for every instance (the CLI property reuses the enumeration to pick strata).
-export function enumerate(lvl: Level, visit: Visit): Record<string, number> {
+// visit(inst, model) is called for every instance the slice takes, all of them by default (the CLI property reuses the enumeration to pick strata).
+export function enumerate(lvl: Level, visit: Visit, slice = new Slice()): Record<string, number> {
   const B = BOUNDS[lvl], counts: Record<string, number> = {};
   const tick = (fam: string): void => { counts[fam] = (counts[fam] || 0) + 1; };
   // graph x placement: HANDOFF, CYCLE, UNPLACED under every link set (self-links and a duplicated link included).
@@ -77,7 +78,7 @@ export function enumerate(lvl: Level, visit: Visit): Record<string, number> {
     for (const g of allGraphs(keys)) for (const dup of b.dup && g.length ? [false, true] : [false]) {
       const edges = edgesOf(g, dup), config = { caps: { default: 5 } };
       const model = buildModel({ tickets: ticketsOf(keys) as Ticket[], edges: edges as Edge[], config }); // oracle ticket types allow a junk sp the library tolerates
-      product(keys.map(() => sl), (ch) => { const inst = { tickets: ticketsOf(keys), edges, sched: toSched(keys, ch), config }; visit(inst, model); tick('graph'); });
+      product(keys.map(() => sl), (ch) => { const inst = { tickets: ticketsOf(keys), edges, sched: toSched(keys, ch), config }; visit(inst, model); tick('graph'); }, slice);
     }
   }
   // load: CAPACITY (exact boundary: caps 0..3 against sums of {0,1,2,3,1.5}) and MINLOAD, per-person caps and minimums.
@@ -89,7 +90,7 @@ export function enumerate(lvl: Level, visit: Visit): Record<string, number> {
       const config = { caps, ...(min ? { min_per_sprint: min } : {}) };
       product(keys.map(() => SP), (sps) => {
         const tickets = ticketsOf(keys, sps), model = buildModel({ tickets: tickets as Ticket[], edges: [], config }); // oracle ticket types allow a junk sp the library tolerates
-        product(keys.map(() => sl), (ch) => { const inst = { tickets, edges: [], sched: toSched(keys, ch), config, enforceMin: !!min }; visit(inst, model); tick('load'); });
+        product(keys.map(() => sl), (ch) => { const inst = { tickets, edges: [], sched: toSched(keys, ch), config, enforceMin: !!min }; visit(inst, model); tick('load'); }, slice);
       });
     });
   }
@@ -110,7 +111,7 @@ export function enumerate(lvl: Level, visit: Visit): Record<string, number> {
           const frozen = new Map<string, Placement>();
           keys.forEach((k, i) => { if (fz[i] === 1) frozen.set(k, { ...(sched.get(k) as Placement) }); if (fz[i] === 2) frozen.set(k, { owner: (sched.get(k) as Placement).owner, sprint: (sched.get(k) as Placement).sprint + 1 }); });
           visit({ tickets, edges: [], sched, config, frozen: frozen.size ? frozen : undefined }, model); tick('window');
-        });
+        }, slice);
       });
     });
   }
@@ -128,7 +129,7 @@ export function enumerate(lvl: Level, visit: Visit): Record<string, number> {
         product(keys.map(() => sl), (ch) => {
           const sched = toSched(keys, ch); if (ghost) sched.set('GHOST', ghost);
           visit({ tickets, edges, sched, config, enforceMin: em }, model); tick('mixed');
-        });
+        }, slice);
       });
     }
   }
@@ -149,6 +150,7 @@ export function enumerate(lvl: Level, visit: Visit): Record<string, number> {
         product(keys.map(() => sl), (ch) => {
           const sched = toSched(keys, ch);
           for (const fz of b.reduced ? [false] : [false, true]) {
+            if (!slice.take()) continue;
             visit({ tickets, edges, sched, config, frozen: fz ? new Map(keys.map((k): [string, Placement] => [k, { ...(sched.get(k) as Placement) }])) : undefined }, model); tick('frozen');
           }
         });
@@ -158,7 +160,10 @@ export function enumerate(lvl: Level, visit: Visit): Record<string, number> {
   return counts;
 }
 
-export function assureVerify(lvl: Level): { counts: Record<string, number>; total: number } {
-  const counts = enumerate(lvl, (inst, model) => { compareOne(inst, model); });
+/** The number of instances at the full bounds, checked by verify.test.ts whatever the number of slices. */
+export const FULL = { counts: { graph: 17803346, load: 7089460, window: 875520, mixed: 443520, frozen: 510976 }, total: 26722822 };
+
+export function assureVerify(lvl: Level, slice?: Slice): { counts: Record<string, number>; total: number } {
+  const counts = enumerate(lvl, (inst, model) => { compareOne(inst, model); }, slice);
   return { counts, total: Object.values(counts).reduce((a, b) => a + b, 0) };
 }

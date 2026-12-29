@@ -10,7 +10,8 @@ Goal: the best planning memory for AI coding agents. Hard rules, in priority ord
 6. **Determinism.** Same input gives byte-identical output. Sort with plain `<` comparison (not localeCompare). Seeded RNG only (`rng` from the fixtures file; copy the tiny function into lib if the module needs randomness).
 7. **Merge-friendly data.** Text files are JSONL, one record per line, sorted by primary key, canonical key order, `\n` endings, trailing newline.
 
-Exhaustive small-scope suite: `npm run assure` (minutes; `test/assure/`) checks `lib/verify`, `check` against `check --independent` agreement, `try` (`proposeMove`), `try --relieve`, merge, stale, ready (single and bulk), forecast gates and the canonical round trip against clean-room oracles on EVERY instance up to small bounds (each file's header states them; a reduced variant runs in every `npm test` run as `test/assure.test.ts`). It is exhaustive within those bounds, not a proof beyond them.
+Exhaustive small-scope suite: `npm run assure` (minutes; `test/assure/`) checks `lib/verify`, `check` against `check --independent` agreement, `try` (`proposeMove`), `try --relieve`, merge, stale, ready (single and bulk), forecast gates and the canonical round trip against clean-room oracles on EVERY instance up to small bounds (each file's header states them; a reduced variant runs in every `npm test` run as `test/assure.test.ts`). It is exhaustive within those bounds, not a proof beyond them. The long families run as slices in several processes (`test/assure/slices.ts`,
+`ASSURE_SLICES=N` overrides); each run checks that the slices took every instance once and that the full counts equal the pinned ones.
 
 CI (`.github/workflows/ci.yml`) runs parallel jobs so that no job is long: `unit` (ubuntu; every test file but the slow no-coverage group,
 with the coverage floors), `slow` (ubuntu with uv; smoke, then the solver, evals and icon tests, which reach no `lib/` or `src/` code the

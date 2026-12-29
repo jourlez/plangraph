@@ -34,6 +34,7 @@ import { oracleViolations, capFor, validPlacement, liveEdges, personsOf, isClose
 import type { Instance, OConfig, OTicket, Placement } from './oracle.ts';
 import { product, allGraphs, slots, keysOf, bag } from './enum.ts';
 import type { Level } from './enum.ts';
+import { Slice } from './slices.ts';
 import type { Model } from '../../lib/model.ts';
 
 /** a requested move: the ticket, the target owner name (as typed) and the target sprint */
@@ -233,7 +234,10 @@ export const BOUNDS: Record<Level, { verdict: VerdictBound[]; repair: Bound[] }>
   },
 };
 
-export function assureWhatif(lvl: Level, parts: Array<'verdict' | 'repair'> = ['verdict', 'repair']): { instances: number; requests: number; calls: number } {
+/** The number of instances at the full bounds, checked by whatif-verdict.test.ts and whatif-repair.test.ts whatever the number of slices. */
+export const FULL = { verdict: { instances: 375824, requests: 19353696, calls: 38707392 }, repair: { instances: 81088, requests: 2825856, calls: 9908640 } };
+
+export function assureWhatif(lvl: Level, parts: Array<'verdict' | 'repair'> = ['verdict', 'repair'], slice = new Slice()): { instances: number; requests: number; calls: number } {
   const B = BOUNDS[lvl], counts = { instances: 0, requests: 0, calls: 0 };
   // Verdict family: whatif YES/NO and reason codes on every request, plain and strict.
   for (const b of parts.includes('verdict') ? B.verdict : []) {
@@ -250,7 +254,7 @@ export function assureWhatif(lvl: Level, parts: Array<'verdict' | 'repair'> = ['
         const inst = { tickets, edges, sched, config }; model.sched = sched;
         counts.instances++;
         for (const key of reqKeys) for (const to of tos) for (const s of sprintReq) { counts.requests++; counts.calls += checkRequest(inst, model, { key, ...(to !== undefined ? { to } : {}), ...(s !== undefined ? { sprint: s } : {}) }); }
-      });
+      }, slice);
     });
   }
   // Repair family: suggestions and proposeMove under every flag combination, minimality and infeasibility by brute force.
@@ -268,7 +272,7 @@ export function assureWhatif(lvl: Level, parts: Array<'verdict' | 'repair'> = ['
         for (const key of keys) for (const to of tos) for (const s of sprintReq) {
           counts.requests++; counts.calls += checkRequest(inst, model, { key, ...(to !== undefined ? { to } : {}), ...(s !== undefined ? { sprint: s } : {}) }, { repairs: true, brute: true, strictToo: false });
         }
-      });
+      }, slice);
     });
   }
   return counts;
