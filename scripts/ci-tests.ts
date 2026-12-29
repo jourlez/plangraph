@@ -48,6 +48,12 @@ export const GROUP_NAMES: readonly GroupName[] = ['coverage', 'nocoverage', 'por
 const ROOT = path.join(import.meta.dirname, '..');
 const readText = (f: string): string => { try { return fs.readFileSync(path.join(ROOT, f), 'utf8'); } catch { return ''; } };
 
+/** Every test file of the repository but the full-bounds suite of test/assure; test/differential holds the brute-force oracle tests (Task 7C). */
+export function testFiles(root = ROOT): string[] {
+  const ls = (d: string): string[] => (fs.existsSync(path.join(root, d)) ? fs.readdirSync(path.join(root, d)) : []).filter((f) => /\.test\.(mjs|ts)$/.test(f)).map((f) => `${d}/${f}`);
+  return [...ls('test'), ...ls('test/differential')];
+}
+
 /** Splits test file paths (test/*.test.mjs or .ts) into the groups above; each list is sorted. */
 export function groups(files: string[], read: (f: string) => string = readText): Record<GroupName, string[]> {
   const s = [...files].sort();
@@ -95,10 +101,7 @@ if (import.meta.main) {
     console.error('usage: node scripts/ci-tests.ts coverage|nocoverage|portable|windows|windows-smoke|timing|nontiming|slow [--shard I/N [--overhead N]]');
     process.exit(2);
   }
-  const root = ROOT;
-  const ls = (d: string) => (fs.existsSync(path.join(root, d)) ? fs.readdirSync(path.join(root, d)) : []).filter((f) => /\.test\.(mjs|ts)$/.test(f)).map((f) => `${d}/${f}`);
-  const files = [...ls('test'), ...ls('test/differential')]; // test/differential/*.test.ts: the brute-force oracle tests (Task 7C)
-  let g = groups(files)[args[0] as GroupName]; // args[0] was checked against the group names above
+  let g = groups(testFiles())[args[0] as GroupName]; // args[0] was checked against the group names above
   if (shard) {
     const timings = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'test-timings.json'), 'utf8')) as Record<string, number>;
     try { g = shardOf(g, timings, Number(shard[1]), Number(shard[2]), overhead); } catch (e) { console.error((e as Error).message); process.exit(2); }

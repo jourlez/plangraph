@@ -47,9 +47,11 @@ test('a new test/*.test.ts file runs in npm test, in the CI coverage and portabl
   try {
     fs.mkdirSync(path.join(dir, 'scripts')); fs.mkdirSync(path.join(dir, 'test'));
     fs.copyFileSync(path.join(ROOT, 'scripts/ci-tests.ts'), path.join(dir, 'scripts/ci-tests.ts'));
+    for (const f of ['run-tests.ts', 'test-timings.json']) fs.copyFileSync(path.join(ROOT, 'scripts', f), path.join(dir, 'scripts', f));
     fs.copyFileSync(path.join(ROOT, 'package.json'), path.join(dir, 'package.json'));
     fs.writeFileSync(path.join(dir, 'test/zz-probe.test.ts'), "import test from 'node:test';\nconst answer: number = 42;\ntest('zz-probe ran as typescript', () => { if (answer !== 42) throw new Error('no'); });\n");
     fs.writeFileSync(path.join(dir, 'test/zz-old.test.mjs'), "import test from 'node:test';\ntest('zz-old ran as javascript', () => {});\n");
+    fs.writeFileSync(path.join(dir, 'test/zz-probe-timing.test.ts'), "import test from 'node:test';\ntest('zz-timing ran', () => {});\n");
     for (const g of ['coverage', 'portable']) {
       const r = spawnSync(process.execPath, ['scripts/ci-tests.ts', g], { cwd: dir, encoding: 'utf8' });
       assert.equal(r.status, 0, r.stderr);
@@ -62,14 +64,14 @@ test('a new test/*.test.ts file runs in npm test, in the CI coverage and portabl
     let r = spawnSync(process.execPath, ['--test', ...files], { cwd: dir, encoding: 'utf8', env: CLEAN_ENV });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.match(r.stdout, /zz-probe ran as typescript/);
-    // and `npm test` takes the groups from scripts/ci-tests.ts (an empty timing group makes node --test find files by itself: harmless here)
+    // and `npm test` takes the groups from scripts/ci-tests.ts
     const scripts = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).scripts;
-    assert.equal(scripts.test, 'node --test $(node scripts/ci-tests.ts nontiming) && node --test --test-concurrency=1 $(node scripts/ci-tests.ts timing)');
+    assert.equal(scripts.test, 'node scripts/run-tests.ts nontiming && node scripts/run-tests.ts --serial timing');
     // and `npm test` runs the non-timing files, then the timing files serially
-    if (IS_WINDOWS) return; // the package script uses $(...) command substitution, a POSIX shell feature; the groups it expands are the ones asserted above
+    if (IS_WINDOWS) return; // npm.cmd needs a shell there; the groups it runs are the ones asserted above
     r = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['test', '--ignore-scripts'], { cwd: dir, encoding: 'utf8', env: CLEAN_ENV });
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.match(r.stdout, /zz-probe ran as typescript/);
+    assert.match(r.stdout, /zz-probe ran as typescript[\s\S]*zz-timing ran/, 'both groups, the timing one last');
     assert.match(r.stdout, /zz-old ran as javascript/);
   } finally { rm(dir); }
   const ci = fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
