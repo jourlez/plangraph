@@ -3,8 +3,13 @@
 // loaded through the real sources, the real sink and the real index (test/helpers/history-acme-graph.ts).
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { main } from '../src/cli.ts';
-import { buildIndex, openIndex } from '../src/db.ts';
+import { buildIndex, INDEX_FILE, openIndex } from '../src/db.ts';
+import { FORMAT_VERSION, writeFormat } from '../lib/store.ts';
+import type { HistoryRowDraft } from '../lib/sources/port.ts';
 import { readHistory, writeHistoryRows } from '../lib/history/index.ts';
 import { validateRow } from '../lib/history/validate.ts';
 import { KINDS } from '../lib/history/kinds.ts';
@@ -187,4 +192,18 @@ test('rule 3, which pipelines are of the app: a live deployed_as edge or its nam
   writeHistoryRows(g.dir, 'resource', [{ ...bare(res), id: upper, name: 'PROD-Acme-Jobs' } as never], { seen });
   writeHistoryRows(g.dir, 'deployment', [{ ...bare(jobs), id: `${upper}@j`, resource: upper } as never], { seen });
   assert.deepEqual(look(upper), [['pipeline', 'acme-batch-deploy']]);
+});
+
+test('two resources whose names differ in letter case only: the exact spelling is answered, another one names both', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pg-app-case-'));
+  try {
+    writeFormat(dir, { format_version: FORMAT_VERSION, min_reader: FORMAT_VERSION, storage: 'entity' });
+    const app = (id: string, name: string): HistoryRowDraft => ({ v: 1, kind: 'resource', id, src: { system: 'azure' }, name, provider: 'azure', account: id.slice(6, 7), type: 'Microsoft.Web/sites', env: 'unknown' }) as unknown as HistoryRowDraft;
+    writeHistoryRows(dir, 'resource', [app('azure:a/Shop', 'Shop'), app('azure:b/shop', 'shop')], { seen: '2026-06-01T00:00:00.000Z' });
+    buildIndex({ dir });
+    using db = openIndex(path.join(dir, INDEX_FILE));
+    assert.deepEqual([deployments(db, 'Shop').resource, deployments(db, 'shop').resource], ['azure:a/Shop', 'azure:b/shop']);
+    assert.deepEqual([deployments(db, 'SHOP').found, deployments(db, 'SHOP').candidates], [false, ['azure:a/Shop', 'azure:b/shop']]);
+    assert.equal(deployments(db, 'AZURE:A/SHOP').resource, 'azure:a/Shop');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

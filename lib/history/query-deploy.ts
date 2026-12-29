@@ -98,13 +98,15 @@ function pipelinesOf(db: Db, ids: readonly string[], appName: string | null): st
   return [...out].sort();
 }
 
-/** The deployment history of one app: `idOrName` is a `resource` id or a name that one resource has. */
+/** The deployment history of one app: `idOrName` is a `resource` id or a name that one resource has, in any letter case (an exact spelling wins). */
 export function deployments(db: Db, idOrName: string, opts: { limit?: number } = {}): DeploymentsView {
   const limit = Math.max(1, clamp(opts.limit, 10, HARD.limit, 'limit'));
   const none = (candidates: string[] = []): DeploymentsView => ({ found: false, resource: null, candidates, name: null, app: false, total: 0, items: [], byOrigin: { pipeline: 0, manual: 0, unknown: 0 }, unreadable: [] });
   let row: Row | null = rowOf(db, 'resource', idOrName);
   if (!row) {
-    const named = db.all(`SELECT id FROM ${tableOf('resource')} WHERE name = ? ORDER BY id LIMIT 6`, idOrName) as Array<{ id: string }>;
+    // the exact spelling first, then any letter case (of the name, then of the id): Azure ignores the case of both
+    const ask = (where: string): Array<{ id: string }> => db.all(`SELECT id FROM ${tableOf('resource')} WHERE ${where} ORDER BY id LIMIT 6`, idOrName) as Array<{ id: string }>;
+    const named = ['name = ?', 'name = ? COLLATE NOCASE', 'id = ? COLLATE NOCASE'].reduce<Array<{ id: string }>>((got, where) => (got.length > 0 ? got : ask(where)), []);
     if (named.length > 1) return none(named.map((r) => r.id));
     row = named[0] ? rowOf(db, 'resource', named[0].id) : null;
   }

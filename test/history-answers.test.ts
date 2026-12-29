@@ -187,3 +187,8 @@ test('time: each answer on the acme graph in under one second', { skip: process.
     assert.ok(ms < 1000, `${argv.join(' ')} took ${Math.round(ms)} ms`);
   }
 });
+
+test('an app is found by its name or its id in any letter case, as a repository is', async () => {
+  const want = (await cli('trace', 'prod-acme-api', '--deployments')).out;
+  for (const same of ['PROD-Acme-API', API_APP.toUpperCase()]) assert.deepEqual((await cli('trace', same, '--deployments')).out, want, same);
+});
