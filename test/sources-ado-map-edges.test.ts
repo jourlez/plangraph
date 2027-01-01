@@ -159,7 +159,7 @@ test('threads skip deleted and system comments, are capped, and comments are cap
   assert.equal(m.pr.threads[0].comments[0].body, 'c'.repeat(10));
   assert.equal(m.pr.threads[0].comments[1].body, '');
   assert.equal(m.pr.comment_count, 5);
-  assert.deepEqual(m.pr.x, { 'ado.is_draft': true, 'ado.merge_status': 'conflicts', 'ado.threads_truncated': true, 'ado.commits_truncated': true });
+  assert.deepEqual(m.pr.x, { 'ado.comment_text_truncated': true, 'ado.description_truncated': true, 'ado.is_draft': true, 'ado.merge_status': 'conflicts', 'ado.threads_truncated': true, 'ado.commits_truncated': true });
   assert.deepEqual(m.pr.labels, ['a', 'b']);
   assert.deepEqual(m.pr.reviewers, [{ person: 'person:R', vote: 10 }, { person: 'person:S' }]);
   assert.equal(m.pr.description, 'long ');

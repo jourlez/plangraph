@@ -15,7 +15,7 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 ### Changed
 
 - A password or key is no longer stored as written: it is replaced by `[secret removed: <rule>]`, also where it is only repeated (tables, command lines and quoted literals are read), before a history row or a cached observation is written, and before a document's text is hashed or cut. Before, documents with one were reported and stored unchanged (docs/HISTORY.md, Secrets).
-- The development tools are updated: Biome 2.6.12, `@types/node` 26.6.12, knip 6.59.0, lefthook 2.3.3, TypeScript 7.1.2, and ShellCheck 0.12.0 in CI. The plugin still has no runtime dependency.
+- The development tools are updated: Biome 2.6.12, `@types/node` 26.6.12, knip 6.59.0, lefthook 2.3.3, TypeScript 7.1.2, and ShellCheck 0.12.0, uv 0.14.0 and Claude Code 2.1.358 in CI. The plugin still has no runtime dependency.
 
 ### Fixed
 
@@ -25,8 +25,11 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 - `docs/JIRA.md` names the scope `read:project:jira`, which the board list needs.
 - People are no longer merged wrongly by name. An initial agrees only when it comes before the surname (`A. Torres`; `Ana T` no longer agrees with `Ana Torres`), a role word is never that surname, and a name with a number (`Developer 6`) links nobody. An identity whose names look like more than one person is no longer linked by name and is listed as `identity-mixed:<key>`. To regroup an existing graph, run `plangraph ingest source all`, then `plangraph ingest source all --full`.
 - Secret removal: a long line of dashes or of blanks in a table no longer takes quadratic time.
-- Secret removal: Azure DevOps pull request descriptions and comments and pipeline definitions are cleared of secrets before they are cut, so a cut no longer leaves half a secret, and a stored cut is still listed.
+- Secret removal: Azure DevOps pull request descriptions and comments and pipeline definitions are cleared of secrets before they are cut, so a cut no longer leaves half a secret, and a cut text that removal makes shorter is still listed as cut.
 - `ingest infra` no longer stops with an internal error when a repository folder name holds no letter or digit, and `takeover` names such a repository `repo:self` instead of `repo:`.
+- `check` keeps its summary in the lines it prints when many problems are listed above it: errors first, then a count.
+- `maintain scrub` handles a cache file of any size, and a failed index rebuild no longer hides what was removed.
+- A removal marker no longer stays over ordinary words written where the removed value stood.
 - `maintain scrub` prints its summary first, so a long list of findings no longer cuts it off.
 - `maintain scrub --write` removes the index before it changes the first file, so a run that stops halfway leaves no index that still holds a value.
 

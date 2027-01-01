@@ -4,7 +4,7 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { redactRow, redactRows, redactText } from '../lib/secrets/redact.ts';
+import { keepRemoved, redactRow, redactRows, redactText } from '../lib/secrets/redact.ts';
 import { RULES } from '../lib/secrets/rules.ts';
 import { pullRequestCuts } from '../lib/sources/ado/cuts.ts';
 import { DEFAULT_CAPS, DEFAULT_KEYS, mapPullRequest } from '../lib/sources/ado/map.ts';
@@ -232,4 +232,91 @@ test('maintain scrub prints its summary first, and a long list is cut without lo
   assert.match(said.split('\n')[0] ?? '', /^scrub: \d+ secret\(s\) in 63 file\(s\); nothing written/);
   assert.match(said, /\n\.\.\. \d+ more \(-v prints all\)$/);
   assert.ok(said.split('\n').length <= 40 && !said.includes(PW), said);
+});
+
+test('check keeps its verdict in the lines it prints when many stored rows hold a secret', async () => {
+  const { root, graph } = await dirty();
+  fs.mkdirSync(path.join(graph, 'history/package'), { recursive: true });
+  for (let i = 0; i < 60; i++) {
+    const body = { v: 1, kind: 'package', id: `npm${i}:a`, src: { system: 'plangraph' }, ecosystem: `npm${i}`, name: 'a', feed: `Server=x;Password=${PW};`, first_seen: SEEN, seen: SEEN };
+    fs.writeFileSync(path.join(graph, `history/package/npm${i}.jsonl`), shardText([{ ...body, h: contentHash(body) }]));
+  }
+  assert.equal((await run(root, ['maintain', 'build'])).code, 0);
+  const r = await run(root, ['check']), said = r.out.join('\n'), lines = said.split('\n');
+  assert.ok(lines.length <= 40 && !said.includes(PW), said);
+  assert.match(said, /SECRET_IN_HISTORY/);
+  assert.match(said, /\n\.\.\. \d+ more above the summary \(plangraph check -v lists them\)\nscheduled \d+ of \d+ tickets/);
+  const all = (await run(root, ['check', '-v'])).out.join('\n');
+  assert.equal(all.match(/SECRET_IN_HISTORY/g)?.length, 61, all);
+});
+
+const cutCaps = { ...DEFAULT_CAPS, commentChars: 60, descriptionChars: 60 };
+const PR_ID = 'azure-devops/o/p/r#1';
+
+test('maintain scrub keeps a cut pull request comment and description listed as cut', async () => {
+  const { root, graph } = await dirty();
+  fs.writeFileSync(path.join(graph, 'config.json'), JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(graph, 'config.json'), 'utf8')), sources: { ado: { org: 'o', caps: { comment_chars: 60, description_chars: 60 } } } }));
+  // as an older version stored it: cut at 60 characters with the secret in the kept part
+  const long = mix(40), text = `Server=x;Password=${long}; ${'b'.repeat(80)}`.slice(0, 60);
+  const read = mapPullRequest({ org: 'o', project: 'p', repoName: 'r', pr: { pullRequestId: 1, title: 't', creationDate: '2026-11-20T10:00:00Z', status: 'active', description: 'x' }, threads: [{ id: 1, comments: [{ id: 1, commentType: 'text', content: 'x' }] }], commits: [], links: [], person: () => undefined, keys: DEFAULT_KEYS, caps: cutCaps } as never);
+  assert.ok(read);
+  const body = { ...JSON.parse(JSON.stringify(read.pr)), v: 1, id: PR_ID, repo: 'azure-devops/o/p/r', description: text, threads: [{ id: 1, comments: [{ id: 1, body: text }] }], first_seen: SEEN, seen: SEEN };
+  const file = path.join(graph, 'history/pull_request/azure-devops-o-p-r/0.jsonl');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, shardText([{ ...body, h: contentHash(body) }]));
+  const done = await run(root, ['maintain', 'scrub', '--write']);
+  assert.equal(done.code, 0, [...done.out, ...done.err].join('\n'));
+  const row = JSON.parse(fs.readFileSync(file, 'utf8')) as { description: string };
+  assert.ok(row.description.length < 60 && !row.description.includes(long), row.description);
+  assert.match(pullRequestCuts('azure-devops/o/p/r', [row as never], cutCaps)?.text ?? '', /comment text cut at 60 characters \(1\): #1.*description cut at 60 characters \(1\): #1/);
+});
+
+test('a comment cut when it was read stays listed when a value identified later shortens it', () => {
+  const later = mix(45), text = `use ${later} then ${'b'.repeat(80)}`;
+  const r = mapPullRequest({ org: 'o', project: 'p', repoName: 'r', pr: { pullRequestId: 1, title: 't', creationDate: '2026-11-20T10:00:00Z', status: 'active', description: text }, threads: [{ id: 1, comments: [{ id: 1, commentType: 'text', content: text }] }], commits: [], links: [], person: () => undefined, keys: DEFAULT_KEYS, caps: cutCaps } as never);
+  assert.ok(r);
+  const [row] = redactRows('pull_request', [r.pr as unknown as Record<string, unknown>], new Map([[later, 'password or key']])).rows;
+  assert.ok((row as { description: string }).description.length < 60);
+  assert.match(pullRequestCuts('azure-devops/o/p/r', [row as never], cutCaps)?.text ?? '', /comment text cut at 60 characters \(1\): #1.*description cut at 60 characters \(1\): #1/);
+});
+
+test('an edit where a removed value stood is stored: the marker does not stay over ordinary words', () => {
+  const marked = 'use [secret removed: password or key] here';
+  const edits = ['use vault here', 'use the vault, ask! here', 'use see ticket 42 for the Value here', 'use changeme here'];
+  for (const edit of edits) {
+    const d = tmp(), stored = { ...person(marked), first_seen: SEEN, seen: SEEN };
+    fs.mkdirSync(path.join(d, 'history/person'), { recursive: true });
+    fs.writeFileSync(path.join(d, SHARD), shardText([{ ...stored, h: contentHash(stored) }]));
+    assert.equal(writeHistoryRows(d, 'person', [person(edit)] as never, { seen: '2027-01-02T00:00:00Z' }).changed, 1, edit);
+    assert.ok(fs.readFileSync(path.join(d, SHARD), 'utf8').includes(edit), edit);
+  }
+  // a value that could only be a secret, with blanks or without, still does not come back
+  for (const value of [`two words Wp7${'kQz'}!4Mn`, `Blue Whale 20${'24'}!`]) assert.equal(keepRemoved(marked, `use ${value} here`), marked, value);
+});
+
+test('maintain scrub rewrites a cache file larger than 64 MiB line by line', async () => {
+  const { root, graph } = await dirty();
+  const filler = `${JSON.stringify({ title: 'x'.repeat(1 << 16) })}\n`, count = 1100, file = path.join(graph, 'cache/big.jsonl');
+  fs.writeFileSync(file, `${filler.repeat(count)}${JSON.stringify({ title: `Server=x;Password=${PW};` })}\n`);
+  assert.ok(fs.statSync(file).size > 64 * 1024 * 1024);
+  const dry = await run(root, ['maintain', 'scrub']);
+  assert.equal(dry.code, 0, [...dry.out, ...dry.err].join('\n'));
+  assert.match(dry.out.join('\n'), /cache cache\/big\.jsonl/);
+  const done = await run(root, ['maintain', 'scrub', '--write']);
+  assert.equal(done.code, 0, [...done.out, ...done.err].join('\n'));
+  const after = fs.readFileSync(file, 'utf8').split('\n');
+  assert.equal(after.length, count + 2);
+  assert.ok(after[0] === filler.slice(0, -1) && !(after[count] as string).includes(PW) && after[count + 1] === '');
+  assert.deepEqual(fs.readdirSync(path.join(graph, 'cache')).filter((n) => n.includes('tmp-')), []);
+});
+
+test('maintain scrub still says what it removed when the index cannot be rebuilt', async () => {
+  const { root, graph } = await dirty();
+  const row = `${JSON.stringify({ title: 'x'.repeat(1 << 16) })}\n`;
+  fs.writeFileSync(path.join(graph, 'cache/jira.jsonl'), `${row.repeat(1100)}${JSON.stringify({ title: `Server=x;Password=${PW};` })}\n`); // a file the build refuses for its size
+  const r = await run(root, ['maintain', 'scrub', '--write']), said = [...r.out, ...r.err].join('\n');
+  assert.match(said, /scrub: \d+ secret\(s\) removed from \d+ file\(s\)/);
+  assert.match(said, /the index was not rebuilt/);
+  assert.equal(r.code, 1, said);
+  assert.ok(!fs.readFileSync(path.join(graph, 'cache/jira.jsonl'), 'utf8').includes(PW));
 });

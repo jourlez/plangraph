@@ -87,7 +87,7 @@ function syncDir(dir: string, f: typeof fs = fs) {
 // - after the rename the destination's lstat must be the fd we wrote (else SWAPPED: something replaced it in between; the bytes went into
 //   the confirmed directory only). rename(2) replaces a symlink at the destination itself, never its target.
 // fsImpl (default node:fs) is injectable so a test can swap files at an exact point.
-export function writeAtomicSafe(file: string, text: string, { root, fsImpl: f = fs, mode = 0o644, keepMode = false }: { root?: string | undefined; fsImpl?: typeof fs; mode?: number; keepMode?: boolean } = {}): void {
+export function writeAtomicSafe(file: string, text: string | Iterable<string>, { root, fsImpl: f = fs, mode = 0o644, keepMode = false }: { root?: string | undefined; fsImpl?: typeof fs; mode?: number; keepMode?: boolean } = {}): void {
   if (root) assertInside(root, file);
   refuseSymlink(file, f);
   const dir = path.dirname(file);
@@ -100,7 +100,8 @@ export function writeAtomicSafe(file: string, text: string, { root, fsImpl: f = 
     const mine = f.fstatSync(fd);
     if (!same(f.statSync(dir), dst)) throw swapped('the directory');
     if (keepMode) f.fchmodSync(fd, mode);
-    f.writeFileSync(fd, text); f.fsyncSync(fd);
+    for (const part of typeof text === 'string' ? [text] : text) f.writeFileSync(fd, part);
+    f.fsyncSync(fd);
     // Re-validate right before the rename: the destination (no symlink), the directory and the temp file (still the fd we wrote).
     refuseSymlink(file, f);
     if (!same(f.statSync(dir), dst)) throw swapped('the directory');

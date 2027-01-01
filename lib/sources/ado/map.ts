@@ -27,7 +27,8 @@ function compact<T extends Record<string, unknown>>(o: T): T {
 }
 const branchName = (ref: unknown): string | undefined => str(typeof ref === 'string' ? ref.replace(/^refs\/heads\//, '') : undefined);
 // secrets first, then the cut: a cut through a secret leaves a half that no rule knows, and the length of what is stored says whether it was cut (cuts.ts)
-const capText = (s: string, max: number): string => redactText(s, RUN).text.slice(0, max);
+// A cut is noted where it is made: a value identified later can shorten a cut text, and its length would no longer say so.
+const capText = (s: string, max: number): { text: string; cut: boolean } => { const clear = redactText(s, RUN).text; return { text: clear.slice(0, max), cut: clear.length > max }; };
 
 // ---------------------------------------------------------------- ids
 export const repoIdOf = (org: string, project: string, repo: string): string => `${SYSTEM}/${org}/${project}/${repo}`;
@@ -230,7 +231,8 @@ export function mapPullRequest({ org, project, repoName, pr, threads, commits, l
   const keptShas = shas.slice(0, caps.commitsPerPr);
 
   const outThreads: Record<string, unknown>[] = [];
-  let commentCount = 0, threadsCut = false;
+  let commentCount = 0, threadsCut = false, commentTextCut = false;
+  const commentBody = (s: string): string => { const r = capText(s, caps.commentChars); commentTextCut ||= r.cut; return r.text; };
   for (const t of threads) {
     if (t.isDeleted === true) continue;
     const cs = arr(t.comments).filter((c) => c.isDeleted !== true && str(c.commentType) !== 'system');
@@ -239,17 +241,18 @@ export function mapPullRequest({ org, project, repoName, pr, threads, commits, l
     if (outThreads.length >= caps.threads) { threadsCut = true; continue; }
     outThreads.push(compact({
       id: int(t.id), status: str(t.status), published: iso(t.publishedDate), updated: iso(t.lastUpdatedDate), path: str(obj(t.threadContext).filePath),
-      comments: cs.slice(0, caps.commentsPerThread).map((c) => compact({ id: int(c.id), parent: int(c.parentCommentId), author: who(person, c.author), created: iso(c.publishedDate), updated: iso(c.lastUpdatedDate), type: str(c.commentType), body: capText(typeof c.content === 'string' ? c.content : '', caps.commentChars) })),
+      comments: cs.slice(0, caps.commentsPerThread).map((c) => compact({ id: int(c.id), parent: int(c.parentCommentId), author: who(person, c.author), created: iso(c.publishedDate), updated: iso(c.lastUpdatedDate), type: str(c.commentType), body: commentBody(typeof c.content === 'string' ? c.content : '') })),
       ...(cs.length > caps.commentsPerThread ? { more_comments: cs.length - caps.commentsPerThread } : {}),
     }));
   }
 
   const reviewers = arr(pr.reviewers).map((r) => ({ person: who(person, r), vote: int(r.vote) })).filter((r): r is { person: string; vote: number | undefined } => r.person !== undefined).map((r) => compact(r));
   const labels = (Array.isArray(pr.labels) ? pr.labels : []).map((l) => (typeof l === 'string' ? l : str(obj(l).name))).filter((l): l is string => l !== undefined);
-  const x = compact({ 'ado.is_draft': pr.isDraft === true ? true : undefined, 'ado.merge_status': str(pr.mergeStatus), 'ado.threads_truncated': threadsCut ? true : undefined, 'ado.commits_truncated': shas.length > keptShas.length ? true : undefined });
+  const about = description === undefined ? undefined : capText(description, caps.descriptionChars);
+  const x = compact({ 'ado.comment_text_truncated': commentTextCut ? true : undefined, 'ado.description_truncated': about?.cut === true ? true : undefined, 'ado.is_draft': pr.isDraft === true ? true : undefined, 'ado.merge_status': str(pr.mergeStatus), 'ado.threads_truncated': threadsCut ? true : undefined, 'ado.commits_truncated': shas.length > keptShas.length ? true : undefined });
   const web = `${webBase(org, project)}/_git/${encodeURIComponent(repoName)}/pullrequest/${n}`;
   const row = draft('pull_request', id, { system: SYSTEM, tenant: org, native_id: String(n), url: web }, {
-    repo: repoId, title, description: description === undefined ? undefined : capText(description, caps.descriptionChars), state: status, author: who(person, pr.createdBy), created, closed: iso(pr.closedDate) ?? iso(pr.closeDate),
+    repo: repoId, title, description: about?.text, state: status, author: who(person, pr.createdBy), created, closed: iso(pr.closedDate) ?? iso(pr.closeDate),
     source_branch: source, target_branch: target, reviewers, work_items: [...found.keys()].sort(), labels, comment_count: commentCount, threads: outThreads, commit_shas: keptShas,
     merge_commit: str(obj(pr.lastMergeCommit).commitId), ...(Object.keys(x).length > 0 ? { x } : {}),
   });

@@ -115,6 +115,12 @@ export function redactRow<T extends Readonly<Record<string, unknown>>>(kind: str
 
 const MARKER = /\[secret removed: [a-z ]+\]/;
 const GAP = 200;
+// What stands where a marker stood is held back only when it could be a secret on its own: an edit to ordinary words must be stored. With blanks in it, one
+// of its words has to look the part too, or ordinary prose with a digit or a mark in it would pass.
+const secretLike = (v: string): boolean => {
+  const bare = v.replace(/^["']|["']$/g, '');
+  return distinctive(bare) && (!/\s/.test(bare) || bare.split(/\s+/).some((w) => distinctive(w) || (/\d/.test(w) && /[!@#$%^&*+=?~]/.test(w))));
+};
 /** Whether `now` is `stored` with a value where each marker stands. */
 function fills(stored: string, now: string): boolean {
   const parts = stored.split(new RegExp(MARKER.source, 'g')), head = parts[0] as string;
@@ -123,14 +129,15 @@ function fills(stored: string, now: string): boolean {
   for (let i = 1; i < parts.length; i++) {
     const part = parts[i] as string, last = i === parts.length - 1;
     const next = last ? (now.endsWith(part) ? now.length - part.length : -1) : part === '' ? at + 1 : now.indexOf(part, at + 1);
-    if (next <= at || next - at > GAP || now.slice(at, next).includes('\n')) return false;
+    if (next <= at || next - at > GAP || now.slice(at, next).includes('\n') || !secretLike(now.slice(at, next))) return false;
     at = next + part.length;
   }
   return at === now.length;
 }
 
 /** `now`, the source read again, with the markers of `stored` kept where only a removed value tells them apart: a value that stands without its context is
- * not recognized on its own, and reading it again must not put it back. Nothing about the value is needed or kept. */
+ * not recognized on its own, and reading it again must not put it back. Ordinary words in that place are an edit and are taken. Nothing about the value is
+ * needed or kept. */
 export function keepRemoved(stored: unknown, now: unknown): unknown {
   if (typeof now === 'string') return typeof stored === 'string' && stored !== now && fills(stored, now) ? stored : now;
   if (Array.isArray(now)) {

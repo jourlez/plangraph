@@ -71,7 +71,7 @@ What it deliberately does not do (decision record: [docs/REUSE.md](docs/REUSE.md
 | Python 3 with OR-Tools, installed through uv (recommended: uv installs pinned, hash-verified packages on the first run), or a Python 3.10 to 3.14 | OR-Tools has no wheel for Python 3.15 yet | the scheduling solver only (`plangraph-solve-run`); everything else works without it |
 | `gh`, signed in | any recent version | optional: `plangraph ingest fetch` reads GitHub with your own token |
 
-In short: Node 26.0 or newer, git, and Claude Code 2.1.329 or newer. (`engines.node` is `>=26.0` in `package.json`.) The plugin was installed and run on Claude Code 2.1.329; releases after 2.1.329 have not been tested. There are no runtime npm dependencies.
+In short: Node 26.0 or newer, git, and Claude Code 2.1.329 or newer. (`engines.node` is `>=26.0` in `package.json`.) Live sessions were run on Claude Code 2.1.329. CI validates, installs and runs the installed CLI with 2.1.358, without a live session. There are no runtime npm dependencies.
 
 **Telemetry: none.** The plugin collects and sends nothing about you or your project. This was checked by searching the code (`src/`, `lib/`, `bin/`, `mcp/`, `hooks/`) for network access: there are two HTTP clients: `lib/jira/client.ts` (read-only Atlassian requests, run only by `ingest jira pull`, `ingest jira text` and `ingest fetch` for a Jira target you named in `config.json` and trusted with `plangraph setup trust`) and `lib/fetch/az.ts` (GET-only requests to `dev.azure.com`, `management.azure.com` and `graph.microsoft.com`, with an access token the Azure CLI you are signed in to gives it, for an `ado:`, `azure:` or `entra:` target you trusted; see [docs/AZURE.md](docs/AZURE.md)). GitHub is read through your own `gh` by `ingest fetch` the same way, and the solver's first run downloads pinned packages through uv. Nothing else opens a socket. The check is a search of the source, not a network capture; see [docs/LAUNCH.md](docs/LAUNCH.md).
 
@@ -779,7 +779,7 @@ What is verified live, and what only against fixtures:
 | superpowers, OpenWolf | fixtures from release sources; no live run |
 | Atlassian, Slack, Docs, Artifact, Meetings connectors | skill text and routing tests only |
 | Jira token client (`ingest jira pull`, `ingest jira text`) | tests against a local mock server only |
-| Claude Code releases newer than 2.1.329 | not tested |
+| Claude Code 2.1.358 | `plugin validate --strict`, install from a local checkout and a first run of the installed CLI (CI, no login); live sessions not run |
 
 ## Troubleshooting
 
@@ -826,7 +826,7 @@ What was verified, and how, is in [docs/LAUNCH.md](docs/LAUNCH.md). The honest s
 - `ingest trace` reads plan-level coverage tables (a table outside the task bodies, under a heading about coverage, traceability, criteria or tasks, whose header row names a task column such as `Tasks` and a criteria column such as `Criterion`, `CA` or `Spec item`: each criteria cell is read with its task column, and a number under any other column, such as `Priority`, is never a task; a row whose first cell is a spec word qualifies its refs) and reports a row it cannot read as `TABLE_ROW`, never guessing; a row that tags refs with a spec letter (`R CA82; S CA59`) is reported, not linked. A plan that names several specs labels a bare ref only by a word that leads its `;` segment (rule R-b1), a spec word in parentheses after the refs, or a spec file stem right before the ref, each naming exactly one spec; other prose stays `AMBIGUOUS`. A qualified ref (`stem:CA12`) always resolves. Without `-v`, `ingest trace` prints at most 10 problem lines per type with a `... N more TYPE` line; `-v` prints all. Details in [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
 
 - Not validated on a real project end to end.
-- Claude Code releases after 2.1.329 and the interactive `/plugin` menu flow are not tested.
+- Live sessions on Claude Code releases after 2.1.329 and the interactive `/plugin` menu flow are not tested.
 - Solver: an inactive person who owns a started open ticket makes the model infeasible; reactivate the person or reassign the ticket before the re-solve (deferred).
 - `check --impact` does not run a git `filter.*.clean` filter on the files it fingerprints, so a repository that uses one can show a difference that is not real (deferred).
 - Re-adding a task dropped by hand (`record drop`) through `ingest plan` is not supported; it stays dropped until `record drop --undo` (deferred). A task its plan document marks `**Removed:**`, `**Cancelled:**` or `**Backlog:**` comes back when the mark is taken out and the plan is read again.

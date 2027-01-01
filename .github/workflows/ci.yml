@@ -104,7 +104,7 @@ jobs:
       # the solver tests and the solver part of the smoke test need uv; they run here only (they skip cleanly without uv)
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: '0.13.10'
+          version: '0.14.0'
           enable-cache: false
       - name: smoke (first, so it also builds the solver environment the solver tests reuse)
         run: npm run smoke
@@ -209,7 +209,7 @@ jobs:
       # the package is fetched outside the lockfile, so its integrity is not pinned (decision D16); its own postinstall must run, it fetches the
       # native binary. No secret is in this step's environment, and the validator needs no login (measured).
       - name: claude plugin validate (pinned Claude Code, no login)
-        run: npx --yes @anthropic-ai/claude-code@2.1.329 plugin validate . --strict
+        run: npx --yes @anthropic-ai/claude-code@2.1.358 plugin validate . --strict
       # the real install path on Linux: add this checkout as a marketplace, install the plugin through the pinned Claude Code (no login, an
       # isolated config), then run the first-run flow with the installed copy of the plugin on a synthetic repository
       - name: claude plugin install from this checkout and a first run with the installed plugin (pinned Claude Code, no login)
@@ -217,7 +217,7 @@ jobs:
           set -euo pipefail
           base="$RUNNER_TEMP/install-check"
           mkdir -p "$base/home" "$base/config" "$base/repo"
-          cc() { env "HOME=$base/home" "CLAUDE_CONFIG_DIR=$base/config" npx --yes @anthropic-ai/claude-code@2.1.329 "$@"; }
+          cc() { env "HOME=$base/home" "CLAUDE_CONFIG_DIR=$base/config" npx --yes @anthropic-ai/claude-code@2.1.358 "$@"; }
           cc plugin marketplace add "$GITHUB_WORKSPACE"
           cc plugin install plangraph@plangraph-marketplace
           cc plugin list | grep -F "plangraph@plangraph-marketplace"

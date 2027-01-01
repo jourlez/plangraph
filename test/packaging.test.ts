@@ -134,7 +134,8 @@ test('README states the real status: what was verified, what was not, and the un
   const t = read('README.md');
   // the install was exercised with the claude plugin CLI; the interactive /plugin menu, newer releases and Windows were not
   assert.match(t, /Interactive `\/plugin` menu \| not exercised/);
-  assert.match(t, /releases after 2\.1\.329 have not been tested/i);
+  assert.match(t, /Live sessions were run on Claude Code 2\.1\.329\./);
+  assert.match(t, /Live sessions on Claude Code releases after 2\.1\.329 and the interactive `\/plugin` menu flow are not tested/);
   assert.match(t, /Supported platforms: macOS, Linux and Windows/);
   assert.doesNotMatch(t, /production[- ]ready|battle[- ]tested|enterprise[- ]grade|blazing|seamless/i, 'no marketing claims');
 });
