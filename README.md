@@ -843,7 +843,7 @@ Node 26.0 or newer runs the TypeScript and JavaScript sources directly (type str
 
 | Script | What it does |
 | --- | --- |
-| `npm test` | Runs every test file with `node --test` |
+| `npm test` | Runs every test file with Node's test runner, the longest first |
 | `npm run gates` | Every local gate with one result line each: lint, typecheck, knip, tests, exhaustive checks and mutation; fixtures on a RAM disk when Linux has one |
 | `npm run test:related` | Runs only the tests related to the files you changed |
 | `npm run test:coverage` | Runs every test file under Node's V8 coverage over `lib`, `src` and `mcp`, with the floors (99 lines, 95 branches, 98 functions) held in `scripts/test-coverage.ts`; writes `coverage/lcov.info` |

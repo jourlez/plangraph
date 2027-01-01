@@ -15,7 +15,7 @@ jobs:
   smoke:
     name: mutation smoke (informational)
     runs-on: ubuntu-26.04
-    timeout-minutes: 10
+    timeout-minutes: 20 # a hung run is caught; a run takes the baseline of the tier-1 test files and then the mutants, on the four processors
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -24,4 +24,4 @@ jobs:
         with:
           node-version: '26'
       - name: mutation smoke (reports, does not gate)
-        run: npm run mutate:smoke -- --informational
+        run: npm run mutate:smoke -- --informational --jobs 4 # the runner has 4 processors; the npm script keeps 2 for a developer's machine

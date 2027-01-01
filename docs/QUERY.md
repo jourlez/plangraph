@@ -55,7 +55,7 @@ The walk is cycle-safe: an edge back to a known node is recorded as an edge, nev
 
 #### Deployments of an app
 
-When the id is a `resource` row of an App Service or Function app, or of one of its slots, `plangraph trace ID` prints the app's deployment history after the edges, newest first (10 records, 100 with `-v`), and `--json` carries it as `deployments` (`deployments(db, idOrName, { limit })` in `lib/history/query-deploy.ts`):
+When the id is a `resource` row of an App Service or Function app, of one of its slots, or of a GitHub environment (`repo/Environment`), `plangraph trace ID` prints the app's deployment history after the edges, newest first (10 records, 100 with `-v`), and `--json` carries it as `deployments` (`deployments(db, idOrName, { limit })` in `lib/history/query-deploy.ts`):
 
 ```
 deployments of prod-app: 5 recorded: 3 pipeline, 1 manual, 1 unknown
@@ -69,6 +69,8 @@ Each line says when, by which tool and by whom: the author the record names, els
 1. The record names a build (a pipeline task wrote its build id and organization into it): `pipeline` when a stored run has that build id in that organization and did not start more than 5 minutes after the deployment. There is no upper limit in time: a release may deploy a build days after it finished. When no stored run has it the record is `unknown`, not `manual`: the run is older than the stored runs (a first load reads 90 days) or its project is not loaded; so it is when the stored run started later, and the reason then says that.
 2. Else the record names a commit: `pipeline` when a stored run built that commit and the deployment lies between 5 minutes before the run started and 24 hours after it finished; else `manual`.
 3. Else: `pipeline` when a run of a pipeline of the app was running at that time, from 5 minutes before it started to 5 minutes after it finished; else `manual`. A pipeline is of the app when its repository has a `deployed_as` edge to the app that is not marked gone (for a slot: to the slot or to its app), when its `deploys_to` lists it, or when its stored definition text names the app (the whole name, in any letter case).
+
+A GitHub environment follows the same rules with the rows of the GitHub source: rule 1 for a deployment that names an Actions run. One that names none says so itself: `manual` (`names no workflow run`) when a person made it, `unknown` (`made by ...`) when an app or bot did; rule 2 asks only runs of other systems for it, and rule 3 does not apply.
 
 `manual` therefore means: nothing in the graph says a pipeline did it. A deployment made by a pipeline that the graph cannot connect to the app (a script that calls the command line, in a pipeline whose text does not name the app) reads as `manual` until the app carries a repository tag or a deployment source.
 

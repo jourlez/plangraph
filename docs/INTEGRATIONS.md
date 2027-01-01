@@ -555,20 +555,33 @@ Checklist for the owner (Claude Code 2.1.329 or later, a throwaway git repositor
 
 ## GitHub pull requests: `ingest source github`
 
-`plangraph ingest source github` reads the pull requests of the repositories you list, read-only, into the history tier (`pull_request`, `repo` and `references` edges). Settings in `config.json`:
+`plangraph ingest source github` reads the pull requests and the deployments of the repositories you list, read-only, into the history tier (`pull_request`, `repo` and `references` edges; for deployments see below). Settings in `config.json`:
 
 ```json
 { "sources": { "github": { "repos": ["acme/api"], "token_env": "ACME_GH_TOKEN", "since": "2026-01-01" } } }
 ```
 
 - `repos`: `owner/name`. Each one is read only after `plangraph setup connect github --repo owner/name` (or `setup trust github:owner/name`); an untrusted repository is refused with that command and nothing is requested.
-- `token_env`: the NAME of an environment variable that holds a token with read access to pull requests. The value is read at the first request, sent only in the `Authorization` header, and never printed, logged or written. A missing variable is an error line that names the variable.
+- `token_env`: the NAME of an environment variable that holds a token with read access to pull requests and, for deployments, to Deployments and Actions (a fine-grained token: those repository permissions as read). The value is read at the first request, sent only in the `Authorization` header, and never printed, logged or written. A missing variable is an error line that names the variable.
 - `since` (optional): ignore pull requests last updated before this date. `tracker` (optional, default `jira`, or `sources.git.tracker`) names the tracker of the keys.
-- Reads `GET /repos/{owner}/{repo}/pulls?state=all&per_page=100`, newest update first, page by page through the `Link` header. One unit per repository (`prs:owner/name`). A run after the first reads only pull requests updated since the stored watermark (minus one hour); `--full` ignores it. `--dry-run` lists the units, makes no request and writes nothing.
+- Reads `GET /repos/{owner}/{repo}/pulls?state=all&per_page=100`, newest update first, page by page through the `Link` header. One unit per repository (`prs:owner/name`; deployments have their own, below). A run after the first reads only pull requests updated since the stored watermark (minus one hour); `--full` ignores it. `--dry-run` lists the units, makes no request and writes nothing.
 - State is `merged` (has `merged_at`), `closed` or `open`; a draft sets `x["github.is_draft"]`. `merge_commit` is set for merged pull requests only. Rows hold title, description, branches, author, times and `work_items`.
 - Ticket keys (upper case, such as `ECO-123`) are taken from the title, the head branch and the body with the same function the git source uses on commit messages (restricted to `sources.git.projects` or `sources.jira.projects` when set). They become `work_items` and `references` edges, so `plangraph trace KEY` and the delivered layer (`spec delivered`) count a merged pull request that names a ticket as code evidence. Text from GitHub is untrusted: control characters are stripped and long text is capped.
 - Rate limit: the `x-ratelimit-*` and `retry-after` headers are read. When the limit is used up the load stops with a message that names the reset time; it never waits, retries or loops, writes no watermark and marks nothing gone, and the next run continues. A 401, 403 or 404 becomes an access open item.
 - Limits: review threads, commits and changed files of a pull request are not read; only the list endpoint is used (one request per 100 pull requests), and a load stops after 100 pages.
+
+### GitHub deployments and environments
+
+A second unit per repository (`deployments:owner/name`), so a team that has no Azure DevOps asks the same questions (`trace repo/environment --deployments`, the `deployments` MCP tool). It is on unless `sources.github.deployments` is `false`.
+
+- Rows: one `resource` per environment (`github:owner/name/environment`, type `github/environment`, name `name/Environment`; `env` is `prod` when a deployment says `production_environment`, else read from the name), a `deployed_as` edge from the repository, one `deployment` per deployment (when, state, commit, branch, who, which app), and a `pipeline` and `pipeline_run` for each Actions run that a deployment names.
+- Requests, all GET: `/repos/{owner}/{repo}/deployments`, `.../deployments/{id}/statuses`, `.../environments` and `.../actions/runs/{run_id}`. Nothing else is allowed by the client. The `payload` of a deployment is never stored.
+- The newest 500 deployments of a repository are read (`sources.github.max_deployments`, 1 to 5000). The list is read every time; statuses are asked only for a deployment that is new, not finished, changed since (`updated_at`) or live, and a run only once. `--full` asks the statuses again. `sources.github.since` does not apply to deployments.
+- Which one is live: per environment, the newest deployment whose last outcome is `success` and that GitHub has not marked `inactive`. A later failure does not replace it. Nothing older than a deployment whose state is unknown is called live.
+- Who: the creator when it is a person; else the person the run was started for. A bot is named as the principal.
+- The run is the one named by the `log_url` or `target_url` of a status, and only an address of the same repository on github.com counts. A deployment that names none is `manual` when a person made it and `unknown` when an app or bot did (unless a run of another system built its commit, docs/QUERY.md).
+- Nothing is cut or refused quietly: a refusal (401, 403, 404), the deployment cap, a second page of statuses, statuses GitHub no longer keeps (90 days), a run that is gone and a used-up rate limit each become an open item, which `trace --deployments` prints under the answer. A GitHub Free private repository has no environments list; that refusal is an open item too, and the deployments are still read.
+- A run that is still going when the load runs is not stored; its deployment says `unknown` until a later load.
 
 ## Fetch trust
 

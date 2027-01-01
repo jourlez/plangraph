@@ -281,6 +281,7 @@ export function buildSteps(i: BuildInput): Step[] {
         repos, get: (r) => make(t.proofs.get(`github:${r}`) as SiteProof, g.tokenEnv), full, watermark: (unit) => marks.peek(mark(unit)),
         ...(g.since !== undefined ? { since: g.since } : {}), ...(g.tracker !== undefined ? { tracker: g.tracker } : s.git?.tracker !== undefined ? { tracker: s.git.tracker } : {}),
         ...(keys !== undefined ? { projects: new Set(keys) } : {}),
+        deployments: g.deployments !== false, ...(g.maxDeployments !== undefined ? { maxDeployments: g.maxDeployments } : {}),
       });
       return {
         id: 'github', source, refusals: t.refusals, ...(g.since !== undefined ? { filter: 'only the pull requests updated since sources.github.since are read' } : {}),

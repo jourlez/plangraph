@@ -12,6 +12,9 @@
 //      finished). A pipeline is of the app when its repository has a live `deployed_as` edge to the app (or, for a slot, to its app), its `deploys_to`
 //      lists it, or its definition text names the app (in any letter case). Else `manual`.
 // A slot swap (a `deployment` row the Azure source wrote from the activity log, tool `SlotSwap`) names no build and no commit, so rule 3 decides it.
+//
+// A GitHub record (the resource is an environment, lib/sources/github/deployments.ts) names its Actions run when a workflow made it (rule 1). Without one, rule 2 asks only runs of
+// other systems (a GitHub run of the same commit is usually a test run), and else: `manual` when a person made it, `unknown` when an app or bot did.
 import { HARD, clamp, edgesAt, nodeInfo, parseRow, rowOf, tableOf } from './query-core.ts';
 import type { Db } from './query-core.ts';
 import type { Row } from './kinds.ts';
@@ -22,7 +25,7 @@ export type DeployOrigin = 'pipeline' | 'manual' | 'unknown';
 /** What the rule reads of a `pipeline_run` row. */
 export interface RunFact { id: string; pipeline: string; org: string | null; build: string; number: string | null; result: string | null; started: string | null; finished: string; commit: string | null; requested_for: string | null }
 /** What the rule reads of a `deployment` row. */
-export interface DeployFact { at: string; commit: string | null; build: { org: string | null; id: string } | null }
+export interface DeployFact { at: string; commit: string | null; build: { org: string | null; id: string } | null; /** set for a GitHub record: the app or bot that made it, null for a person */ github?: { app: string | null } }
 /** The stored runs the rule may match a record against: by the build id it names, by the commit it names, and the runs of the pipelines of its app. */
 export interface RunCandidates { byBuild: readonly RunFact[]; byCommit: readonly RunFact[]; ofApp: readonly RunFact[] }
 export interface DeployVerdict { origin: DeployOrigin; run: RunFact | null; /** why, in a few words */ basis: string }
@@ -40,11 +43,14 @@ export function deployOrigin(d: DeployFact, c: RunCandidates): DeployVerdict {
     const held = c.byBuild.filter((r) => r.build === id && (r.org?.toLowerCase() ?? null) === org), run = newest(held, (r) => startOf(r) <= at + skew);
     return run !== null ? { origin: 'pipeline', run, basis: 'build id' } : { origin: 'unknown', run: null, basis: `names build ${id}, ${held.length > 0 ? 'whose stored run started after it' : 'which the graph does not hold'}` };
   }
+  // a GitHub record that names no workflow run says itself who made it: only a run of another system can still explain it, by its commit
+  const own = d.github === undefined ? null : d.github.app === null ? { origin: 'manual' as const, run: null, basis: 'names no workflow run' } : { origin: 'unknown' as const, run: null, basis: `made by ${d.github.app}, which names no workflow run` };
   if (d.commit !== null) {
     const sha = d.commit.toLowerCase();
     const run = newest(c.byCommit, (r) => r.commit?.toLowerCase() === sha && startOf(r) - skew <= at && at <= ms(r.finished) + DEPLOY_MATCH.commitWindowMs);
-    return run !== null ? { origin: 'pipeline', run, basis: 'commit' } : { origin: 'manual', run: null, basis: 'no pipeline run built its commit within 24 hours before it' };
+    return run !== null ? { origin: 'pipeline', run, basis: 'commit' } : own ?? { origin: 'manual', run: null, basis: 'no pipeline run built its commit within 24 hours before it' };
   }
+  if (own !== null) return own;
   const run = newest(c.ofApp, (r) => startOf(r) - skew <= at && at <= ms(r.finished) + skew);
   return run !== null ? { origin: 'pipeline', run, basis: 'a pipeline of this app was running' } : { origin: 'manual', run: null, basis: 'no build id, no commit, and no pipeline of this app was running' };
 }
@@ -59,14 +65,14 @@ export interface DeploymentItem {
   who: string | null; whoFrom: 'record' | 'run' | null;
   /** a slot swap: the slot whose content was swapped in (`production` for the app itself); null for any other deployment */
   swapFrom: string | null;
-  /** the caller of a slot swap that is not a person: the object id of a service principal or managed identity */
+  /** a caller that is not a person: the object id of a slot swap's service principal or managed identity, or the GitHub bot that made the deployment */
   caller: string | null;
 }
 export interface DeploymentsView {
   found: boolean;
   /** the resource id answered; null when nothing or more than one resource has the name (`candidates`) */
   resource: string | null; candidates: string[]; name: string | null;
-  /** true for an App Service or Function app or one of its slots: the resources that have a deployment history */
+  /** true for an App Service or Function app, one of its slots or a GitHub environment: the resources that have a deployment history */
   app: boolean;
   /** every stored record of the resource */
   total: number;
@@ -117,6 +123,7 @@ export function deployments(db: Db, idOrName: string, opts: { limit?: number } =
   // a slot `<account>/<app>/<slot>` is deployed by the pipelines of its app too
   const slash = id.indexOf('/'), last = id.lastIndexOf('/'), appIds = last > slash ? [id, id.slice(0, last)] : [id];
   const appName = (String(row.name).split('/')[0] as string) || null; // a slot's name is `<app>/<slot>`
+  const github = String(row.provider) === 'github';
   let pipes: string[] | null = null;
   const names = new Map<string, string | null>(), byOrigin: Record<DeployOrigin, number> = { pipeline: 0, manual: 0, unknown: 0 };
   const items = rows.map((d): DeploymentItem => {
@@ -124,23 +131,32 @@ export function deployments(db: Db, idOrName: string, opts: { limit?: number } =
     const byBuild = build === null ? [] : (db.all(`SELECT json FROM ${rt} WHERE build = ? ORDER BY id LIMIT ?`, build.id, RUNS) as Array<{ json: unknown }>).map((r) => runOf(r.json));
     const byCommit = build !== null || commit === null ? [] : (db.all(`SELECT json FROM ${rt} WHERE "commit" = ? ORDER BY id LIMIT ?`, commit.toLowerCase(), RUNS) as Array<{ json: unknown }>).map((r) => runOf(r.json));
     const ofApp: RunFact[] = [];
-    if (build === null && commit === null) {
+    if (!github && build === null && commit === null) {
       pipes ??= pipelinesOf(db, appIds, appName);
       const from = new Date(Date.parse(at) - DEPLOY_MATCH.skewMs).toISOString();
       for (const p of pipes) ofApp.push(...(db.all(`SELECT json FROM ${rt} WHERE pipeline = ? AND finished >= ? ORDER BY finished, id LIMIT ?`, p, from, RUNS) as Array<{ json: unknown }>).map((r) => runOf(r.json)));
     }
-    const v = deployOrigin({ at, commit, build }, { byBuild, byCommit, ofApp });
+    const x = (d.x ?? {}) as Record<string, unknown>;
+    const v = deployOrigin({ at, commit, build, ...(github ? { github: { app: str(x['github.app']) ?? str(x['github.bot']) } } : {}) }, { byBuild, byCommit: github ? byCommit.filter((r) => !r.id.startsWith('github:')) : byCommit, ofApp });
     byOrigin[v.origin]++;
     if (v.run !== null && !names.has(v.run.pipeline)) names.set(v.run.pipeline, nodeInfo(db, v.run.pipeline).label);
-    const author = str(d.author), who = author ?? v.run?.requested_for ?? null, x = (d.x ?? {}) as Record<string, unknown>;
+    const author = str(d.author), who = author ?? v.run?.requested_for ?? null;
     return {
       id: String(d.id), at, finished: str(d.finished), tool: str(d.tool), state: str(d.state), active: d.active === true, commit, branch: str(d.branch), message: str(d.message), origin: v.origin, basis: v.basis,
       run: v.run === null ? null : { id: v.run.id, build: v.run.build, number: v.run.number, result: v.run.result, pipeline: v.run.pipeline, pipelineName: names.get(v.run.pipeline) ?? null },
-      who, whoFrom: who === null ? null : author !== null ? 'record' : 'run', swapFrom: str(x['azure.swap_source']), caller: str(x['azure.caller_id']),
+      who, whoFrom: who === null ? null : author !== null ? 'record' : 'run', swapFrom: str(x['azure.swap_source']), caller: str(x['azure.caller_id']) ?? str(x['github.bot']),
     };
   });
   const account = `${String(row.provider)}:${String(row.account)}`;
   const unreadable = (db.all(`SELECT json FROM ${tableOf('open_item')} WHERE subject IN (?, ?, ?, ?) AND status = 'open' AND gone IS NULL ORDER BY id LIMIT 200`, id, account, `${id}${SWAPS}`, `${account}${SWAPS}`) as Array<{ json: unknown }>).map((r) => parseRow(r.json, 'open_item'))
     .filter((o) => String(o.subject).endsWith(SWAPS) || UNREADABLE.test(String(o.text))).map((o) => ({ class: String(o.class), text: String(o.text), needs: str(o.needs) }));
-  return { found: true, resource: id, candidates: [], name: str(row.name), app: /^microsoft\.web\/sites(\/slots)?$/i.test(String(row.type)), total, items, byOrigin, unreadable };
+  return { found: true, resource: id, candidates: [], name: str(row.name), app: /^(?:microsoft\.web\/sites(\/slots)?|github\/environment)$/i.test(String(row.type)), total, items, byOrigin, unreadable };
+}
+
+/** The open deployment gaps of the repositories `name` may mean (`repo`, `repo/environment`, `owner/repo`), for an answer that found no environment: a refused read leaves none. */
+export function githubGaps(db: Db, name: string): DeploymentsView['unreadable'] {
+  const parts = name.toLowerCase().replace(/^github:/, '').split('/');
+  return (db.all(`SELECT json FROM ${tableOf('open_item')} WHERE subject LIKE 'github:%' AND status = 'open' AND gone IS NULL ORDER BY id LIMIT 500`) as Array<{ json: unknown }>).map((r) => parseRow(r.json, 'open_item'))
+    .filter((o) => { const [owner, repo] = String(o.subject).slice('github:'.length).split('/'); return UNREADABLE.test(String(o.text)) && (parts[0] === repo || (parts[0] === owner && parts[1] === repo)); })
+    .slice(0, 5).map((o) => ({ class: String(o.class), text: String(o.text), needs: str(o.needs) }));
 }

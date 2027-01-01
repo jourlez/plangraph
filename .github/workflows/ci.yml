@@ -509,27 +509,34 @@ jobs:
           path: green/sha
           retention-days: 14
   # A release pull request (one that changes the plugin version) also runs the full Windows suite here, beside everything else, and records it by the tested tree:
-  # release.yml then finds the record and does not run it again after the tag.
+  # release.yml then finds the record and does not run it again after the tag. A pull request that changes the suite's own wiring (windows.yml, the group lists, the
+  # Windows helper) runs it here too, also from a fork: the change proves itself. One pull request starts the suite at most once.
   release-scope:
     name: is this a release pull request
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     outputs:
       release: ${{ steps.version.outputs.release }}
+      windows: ${{ steps.version.outputs.windows }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 2 # the merge commit and its base
       - id: version
+        env:
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
           release=false
-          if ! git diff --quiet HEAD^1 HEAD -- .claude-plugin/plugin.json; then release=true; fi
+          if [ "$SAME_REPO" = true ] && ! git diff --quiet HEAD^1 HEAD -- .claude-plugin/plugin.json; then release=true; fi
+          windows=$release
+          if ! git diff --quiet HEAD^1 HEAD -- .github/workflows/windows.yml scripts/ci-tests.ts test/helpers/win-rm.ts; then windows=true; fi
           echo "release=$release" >> "$GITHUB_OUTPUT"; echo "release pull request: $release"
+          echo "windows=$windows" >> "$GITHUB_OUTPUT"; echo "full Windows suite: $windows"
   windows-full:
     needs: release-scope
-    if: needs.release-scope.outputs.release == 'true'
+    if: needs.release-scope.outputs.windows == 'true'
     uses: ./.github/workflows/windows.yml
   windows-record:
     name: record the tree the Windows suite passed on

@@ -276,7 +276,7 @@ test('ci.yml: six slices run the coverage group once between them, the unit job 
   for (const j of [s, u]) { assert.match(j, /c8@12\.0\.0 @bcoe\/v8-coverage@1\.0\.2/, 'the tools are pinned exactly'); assert.ok(!/npm test|npm run mutate|npm run smoke/.test(j)); }
   const script = fs.readFileSync(path.join(ROOT, 'scripts/coverage-shard.ts'), 'utf8');
   assert.match(script, /FLOORS = \{ lines: 99, branches: 94, functions: 98 \}/, 'the floors are not lowered');
-  assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).scripts.test, 'node --test $(node scripts/ci-tests.ts nontiming) && node --test --test-concurrency=1 $(node scripts/ci-tests.ts timing)', 'local npm test: the non-timing files then the timing files');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).scripts.test, 'node scripts/run-tests.ts $(node scripts/ci-tests.ts nontiming) && node --test --test-concurrency=1 $(node scripts/ci-tests.ts timing)', 'local npm test: the non-timing files then the timing files');
 });
 
 test('ci.yml: the mutation run is 4 slices on ubuntu, same Node and uv setup, 30 minute cap, never allowed to fail; `mutation` keeps the name of the required check', () => {
@@ -317,7 +317,7 @@ test('mutation.yml: the mutation smoke reports without gating, runs weekly and o
   assert.deepEqual([...on.matchAll(/^ {2}([a-z_]+):/gm)].map((m) => m[1]), ['workflow_dispatch', 'schedule'], 'not on every push: the required ci.yml mutation job gates pushes');
   assert.match(on, /cron: '[^']+'/);
   assert.match(t, /^ {4}timeout-minutes: \d+\b/m);
-  assert.match(t, /run: npm run mutate:smoke -- --informational$/m);
+  assert.match(t, /run: npm run mutate:smoke -- --informational --jobs 4(?: #.*)?$/m, 'all four processors of the runner: with two it did not finish in its time');
   const scripts = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).scripts;
   assert.match(scripts['mutate:smoke'], /scripts\/mutate-all\.ts .*--limit 40 --seed 1/);
   assert.match(scripts['mutate:all'], /scripts\/mutate-all\.ts/);
@@ -413,13 +413,22 @@ test('windows.yml: the full Windows suite is sharded, runs for every release, we
   const w = read('workflows', 'windows.yml'), r = read('workflows', 'release.yml');
   assert.match(w, /^ {2}workflow_call:$/m); assert.match(w, /^ {2}workflow_dispatch:$/m); assert.match(w, /^ {2}schedule:$/m);
   assert.ok(!/^ {2}push:/m.test(w), 'the 2x-minutes suite is not run by a push');
-  assert.match(w, /^ {2}pull_request:\n {4}paths: \[[^\]]+\]/m, 'a pull request runs it only when it changes the suite wiring (a paths filter)');
+  assert.ok(!/^ {2}pull_request:/m.test(w), 'no pull_request trigger of its own: ci.yml calls it, so one pull request starts the ten shards once');
   assert.deepEqual(jobNames(w), ['windows']);
   const j = job(w, 'windows');
   assert.match(j, /^ {4}runs-on: windows-latest$/m);
-  assert.ok(j.includes('node scripts/ci-tests.ts windows --shard ${{ matrix.shard }}/10') && j.includes('--import ./test/helpers/win-rm.ts') && j.includes('--test-timeout='));
-  const shards = /^ {8}shard: \[([^\]]*)\]$/m.exec(j)?.[1].split(',').map((x) => Number(x.trim()));
+  assert.ok(j.includes('node scripts/ci-tests.ts windows --shard ${{ matrix.shard }}/10') && j.includes('--import ./test/helpers/win-rm.ts scripts/run-tests.ts --timings "$RUNNER_TEMP/timings.json" $files') && j.includes('--test-timeout='), 'through the runner that starts the longest files first');
+  // a manual run may name files (one job); every other caller gets the whole list of shards, because only a manual run has that input
+  const shards = /^ {8}shard: \$\{\{ fromJSON\(inputs\.files && '\[1\]' \|\| '\[([^\]]*)\]'\) \}\}$/m.exec(j)?.[1].split(',').map((x) => Number(x.trim()));
   assert.deepEqual(shards, Array.from({ length: 10 }, (_, k) => k + 1), 'the matrix lists every shard 1..10 once');
+  assert.match(w, /^ {2}workflow_dispatch:\n {4}inputs:\n {6}files:$/m);
+  assert.match(w, /^ {2}workflow_call:\n(?! {4}inputs:)/m, 'no caller can pass a file list');
+  assert.ok(!/uses: \.\/\.github\/workflows\/windows\.yml\n {4}with:/.test(`${r}${read('workflows', 'ci.yml')}`), 'nor does one try');
+  assert.match(j, /CHOSEN: \$\{\{ inputs\.files \}\}/, 'the input reaches the script through the environment only');
+  assert.equal((w.match(/\$\{\{ inputs\.files \}\}/g) ?? []).length, 1);
+  assert.match(j, /name: windows tests \(\$\{\{ inputs\.files && 'chosen files only' \|\| format\('shard \{0\}\/10', matrix\.shard\) \}\}, node 26\)/, 'a run of chosen files cannot be read as the suite');
+  assert.equal((w.match(/continue-on-error: true/g) ?? []).length, 1, 'only the timing upload, which is not a check');
+  assert.match(j, /if: \$\{\{ always\(\) && !inputs\.files \}\}\n {8}continue-on-error: true\n {8}with:\n {10}name: wintimings-\$\{\{ matrix\.shard \}\}/);
   assert.match(j, /fail-fast: false/);
   // a release is never tagged without it: the job is not skipped when the gate reuses main's CI run, and the release job needs it
   assert.match(job(r, 'windows'), /^ {4}uses: \.\/\.github\/workflows\/windows\.yml$/m);
@@ -427,7 +436,12 @@ test('windows.yml: the full Windows suite is sharded, runs for every release, we
   assert.match(job(r, 'windows'), /^ {4}if: needs\.gate\.outputs\.windows != 'true'$/m);
   assert.match(job(r, 'gate'), /windows-green-\$tree[\s\S]*\.workflow_run\.head_repository_id == \$repo_id/, 'the record is named by the tree and comes from this repository');
   const ci = read('workflows', 'ci.yml');
-  assert.match(job(ci, 'windows-full'), /if: needs\.release-scope\.outputs\.release == 'true'/);
+  assert.match(job(ci, 'windows-full'), /if: needs\.release-scope\.outputs\.windows == 'true'/);
+  // ci.yml decides: a release pull request of this repository, or any pull request that changes the suite wiring (the files named here)
+  const scope = job(ci, 'release-scope');
+  assert.match(scope, /^ {4}if: github\.event_name == 'pull_request'$/m, 'a fork pull request that changes the wiring is tested too');
+  assert.match(scope, /\[ "\$SAME_REPO" = true \] && ! git diff --quiet HEAD\^1 HEAD -- \.claude-plugin\/plugin\.json; then release=true/, 'only this repository can make a release pull request');
+  assert.match(scope, /^ {10}windows=\$release\n {10}if ! git diff --quiet HEAD\^1 HEAD -- \.github\/workflows\/windows\.yml scripts\/ci-tests\.ts test\/helpers\/win-rm\.ts; then windows=true; fi$/m);
   assert.match(job(ci, 'windows-record'), /needs: windows-full/);
   assert.match(job(ci, 'windows-record'), /name: windows-green-\$\{\{ steps\.tree\.outputs\.tree \}\}/);
   assert.match(job(r, 'release'), /needs: \[gate, verify, windows\]/);

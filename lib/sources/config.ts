@@ -22,7 +22,7 @@ interface SharepointSettings { tenant: string; sites: string[]; maxFiles?: numbe
 interface SymbolsSettings { indexes: string[]; roots?: string[]; maxSymbols?: number; members?: boolean }
 interface OpenapiSettings { specs: string[]; roots?: string[]; scanClients?: boolean; maxScanFiles?: number }
 interface AdoSettings { org: string; projects?: string[]; branchStats?: boolean; definitions?: boolean; caps?: Partial<Caps>; keys?: { pattern?: string; tracker?: string; ignore?: string[] } }
-interface GithubSettings { repos: string[]; tokenEnv: string; since?: string; tracker?: string }
+interface GithubSettings { repos: string[]; tokenEnv: string; since?: string; tracker?: string; deployments?: boolean; maxDeployments?: number }
 interface AzureSettings { subscriptions: string[]; envRules?: EnvRule[]; concurrency?: number }
 interface EntraSettings { tenants: EntraTenant[] }
 export interface SourcesSettings { jira?: JiraSettings; git?: GitSettings; docs?: DocsSettings; openapi?: OpenapiSettings; catalog?: CatalogSettings; symbols?: SymbolsSettings; confluence?: ConfluenceSettings; sharepoint?: SharepointSettings; ado?: AdoSettings; github?: GithubSettings; azure?: AzureSettings; entra?: EntraSettings }
@@ -194,7 +194,7 @@ function parseDocs(r: Reader, v: unknown): DocsSettings | undefined {
 }
 
 function parseGithub(r: Reader, v: unknown): GithubSettings | undefined {
-  const o = r.obj(v, 'sources.github', ['repos', 'token_env', 'since', 'tracker']);
+  const o = r.obj(v, 'sources.github', ['repos', 'token_env', 'since', 'tracker', 'deployments', 'max_deployments']);
   if (o === undefined) return undefined;
   const repos = names(r, o.repos, 'sources.github.repos', (s) => REPO_RE.test(s) && !s.includes('..'), 'must be a repository as owner/name');
   if ((repos === undefined || repos.length === 0) && (o.repos === undefined || (Array.isArray(o.repos) && o.repos.length === 0))) r.bad('sources.github.repos', 'is required: a list of owner/name');
@@ -205,6 +205,8 @@ function parseGithub(r: Reader, v: unknown): GithubSettings | undefined {
   if (repos === undefined || repos.length === 0 || tokenEnv === undefined) return undefined;
   const out: GithubSettings = { repos, tokenEnv };
   if (since !== undefined) out.since = since;
+  set(out, 'deployments', r.bool(o.deployments, 'sources.github.deployments'));
+  set(out, 'maxDeployments', r.int(o.max_deployments, 'sources.github.max_deployments', 1, 5000));
   if (o.tracker !== undefined) set(out, 'tracker', r.str(o.tracker, 'sources.github.tracker', (s) => /^[a-z][a-z0-9-]{0,23}$/.test(s), 'must be a tracker name such as jira'));
   return out;
 }

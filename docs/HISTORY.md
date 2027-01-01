@@ -622,7 +622,7 @@ Index columns: `index`, `name`, `symbol_kind`, `file`, `repo`, `language`. Index
 
 ### 3.28 `deployment`
 
-One record of the deployment history of a cloud app or of one of its deployment slots (`docs/sources/AZURE-SOURCE.md`): when it was deployed, by which tool, and what the record itself says about who and what. Whether a pipeline run explains it is not stored: `trace` works it out from the `pipeline_run` rows when it is asked (`docs/QUERY.md`). A record the service no longer lists is kept and never marked gone; the next load that reads the list sets its `active` to false. A slot swap is a row of this kind too, written from the activity log: its id is `<resource id>@swap-<correlation id>`, its `resource` the slot the swap went into, its `tool` `SlotSwap`.
+One record of the deployment history of a cloud app or of one of its deployment slots (`docs/sources/AZURE-SOURCE.md`), or of a GitHub environment (`docs/INTEGRATIONS.md`): when it was deployed, by which tool, and what the record itself says about who and what. Whether a pipeline run explains it is not stored: `trace` works it out from the `pipeline_run` rows when it is asked (`docs/QUERY.md`). A record the service no longer lists is kept and never marked gone; the next load that reads the list sets its `active` to false. A slot swap is a row of this kind too, written from the activity log: its id is `<resource id>@swap-<correlation id>`, its `resource` the slot the swap went into, its `tool` `SlotSwap`.
 
 Id: `<resource id>@<native deployment id>`, for example `azure:0000aaaa/prod-app@5f2c9d0e`. Shard: the provider and account of the resource and two hex digits of the resource id (all records of one app are in one file).
 

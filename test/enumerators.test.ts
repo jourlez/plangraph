@@ -48,6 +48,7 @@ test('a new test/*.test.ts file runs in npm test, in the CI coverage and portabl
     fs.mkdirSync(path.join(dir, 'scripts')); fs.mkdirSync(path.join(dir, 'test'));
     fs.copyFileSync(path.join(ROOT, 'scripts/ci-tests.ts'), path.join(dir, 'scripts/ci-tests.ts'));
     fs.copyFileSync(path.join(ROOT, 'package.json'), path.join(dir, 'package.json'));
+    for (const f of ['run-tests.ts', 'timing-reporter.ts', 'test-timings.json']) fs.copyFileSync(path.join(ROOT, 'scripts', f), path.join(dir, 'scripts', f)); // npm test starts the non-timing files through the runner
     fs.writeFileSync(path.join(dir, 'test/zz-probe.test.ts'), "import test from 'node:test';\nconst answer: number = 42;\ntest('zz-probe ran as typescript', () => { if (answer !== 42) throw new Error('no'); });\n");
     fs.writeFileSync(path.join(dir, 'test/zz-old.test.mjs'), "import test from 'node:test';\ntest('zz-old ran as javascript', () => {});\n");
     for (const g of ['coverage', 'portable']) {
@@ -64,7 +65,7 @@ test('a new test/*.test.ts file runs in npm test, in the CI coverage and portabl
     assert.match(r.stdout, /zz-probe ran as typescript/);
     // and `npm test` takes the groups from scripts/ci-tests.ts (an empty timing group makes node --test find files by itself: harmless here)
     const scripts = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).scripts;
-    assert.equal(scripts.test, 'node --test $(node scripts/ci-tests.ts nontiming) && node --test --test-concurrency=1 $(node scripts/ci-tests.ts timing)');
+    assert.equal(scripts.test, 'node scripts/run-tests.ts $(node scripts/ci-tests.ts nontiming) && node --test --test-concurrency=1 $(node scripts/ci-tests.ts timing)');
     // and `npm test` runs the non-timing files, then the timing files serially
     if (IS_WINDOWS) return; // the package script uses $(...) command substitution, a POSIX shell feature; the groups it expands are the ones asserted above
     r = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['test', '--ignore-scripts'], { cwd: dir, encoding: 'utf8', env: CLEAN_ENV });
