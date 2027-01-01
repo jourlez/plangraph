@@ -39,7 +39,8 @@ async function historyIdOf(ctx: Ctx, raw: string): Promise<string | null> {
   const planned = d.get('SELECT 1 AS x FROM ticket WHERE key = ?', raw) !== undefined;
   const keys = planned ? (d.all("SELECT xid FROM xref WHERE type = 'ticket' AND id = ? ORDER BY sys, xid LIMIT 5", raw) as Array<{ xid: unknown }>).map((r) => String(r.xid)) : [raw, raw.toUpperCase()];
   for (const k of keys) { const id = find(k); if (id !== null) return id; }
-  return null;
+  const objects = (await import('../../lib/history/query-data.ts')).dataTargets(d, raw); // a table or procedure by name, when only one has it
+  return objects.length === 1 ? (objects[0] as string) : null;
 }
 /** Runs a history query on the id as typed; when nothing is found, on the history id the key resolves to, saying so with one line. */
 async function resolved<T extends { found: boolean }>(ctx: Ctx, id: string, run: (id: string) => T): Promise<{ r: T; id: string; from: string | null }> {
@@ -169,6 +170,10 @@ async function impact(ctx: Ctx, args: Args<{ depth?: number; side?: string; file
   const id = args.positionals[0] as string, side = args.values.side ?? 'both', depth = num(args.values.depth, 'depth', 1, 8);
   if (!['up', 'down', 'both'].includes(side)) throw usage('--side is up, down or both');
   const { impact: run } = await import('../../lib/history/query-impact.ts'), db = ctx.db();
+  if (args.values.depth === undefined && args.values.side === undefined) { // a database object has its own answer: writers, readers, repositories
+    const done = await (await import('./history-data.ts')).dataAnswer(ctx, id, (args.values as { verbose?: boolean }).verbose === true);
+    if (done !== null) return done;
+  }
   const { r, from } = await resolved(ctx, id, (x) => run(db, x, { ...(depth === undefined ? {} : { depth }), side: side === 'up' ? 'upstream' : side === 'down' ? 'downstream' : 'both' }));
   if (!r.found) { ctx.io.out(`nothing found for ${s(id, 80)}`); ctx.io.data?.(cleanRoot(r), { next: [] }); return 1; }
   ctx.io.out(`${s(r.root)}: ${r.nodes.length} nodes${r.truncated ? ' [clipped]' : ''}`);
@@ -202,5 +207,5 @@ export const commands: CommandMap = {
   trace: { run: trace as never, positionals: [1, 1], writes: 'none', guard: 'soft', options: { depth: { type: 'integer' }, type: { type: 'string', multiple: true }, direction: { type: 'string' }, plan: { type: 'boolean' }, owners: { type: 'boolean' }, rel: { type: 'string', multiple: true }, suggest: { type: 'boolean' }, files: { type: 'boolean' }, deployments: { type: 'boolean' }, changes: { type: 'boolean' }, since: { type: 'string' }, until: { type: 'string' } },
     summary: 'ID [--depth N] [--type T]... [--direction in|out|both] | --plan [--owners] [--suggest] [--files] [--rel R]... [--type T]... | --deployments | --changes --since DATE [--until DATE]: the history edges around one id, each with its confidence class (declared, deterministic, inferred) and gone marks; --plan crosses into the plan graph (needs, satisfies, tracker link, owner) and the weakest class on each path; --suggest adds the best title match of a plan task with no tracker link as an inferred edge with its score; --files adds the files a plan task lists and a commit changed, a file listed by several tasks being an inferred link; --deployments (ID an app: its resource id or name) prints only what was deployed to it and when, newest first; --changes (ID a repository: its id or name) prints the commits and pull requests of the days --since to --until (YYYY-MM-DD, UTC, --until defaults to today); both print 10 or 15 rows of a kind (100 with -v) and end with a refreshed: line that states the last run of each source of those rows' },
   impact: { run: impact as never, positionals: [0, 1], writes: 'none', guard: 'soft', options: { depth: { type: 'integer' }, side: { type: 'string' }, file: { type: 'string' }, plan: { type: 'boolean' } },
-    summary: 'ID [--depth N] [--side up|down|both] [--plan] | --file PATH: with --plan the answer is about the plan task (or the tracker key of one): what it holds up and what it waits for over the needs links of the plan, with points, owners and sprints; with --file (instead of ID) the tickets whose commits changed that path, with commits, newest date, authors and the confidence of the link, and the plan tasks that list it; otherwise what a change to one id reaches downstream and what feeds it upstream, with the weakest confidence on each path' },
+    summary: 'ID [--depth N] [--side up|down|both] [--plan] | --file PATH: with --plan the answer is about the plan task (or the tracker key of one): what it holds up and what it waits for over the needs links of the plan, with points, owners and sprints; with --file (instead of ID) the tickets whose commits changed that path, with commits, newest date, authors and the confidence of the link, and the plan tasks that list it; for a database object (its id, schema.name or name) the exact totals of the database objects and repositories that write, read, call or map it; otherwise (or with --depth or --side) what a change to one id reaches downstream and what feeds it upstream, with the weakest confidence on each path' },
 };

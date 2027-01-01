@@ -261,6 +261,12 @@ const KINDS_LIST: readonly KindDef[] = [
     columns: [col('index'), col('name'), col('symbol_kind'), col('file'), col('repo'), col('language')], indexes: [['index'], ['name'], ['repo']],
   }),
   def({
+    name: 'data_object', idRule: '`<database project>#<schema>.<name>` in lower case, where the database project is `<repo id>:<path of the .sqlproj>`, for example `local/shop:db/Shop.sqlproj#dbo.orders`',
+    fields: [f('database', S, R), f('schema', S, R), f('name', S, R), f('full_name', S, R), f('object_kind', en('table', 'view', 'procedure', 'function', 'trigger', 'type', 'sequence', 'synonym'), R), f('repo', 'id'), f('file', S)],
+    checkId: eq((r) => `${str(r.database)}#${`${str(r.schema)}.${str(r.name)}`.toLowerCase()}`, '"<database>#<schema>.<name>"'), shard: (r) => `${slugOf(str(r.database))}/${hex1(str(r.id))}`,
+    columns: [col('database'), col('name'), col('full_name'), col('object_kind'), col('repo')], indexes: [['name'], ['database']],
+  }),
+  def({
     name: 'deployment', idRule: '`<resource id>@<native deployment id>`, for example `azure:0000aaaa/prod-app@5f2c9d0e`',
     fields: [f('resource', 'id', R), f('at', 'time', R), f('finished', 'time'), f('tool', S), f('author', 'person'), f('state', S), f('active', 'boolean'), f('commit', S), f('branch', S),
       f('build', obj(f('system', S, R), f('org', S), f('project', S), f('id', S, R), f('number', S), f('release', S))), f('message', 'text')],

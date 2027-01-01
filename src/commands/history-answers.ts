@@ -15,7 +15,7 @@ const SHORT = 15, LONG = 100, DAY_MS = 86_400_000;
 const more = (n: number, what: string, long: boolean, hint = ''): string => `... ${n} more ${what}: ${long ? `the newest ${LONG} are shown` : `use -v for the newest ${LONG}`}${hint}`;
 
 /** The `refreshed:` line of an answer and its data: the last run of each source (lib/history/query-changes.ts lastRuns). The source names are plangraph's own. */
-async function refreshed(ctx: Ctx, sources: readonly string[]): Promise<{ line: string; data: SourceFreshness[] }> {
+export async function refreshed(ctx: Ctx, sources: readonly string[]): Promise<{ line: string; data: SourceFreshness[] }> {
   const runs = (await import('../../lib/history/query-changes.ts')).lastRuns(ctx.db(), sources);
   const one = (r: SourceFreshness): string => (r.finished === null ? `${r.source} never refreshed` : `${r.source} ${s(r.finished, 40).slice(0, 16)}Z (${r.mode === null ? 'run' : `${s(r.mode, 10)} run`}${r.errors > 0 ? `, ${r.errors} error${r.errors === 1 ? '' : 's'}` : ''})`);
   return { line: `refreshed: ${runs.map(one).join('; ')}`, data: runs.map((r) => ({ ...r, finished: r.finished === null ? null : s(r.finished, 40), mode: r.mode === null ? null : s(r.mode, 10) })) };

@@ -50,7 +50,7 @@ Not caught: a password that is a plain word wherever nothing says so; one writte
 
 ## 3. Kinds
 
-There are 29: the 18 kinds of the world-map schema v1.1 (`work_item` to `source_run`) and the eleven added to it (`directory`, `app_registration`, `user_flow`, `access_policy`, `project`, `workflow`, `field`, `api_operation`, `symbol`, `deployment`, `pipeline_run`). In the tables a type of the form `list of T` is a JSON array, `object {a: T, b?: T}` is a nested object whose fields are checked the same way (`?` marks an optional one, an unknown nested field is refused), `id` is a reference to a row of any kind, `person id` is a `person:<slug>` id, and `object` is a free-form JSON object. Fields marked v1.1 are the additions of the v1.1 schema (section 8).
+There are 30: the 18 kinds of the world-map schema v1.1 (`work_item` to `source_run`) and the twelve added to it (`directory`, `app_registration`, `user_flow`, `access_policy`, `project`, `workflow`, `field`, `api_operation`, `symbol`, `data_object`, `deployment`, `pipeline_run`). In the tables a type of the form `list of T` is a JSON array, `object {a: T, b?: T}` is a nested object whose fields are checked the same way (`?` marks an optional one, an unknown nested field is refused), `id` is a reference to a row of any kind, `person id` is a `person:<slug>` id, and `object` is a free-form JSON object. Fields marked v1.1 are the additions of the v1.1 schema (section 8).
 
 ### 3.1 `work_item`
 
@@ -620,7 +620,23 @@ Id: `<index key>#<symbol>`, for example `acme/orders:index.scip#scip-dotnet nuge
 
 Index columns: `index`, `name`, `symbol_kind`, `file`, `repo`, `language`. Indexes: `index`, `name`, `repo`.
 
-### 3.28 `deployment`
+### 3.28 `data_object`
+
+A table, view, procedure, function, trigger, type, sequence or synonym of a database project (the `sql` source, docs/sources/SQL.md). What uses it is `uses` edges that point at it: from another object (evidence kinds `sql_read`, `sql_write`, `sql_exec`, `sql_trigger`, `sql_foreign_key`) or from a repository whose code names it (`sql_read`, `sql_write`, `sql_exec`, `ef_mapping`, `name_literal`); the evidence `ref` is the file.
+
+Id: `<database project>#<schema>.<name>` in lower case, where the database project is `<repo id>:<path of the .sqlproj>`, for example `local/shop:db/Shop.sqlproj#dbo.orders`. Index columns: `database`, `name`, `full_name`, `object_kind`, `repo`.
+
+| field | type | required | meaning |
+|---|---|---|---|
+| `database` | string | yes | the database project |
+| `schema` | string | yes | as written |
+| `name` | string | yes | as written |
+| `full_name` | string | yes | `schema.name` |
+| `object_kind` | `table`, `view`, `procedure`, `function`, `trigger`, `type`, `sequence`, `synonym` | yes |  |
+| `repo` | id | no | the repository of the project |
+| `file` | string | no | the `.sql` file that creates it, relative to the repository |
+
+### 3.29 `deployment`
 
 One record of the deployment history of a cloud app or of one of its deployment slots (`docs/sources/AZURE-SOURCE.md`), or of a GitHub environment (`docs/INTEGRATIONS.md`): when it was deployed, by which tool, and what the record itself says about who and what. Whether a pipeline run explains it is not stored: `trace` works it out from the `pipeline_run` rows when it is asked (`docs/QUERY.md`). A record the service no longer lists is kept and never marked gone; the next load that reads the list sets its `active` to false. A slot swap is a row of this kind too, written from the activity log: its id is `<resource id>@swap-<correlation id>`, its `resource` the slot the swap went into, its `tool` `SlotSwap`.
 
@@ -642,7 +658,7 @@ Id: `<resource id>@<native deployment id>`, for example `azure:0000aaaa/prod-app
 
 Index columns: `resource`, `at`, `tool`, `author`, `commit`. Indexes: `shard`, `resource + at`, `commit`.
 
-### 3.29 `pipeline_run`
+### 3.30 `pipeline_run`
 
 One finished run (build) of a pipeline. The `pipeline` row keeps the totals and the last 50 runs; these rows keep every run a load saw, so a deployment can be matched to the run that made it long after the run left that list. A run is never marked gone.
 

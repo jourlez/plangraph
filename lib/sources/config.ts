@@ -10,7 +10,7 @@ import { REPO_RE } from '../fetch/trust.ts';
 import { parseSite } from './sharepoint/site.ts';
 import type { Caps } from './ado/index.ts';
 
-export const SOURCE_IDS = ['jira', 'git', 'docs', 'openapi', 'catalog', 'symbols', 'confluence', 'sharepoint', 'ado', 'github', 'azure', 'entra'] as const;
+export const SOURCE_IDS = ['jira', 'git', 'docs', 'openapi', 'sql', 'catalog', 'symbols', 'confluence', 'sharepoint', 'ado', 'github', 'azure', 'entra'] as const;
 
 interface JiraSettings { siteUrl?: string; projects?: string[]; jql?: string; remoteLinks?: boolean; reconcile?: boolean; overlapMinutes?: number }
 interface GitSettings { roots?: string[]; stats?: 'lines' | 'files' | 'none'; projects?: string[]; tracker?: string }
@@ -21,11 +21,12 @@ interface ConfluenceSettings { spaces: string[]; maxPages?: number; bodyFormat?:
 interface SharepointSettings { tenant: string; sites: string[]; maxFiles?: number; maxTextBytes?: number }
 interface SymbolsSettings { indexes: string[]; roots?: string[]; maxSymbols?: number; members?: boolean }
 interface OpenapiSettings { specs: string[]; roots?: string[]; scanClients?: boolean; maxScanFiles?: number }
+interface SqlSettings { projects: string[]; defaultSchema?: string; roots?: string[]; scanClients?: boolean; maxScanFiles?: number; maxFileBytes?: number; branches?: Record<string, string> }
 interface AdoSettings { org: string; projects?: string[]; branchStats?: boolean; definitions?: boolean; caps?: Partial<Caps>; keys?: { pattern?: string; tracker?: string; ignore?: string[] } }
 interface GithubSettings { repos: string[]; tokenEnv: string; since?: string; tracker?: string; deployments?: boolean; maxDeployments?: number }
 interface AzureSettings { subscriptions: string[]; envRules?: EnvRule[]; concurrency?: number }
 interface EntraSettings { tenants: EntraTenant[] }
-export interface SourcesSettings { jira?: JiraSettings; git?: GitSettings; docs?: DocsSettings; openapi?: OpenapiSettings; catalog?: CatalogSettings; symbols?: SymbolsSettings; confluence?: ConfluenceSettings; sharepoint?: SharepointSettings; ado?: AdoSettings; github?: GithubSettings; azure?: AzureSettings; entra?: EntraSettings }
+export interface SourcesSettings { jira?: JiraSettings; git?: GitSettings; docs?: DocsSettings; openapi?: OpenapiSettings; sql?: SqlSettings; catalog?: CatalogSettings; symbols?: SymbolsSettings; confluence?: ConfluenceSettings; sharepoint?: SharepointSettings; ado?: AdoSettings; github?: GithubSettings; azure?: AzureSettings; entra?: EntraSettings }
 export interface IdentityPolicy { storeIdentifiers: boolean; config: IdentityConfig; overrides: IdentityOverrides; /** check: PERSON_SHARE */ maxShare?: number }
 export interface ParsedSources { sources: SourcesSettings; identity: IdentityPolicy; problems: string[] }
 
@@ -180,6 +181,33 @@ function parseOpenapi(r: Reader, v: unknown): OpenapiSettings | undefined {
   return out;
 }
 
+// a git branch name, as far as it is compared with the refs of a clone (it is never passed to git)
+const BRANCH = /^(?!-)[^\x00-\x20\x7f~^:?*[\\]{1,200}$/;
+function parseSql(r: Reader, v: unknown): SqlSettings | undefined {
+  const o = r.obj(v, 'sources.sql', ['projects', 'default_schema', 'roots', 'scan_clients', 'max_scan_files', 'max_file_bytes', 'branches']);
+  if (o === undefined) return undefined;
+  const projects = r.list(o.projects, 'sources.sql.projects', (x, at) => r.str(x, at, (f) => f.length <= 500 && /\.sqlproj$/i.test(f) && !CONTROL.test(f), 'must be a path to a .sqlproj file (at most 500 characters)'), 100);
+  if (projects === undefined || projects.length === 0) { if (o.projects === undefined || (Array.isArray(o.projects) && o.projects.length === 0)) r.bad('sources.sql.projects', 'is required: a list of .sqlproj file paths'); return undefined; }
+  const out: SqlSettings = { projects };
+  if (o.default_schema !== undefined) set(out, 'defaultSchema', r.str(o.default_schema, 'sources.sql.default_schema', (s) => /^[A-Za-z_]\w{0,127}$/.test(s), 'must be a schema name such as dbo'));
+  set(out, 'roots', roots(r, o.roots, 'sources.sql.roots'));
+  set(out, 'scanClients', r.bool(o.scan_clients, 'sources.sql.scan_clients'));
+  set(out, 'maxScanFiles', r.int(o.max_scan_files, 'sources.sql.max_scan_files', 1, 100000));
+  set(out, 'maxFileBytes', r.int(o.max_file_bytes, 'sources.sql.max_file_bytes', 1024, 64 * 1024 * 1024));
+  if (o.branches !== undefined) {
+    if (!isObj(o.branches) || Object.keys(o.branches).length > MAX_LIST) r.bad('sources.sql.branches', 'must be an object of repository to branch name');
+    else {
+      const branches: Array<[string, string]> = [];
+      for (const [k, b] of Object.entries(o.branches)) {
+        if (k.length === 0 || k.length > 300 || CONTROL.test(k) || typeof b !== 'string' || !BRANCH.test(b)) r.bad('sources.sql.branches', 'must map a repository (id or name) to a branch name');
+        else branches.push([k, b]);
+      }
+      out.branches = Object.fromEntries(branches);
+    }
+  }
+  return out;
+}
+
 function parseDocs(r: Reader, v: unknown): DocsSettings | undefined {
   const o = r.obj(v, 'sources.docs', ['roots', 'files', 'max_docs', 'max_text_bytes', 'text_kinds', 'last_modified']);
   if (o === undefined) return undefined;
@@ -323,6 +351,7 @@ export function parseSourcesConfig(config: unknown): ParsedSources {
     set(sources, 'git', parseGit(r, s.git));
     set(sources, 'docs', parseDocs(r, s.docs));
     set(sources, 'openapi', parseOpenapi(r, s.openapi));
+    set(sources, 'sql', parseSql(r, s.sql));
     set(sources, 'catalog', parseCatalog(r, s.catalog));
     set(sources, 'symbols', parseSymbols(r, s.symbols));
     set(sources, 'confluence', parseConfluence(r, s.confluence));

@@ -137,7 +137,7 @@ test('replay of the exchange Claude Code 2.1.329 sent (captured live): discover 
     note('notifications/initialized'), JSON.stringify({ method: 'tools/list', jsonrpc: '2.0', id: 1 })));
   assert.deepEqual(r.msgs[0], { jsonrpc: '2.0', id: 'server-discover-probe-1', error: { code: -32601, message: 'method not found' } });
   assert.equal(r.msgs[1].result.protocolVersion, '2025-11-25');
-  assert.deepEqual(r.msgs[2].result.tools.map((t) => t.name), ['try', 'ticket', 'graph', 'status', 'flow', 'check', 'forecast', 'deployments', 'changes']);
+  assert.deepEqual(r.msgs[2].result.tools.map((t) => t.name), ['try', 'ticket', 'graph', 'status', 'flow', 'check', 'forecast', 'deployments', 'changes', 'impact']);
   assert.equal(r.msgs.length, 3);
 });
 
@@ -149,13 +149,13 @@ test('ping works before and after initialize; tools/* before initialize is refus
   assert.deepEqual(byId(r.msgs, 'b'), { jsonrpc: '2.0', id: 'b', result: {} });
 });
 
-test('tools/list: exactly try, ticket, graph, status, flow, check, forecast, deployments, changes; read-only annotations; strict schemas; no write or apply argument anywhere', async () => {
+test('tools/list: exactly try, ticket, graph, status, flow, check, forecast, deployments, changes, impact; read-only annotations; strict schemas; no write or apply argument anywhere', async () => {
   const r = await session(lines(INIT, note('notifications/initialized'), req(1, 'tools/list'), req(2, 'tools/list', { cursor: 'x' })));
   const m = byId(r.msgs, 1);
-  assert.deepEqual(m.result.tools.map((t) => t.name), ['try', 'ticket', 'graph', 'status', 'flow', 'check', 'forecast', 'deployments', 'changes']);
+  assert.deepEqual(m.result.tools.map((t) => t.name), ['try', 'ticket', 'graph', 'status', 'flow', 'check', 'forecast', 'deployments', 'changes', 'impact']);
   assert.equal('nextCursor' in m.result, false);
   for (const t of m.result.tools) {
-    assert.equal(t.inputSchema.type, 'object'); assert.equal(t.inputSchema.additionalProperties, false); assert.deepEqual(t.inputSchema.required ?? [], ['status', 'flow', 'check', 'forecast'].includes(t.name) ? [] : t.name === 'deployments' ? ['app'] : t.name === 'changes' ? ['repo', 'since'] : ['key']);
+    assert.equal(t.inputSchema.type, 'object'); assert.equal(t.inputSchema.additionalProperties, false); assert.deepEqual(t.inputSchema.required ?? [], ['status', 'flow', 'check', 'forecast'].includes(t.name) ? [] : t.name === 'deployments' ? ['app'] : t.name === 'changes' ? ['repo', 'since'] : t.name === 'impact' ? ['id'] : ['key']);
     assert.deepEqual(t.annotations, { readOnlyHint: true });
     assert.ok(t.description.length > 20 && t.description.length < 400);
     assert.equal((t as unknown as { outputSchema: { type: string } }).outputSchema.type, 'object');
@@ -350,9 +350,9 @@ test('the plugin bundles the server in mcp/servers.json (declared in plugin.json
 });
 
 // ---------- graph tool and resources (0.5.0, decision D25) ----------
-test('graph tool: text is the CLI text, resource_link rides along, structuredContent is { key, exit } (data only when detailed), tools/list stays within 3500 characters', async () => {
+test('graph tool: text is the CLI text, resource_link rides along, structuredContent is { key, exit } (data only when detailed), tools/list stays within 4000 characters', async () => {
   const [list] = (await inproc(INIT + '\n' + req(1, 'tools/list') + '\n')).slice(1);
-  assert.ok(JSON.stringify(list).length <= 3500, 'tools/list reply bound');
+  assert.ok(JSON.stringify(list).length <= 4000, 'tools/list reply bound');
   const [, m] = await inproc(INIT + '\n' + call(1, 'graph', { key: 'T-3', depth: 2 }) + '\n');
   assert.equal(m.result.isError, false);
   const text = (m.result.content[0] as { text: string }).text;

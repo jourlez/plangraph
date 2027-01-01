@@ -71,7 +71,7 @@ export function createOpenapiSource(o: OpenapiSourceOptions): Source {
     run.written.added += r.added; run.written.changed += r.changed; run.written.same += r.same;
   }
   async function gone(sink: HistorySink, kind: string, prefix: string, keep: ReadonlySet<string>, seen: string): Promise<void> {
-    const missing = (await sink.existingIds(kind, prefix)).filter((i) => !keep.has(i));
+    const missing = (await sink.existingIds(kind, prefix, { system: SOURCE })).filter((i) => !keep.has(i)); // only its own rows: other sources write `uses` edges from the same repository
     if (missing.length) await sink.markGone(kind, missing, seen);
   }
 

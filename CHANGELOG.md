@@ -9,6 +9,8 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 ### Added
 
 - `ingest source github` reads environments, deployments, their statuses and the Actions runs they name, so `trace repo/environment --deployments` answers for a team that uses only GitHub. The token needs Deployments and Actions as read; `sources.github.deployments: false` turns it off.
+- `ingest source sql`: tables, views, procedures and other objects of SQL Server database projects, and what uses them, in the database and (with `scan_clients`) in the code of the repositories (docs/sources/SQL.md). New history kind `data_object`; the links are `uses` edges.
+- `impact` takes the name of a database object, and the MCP server has an `impact` tool. The bound on the MCP tool list is 4,000 characters (3,500 before).
 - `maintain scrub [--write]`: finds, and with `--write` removes, the secrets a graph already holds.
 - `check` code `SECRET_IN_HISTORY`: a history row that holds a password or key. A graph that already holds one fails `check` until `maintain scrub --write` ran once.
 - `check` prints `warning: PERSON_SHARE` when one person holds more than `identity.max_share` (default 0.25) of the names or commits of the history, a sign of a wrong identity merge.
@@ -21,6 +23,7 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 ### Fixed
 
 - `ingest source github` read only the first 100 pull requests of a repository: GitHub writes the next page as `/repositories/{id}/...`, which was not recognised, and a full read then marked the older rows gone.
+- `ingest source openapi` could mark the `uses` edges of another source gone.
 - A Jira account that may not view workflows no longer fails the load of the fields: the refused (403, 401) or empty workflow list is a `gap` open item.
 - Workflows are read from `GET /rest/api/3/workflows/search`; Jira announced the removal of `/workflow/search` for 2026-06-01.
 - Nothing that is cut stays unsaid: the pull requests stored without threads, comments, commits or part of a text are named in a `limit` open item per repository; documents with cut text are named; the document cap says how many were left out, from which folders, and the setting that raises it.

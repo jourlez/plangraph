@@ -100,6 +100,8 @@ Organizational edges (sprint, parent ticket, relates, blocks, owns, documents) a
 
 Reading it: the upstream side of a resource is its repo, that repo's pull requests and most recent commits, and the tickets those reference. The downstream side of a package is the repos that pin it and the apps those repos are deployed as.
 
+`impact NAME` or `impact ID` of a database object (`data_object`, docs/sources/SQL.md), without `--depth` and `--side`, answers instead with its users: totals, repositories, and the objects that write, call, sit on, reference or read it (40 names per group, all with `-v`).
+
 ### ticket
 
 `ticket(db, 'PROJ-12')` takes a key or an id. It returns the work item row, its detail row (description, comments, changelog, attachments, worklogs, remote links), the linked tickets (from the ticket's own links, natural order), the pull requests, the commits (total, per repo name, the most recent `recent`), the repos, the pipelines of those repos, the resources those repos are deployed as, the documents that cite the ticket, the decisions that list it, and the sprints. A key the tracker moved is found through the `supersedes` edge of the new ticket; `movedFrom` then holds the key asked for. Commits are counted from `references` edges, which the git source writes for every ticket key in a commit message or branch name.

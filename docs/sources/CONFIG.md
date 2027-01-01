@@ -59,6 +59,10 @@ The graph directory itself is never read as a clone, even when it is its own rep
 
 A relative path is taken from the workspace root. `"catalog": {}` reads the clones only.
 
+## `sources.sql`
+
+Keys `projects` (required), `default_schema`, `roots`, `scan_clients`, `max_scan_files`, `max_file_bytes` and `branches`: see docs/sources/SQL.md.
+
 ## `sources.ado`
 
 | Key | Type | Default | Meaning |

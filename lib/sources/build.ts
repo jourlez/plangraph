@@ -22,6 +22,7 @@ import { createGitSource } from './git/source.ts';
 import type { GitExec, GitSource, GitSourceOptions } from './git/index.ts';
 import { discoverClones } from './git/access.ts';
 import { createOpenapiSource } from './openapi/source.ts';
+import { createSqlSource } from './sql/source.ts';
 import { createCatalogSource } from './catalog/source.ts';
 import { createDocsSource } from './docs/source.ts';
 import { createConfluenceSource } from './confluence/index.ts';
@@ -172,6 +173,21 @@ export function buildSteps(i: BuildInput): Step[] {
         ...(c?.scanClients !== undefined ? { scanClients: c.scanClients } : {}), ...(c?.maxScanFiles !== undefined ? { maxScanFiles: c.maxScanFiles } : {}),
       });
       return { id: 'openapi', source, isDelta: () => false };
+    },
+  };
+
+  const sql: Step = {
+    id: 'sql',
+    async prepare(): Promise<Prepared | Skipped> {
+      const c = s.sql;
+      if (c === undefined) return unconfigured('sources.sql');
+      const source = createSqlSource({
+        roots: roots(c.roots ?? s.git?.roots), discover, ...(deps.gitExec !== undefined ? { exec: deps.gitExec } : {}),
+        projects: c.projects.map((f) => path.resolve(i.workspaceRoot, f)),
+        ...(c.defaultSchema !== undefined ? { defaultSchema: c.defaultSchema } : {}), ...(c.scanClients !== undefined ? { scanClients: c.scanClients } : {}),
+        ...(c.maxScanFiles !== undefined ? { maxScanFiles: c.maxScanFiles } : {}), ...(c.maxFileBytes !== undefined ? { maxFileBytes: c.maxFileBytes } : {}), ...(c.branches !== undefined ? { branches: c.branches } : {}),
+      });
+      return { id: 'sql', source, isDelta: () => false };
     },
   };
 
@@ -344,5 +360,5 @@ export function buildSteps(i: BuildInput): Step[] {
     },
   };
 
-  return [jira, git, docs, openapi, catalog, symbols, confluence, sharepoint, ado, github, azure, entra];
+  return [jira, git, docs, openapi, sql, catalog, symbols, confluence, sharepoint, ado, github, azure, entra];
 }

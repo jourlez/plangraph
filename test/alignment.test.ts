@@ -42,7 +42,7 @@ test('the registry has nineteen top-level commands, each key one to three tokens
 /** The two history answers are forms of `trace`: the command each tool runs, and the arguments its schema requires. */
 const HISTORY_TOOLS: Record<string, { command: string; args: Record<string, unknown> }> = { deployments: { command: 'trace', args: { app: 'prod-app' } }, changes: { command: 'trace', args: { repo: 'acme-api', since: '2026-06-01' } } };
 test('MCP tools are exactly the read-only registry commands marked for agents, with the same names; the two history answers are forms of trace', () => {
-  assert.deepEqual(TOOLS.map((t) => t.name).sort(), ['changes', 'check', 'deployments', 'flow', 'forecast', 'graph', 'status', 'ticket', 'try']);
+  assert.deepEqual(TOOLS.map((t) => t.name).sort(), ['changes', 'check', 'deployments', 'flow', 'forecast', 'graph', 'impact', 'status', 'ticket', 'try']);
   for (const t of TOOLS) {
     const command = HISTORY_TOOLS[t.name]?.command ?? t.name;
     assert.ok(registry.has(command), `tool ${t.name} has no registry command ${command}`);
@@ -52,7 +52,7 @@ test('MCP tools are exactly the read-only registry commands marked for agents, w
   // the argv a tool builds resolves to a read command and never to a write form
   for (const t of TOOLS) {
     if (t.name === 'status' || t.name === 'flow') continue; // answered from the libraries, no command runs
-    const args: Record<string, unknown> = HISTORY_TOOLS[t.name]?.args ?? (Object.hasOwn(t.inputSchema.properties, 'key') ? { key: 'ABC-1' } : {});
+    const args: Record<string, unknown> = HISTORY_TOOLS[t.name]?.args ?? (Object.hasOwn(t.inputSchema.properties, 'key') ? { key: 'ABC-1' } : t.name === 'impact' ? { id: 'dbo.Orders' } : {});
     const argv = toolArgv(t.name, args), hit = resolveCommand(registry, argv);
     assert.equal(argv[0], HISTORY_TOOLS[t.name]?.command ?? t.name, `${t.name} runs ${argv[0]}`);
     assert.ok(hit, `${t.name}: ${argv.join(' ')} resolves to no command`);
