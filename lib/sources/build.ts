@@ -169,7 +169,8 @@ export function buildSteps(i: BuildInput): Step[] {
       if (c === undefined) return unconfigured('sources.openapi');
       const source = createOpenapiSource({
         roots: roots(c?.roots ?? s.git?.roots), discover, ...(deps.gitExec !== undefined ? { exec: deps.gitExec } : {}),
-        specs: (c?.specs ?? []).map((f) => path.resolve(i.workspaceRoot, f)),
+        specs: (c?.specs ?? []).map((f) => (typeof f === 'string' ? path.resolve(i.workspaceRoot, f) : { ...f, path: path.resolve(i.workspaceRoot, f.path) })),
+        ...(c?.aspnetRoutes !== undefined ? { aspnetRoutes: c.aspnetRoutes } : {}),
         ...(c?.scanClients !== undefined ? { scanClients: c.scanClients } : {}), ...(c?.maxScanFiles !== undefined ? { maxScanFiles: c.maxScanFiles } : {}),
       });
       return { id: 'openapi', source, isDelta: () => false };

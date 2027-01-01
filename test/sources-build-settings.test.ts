@@ -25,7 +25,7 @@ const FULL = {
     jira: { site_url: 'https://acme.atlassian.net', projects: ['ACME'], jql: 'project = ACME', remote_links: true, reconcile: true, overlap_minutes: 5 },
     git: { roots: ['clones'], stats: 'files', projects: ['ACME'], tracker: 'jira' },
     docs: { roots: ['clones'], files: ['notes/plan.md'], max_docs: 10, max_text_bytes: 2048, text_kinds: ['plan', 'spec'], last_modified: true },
-    openapi: { specs: ['api.yaml'], roots: ['clones'], scan_clients: true, max_scan_files: 20 },
+    openapi: { specs: ['api.yaml', { path: 'b.json', provider: 'api', strip_prefix: '/api' }], aspnet_routes: [{ provider: 'api' }], roots: ['clones'], scan_clients: true, max_scan_files: 20 },
     sql: { projects: ['clones/db/Shop.sqlproj'], default_schema: 'shop', roots: ['clones'], scan_clients: true, max_scan_files: 20, max_file_bytes: 2048, branches: { api: 'next' } },
     catalog: { files: ['catalog.yaml'], roots: ['clones'], sbom: ['bom.json'], edge_files: ['relations.jsonl'] },
     symbols: { indexes: ['index.scip'], roots: ['clones'], max_symbols: 100, members: true },

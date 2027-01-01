@@ -12,12 +12,14 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 - `ingest source sql`: tables, views, procedures and other objects of SQL Server database projects, and what uses them, in the database and (with `scan_clients`) in the code of the repositories (docs/sources/SQL.md). New history kind `data_object`; the links are `uses` edges.
 - `impact` takes the name of a database object, and the MCP server has an `impact` tool. The bound on the MCP tool list is 4,000 characters (3,500 before).
 - `maintain scrub [--write]`: finds, and with `--write` removes, the secrets a graph already holds.
+- Who calls an endpoint (docs/sources/OPENAPI.md): an entry of `sources.openapi.specs` may be `{path, provider, strip_prefix}`, naming the repository that serves the API and the prefix its clients leave out; `sources.openapi.aspnet_routes` (off by default) reads the routes of an ASP.NET repository from its C# files.
 - `check` code `SECRET_IN_HISTORY`: a history row that holds a password or key. A graph that already holds one fails `check` until `maintain scrub --write` ran once.
 - `check` prints `warning: PERSON_SHARE` when one person holds more than `identity.max_share` (default 0.25) of the names or commits of the history, a sign of a wrong identity merge.
 
 ### Changed
 
 - A password or key is no longer stored as written: it is replaced by `[secret removed: <rule>]`, also where it is only repeated (tables, command lines and quoted literals are read), before a history row or a cached observation is written, and before a document's text is hashed or cut. Before, documents with one were reported and stored unchanged (docs/HISTORY.md, Secrets).
+- The scan for callers (`sources.openapi.scan_clients`) also reads `.html` and `.htm` and files up to 2 MiB (before: 256 KiB, without saying which were left out), ignores letter case, needs two fixed segments in a path, and no longer reads tests, `docs/` or hidden folders. Links that only such a file or a one-segment path gave are marked gone on the next run.
 - The development tools are updated: Biome 2.6.12, `@types/node` 26.6.12, knip 6.59.0, lefthook 2.3.3, TypeScript 7.1.2, and ShellCheck 0.12.0, uv 0.14.0 and Claude Code 2.1.358 in CI. The plugin still has no runtime dependency.
 
 ### Fixed

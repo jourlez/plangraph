@@ -50,7 +50,8 @@ The graph directory itself is never read as a clone, even when it is its own rep
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `specs` (openapi) | list of file paths | none | API contracts: OpenAPI or AsyncAPI JSON, protobuf `.proto`, GraphQL SDL (docs/sources/OPENAPI.md) |
+| `specs` (openapi) | list of file paths or `{path, provider, strip_prefix}` | none | API contracts: OpenAPI or AsyncAPI JSON, protobuf `.proto`, GraphQL SDL (docs/sources/OPENAPI.md) |
+| `aspnet_routes` (openapi) | list of `{provider, strip_prefix}` | none | repositories whose ASP.NET routes are read from C# (docs/sources/OPENAPI.md) |
 | `roots`, `scan_clients`, `max_scan_files` (openapi) | see docs/sources/OPENAPI.md | adapter defaults | the clones read for consumers |
 | `roots` (catalog) | list of folders (at most 50) | `sources.git.roots` | clones to read for descriptors, CODEOWNERS and committed SBOMs |
 | `files` (catalog) | list of file paths | none | extra Backstage descriptor files (YAML) |

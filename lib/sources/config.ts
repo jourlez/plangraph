@@ -20,7 +20,9 @@ interface CatalogSettings { files?: string[]; roots?: string[]; sbom?: string[];
 interface ConfluenceSettings { spaces: string[]; maxPages?: number; bodyFormat?: 'storage' | 'atlas_doc_format'; maxTextBytes?: number; labels?: boolean; overlapMinutes?: number; reconcileDays?: number }
 interface SharepointSettings { tenant: string; sites: string[]; maxFiles?: number; maxTextBytes?: number }
 interface SymbolsSettings { indexes: string[]; roots?: string[]; maxSymbols?: number; members?: boolean }
-interface OpenapiSettings { specs: string[]; roots?: string[]; scanClients?: boolean; maxScanFiles?: number }
+/** A repository that serves an API, and the leading part of its paths that its clients leave out. */
+interface Served { provider?: string; stripPrefix?: string }
+interface OpenapiSettings { specs: Array<string | (Served & { path: string })>; roots?: string[]; scanClients?: boolean; maxScanFiles?: number; aspnetRoutes?: Array<Served & { provider: string }> }
 interface SqlSettings { projects: string[]; defaultSchema?: string; roots?: string[]; scanClients?: boolean; maxScanFiles?: number; maxFileBytes?: number; branches?: Record<string, string> }
 interface AdoSettings { org: string; projects?: string[]; branchStats?: boolean; definitions?: boolean; caps?: Partial<Caps>; keys?: { pattern?: string; tracker?: string; ignore?: string[] } }
 interface GithubSettings { repos: string[]; tokenEnv: string; since?: string; tracker?: string; deployments?: boolean; maxDeployments?: number }
@@ -170,14 +172,37 @@ function parseCatalog(r: Reader, v: unknown): CatalogSettings | undefined {
   return out;
 }
 
+function parseServed(r: Reader, o: Obj, at: string): Served {
+  const out: Served = {};
+  if (o.provider !== undefined) set(out, 'provider', r.str(o.provider, `${at}.provider`, (s) => s.length > 0 && s.length <= 300 && !CONTROL.test(s), 'must be a repository name or id (at most 300 characters)'));
+  if (o.strip_prefix !== undefined) {
+    const s = r.str(o.strip_prefix, `${at}.strip_prefix`, (x) => x.length <= 200 && /^\/?[A-Za-z0-9._~-]+(\/[A-Za-z0-9._~-]+)*\/?$/.test(x), 'must be the leading part of a path, such as /api');
+    if (s !== undefined) out.stripPrefix = `/${s.replace(/^\/|\/$/g, '')}`;
+  }
+  return out;
+}
+
 function parseOpenapi(r: Reader, v: unknown): OpenapiSettings | undefined {
-  const o = r.obj(v, 'sources.openapi', ['specs', 'roots', 'scan_clients', 'max_scan_files']);
+  const o = r.obj(v, 'sources.openapi', ['specs', 'roots', 'scan_clients', 'max_scan_files', 'aspnet_routes']);
   if (o === undefined) return undefined;
-  const specs = r.list(o.specs, 'sources.openapi.specs', (x, at) => r.str(x, at, (f) => f.length > 0 && f.length <= 500 && !f.includes('\0'), 'must be a path to an OpenAPI or AsyncAPI JSON document, a .proto file or a GraphQL schema (at most 500 characters)'));
+  const file = (x: unknown, at: string): string | undefined => r.str(x, at, (f) => f.length > 0 && f.length <= 500 && !f.includes('\0'), 'must be a path to an OpenAPI or AsyncAPI JSON document, a .proto file or a GraphQL schema (at most 500 characters)');
+  const specs = r.list<string | (Served & { path: string })>(o.specs, 'sources.openapi.specs', (x, at) => {
+    if (!isObj(x)) return file(x, at);
+    r.obj(x, at, ['path', 'provider', 'strip_prefix']);
+    const p = file(x.path, `${at}.path`), served = parseServed(r, x, at);
+    return p === undefined ? undefined : { path: p, ...served };
+  });
   const out: OpenapiSettings = { specs: specs ?? [] };
   set(out, 'roots', roots(r, o.roots, 'sources.openapi.roots'));
   set(out, 'scanClients', r.bool(o.scan_clients, 'sources.openapi.scan_clients'));
   set(out, 'maxScanFiles', r.int(o.max_scan_files, 'sources.openapi.max_scan_files', 1, 100000));
+  set(out, 'aspnetRoutes', r.list(o.aspnet_routes, 'sources.openapi.aspnet_routes', (x, at) => {
+    if (!isObj(x)) { r.bad(at, 'must be an object with a provider'); return undefined; }
+    r.obj(x, at, ['provider', 'strip_prefix']);
+    const served = parseServed(r, x, at);
+    if (x.provider === undefined) r.bad(`${at}.provider`, 'is required: the repository whose routes are read');
+    return served.provider === undefined ? undefined : { ...served, provider: served.provider };
+  }, 20));
   return out;
 }
 
