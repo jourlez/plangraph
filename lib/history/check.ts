@@ -6,10 +6,11 @@ import { writeAtomicSafe, assertInside } from '../fsafe.ts';
 import { readDataCapped } from '../jsonl.ts';
 import { KINDS, MAX_SHARD_BYTES } from './kinds.ts';
 import { canonicalRow, contentHash, shardText } from './envelope.ts';
+import { redactRow } from '../secrets/redact.ts';
 import { HISTORY_DIR, isShardName, listHistoryFiles, shardOfRow, streamShard } from './shards.ts';
 import { validateRow } from './validate.ts';
 
-export type HistoryCode = 'BAD_LINE' | 'BAD_SCHEMA' | 'WRONG_KIND' | 'WRONG_SHARD' | 'UNSORTED_SHARD' | 'BAD_HASH' | 'DUPLICATE_ID' | 'OVERSIZE' | 'NOT_CANONICAL' | 'SYMLINK' | 'CONFLICT_MARKERS';
+export type HistoryCode = 'BAD_LINE' | 'BAD_SCHEMA' | 'WRONG_KIND' | 'WRONG_SHARD' | 'UNSORTED_SHARD' | 'BAD_HASH' | 'DUPLICATE_ID' | 'OVERSIZE' | 'NOT_CANONICAL' | 'SYMLINK' | 'CONFLICT_MARKERS' | 'SECRET_IN_HISTORY';
 export interface HistoryViolation { code: HistoryCode; path: string; line: number; fix: string }
 
 const MARKER_RE = /^(<{7}( |$)|={7}$|>{7}( |$)|\|{7}( |$))/;
@@ -24,6 +25,7 @@ const FIX: Readonly<Record<HistoryCode, string>> = {
   OVERSIZE: `a shard is at most ${MAX_SHARD_BYTES} bytes: split the source into smaller units`,
   NOT_CANONICAL: 'run plangraph maintain fmt',
   SYMLINK: 'a shard must be a regular file: replace the link with the file',
+  SECRET_IN_HISTORY: 'a row holds a password or key: run plangraph maintain scrub (then --write), and rotate the value',
   CONFLICT_MARKERS: 'resolve the merge conflict (keep both rows when ids differ), then run plangraph maintain fmt',
 };
 
@@ -81,6 +83,7 @@ function checkShard(root: string, rel: string, add: (code: HistoryCode, rel: str
     if (seen.has(id)) note('DUPLICATE_ID', n); else if (prev !== null && id < prev) note('UNSORTED_SHARD', n);
     seen.add(id); if (prev === null || id > prev) prev = id;
     if (r.h !== contentHash(r)) note('BAD_HASH', n);
+    if (redactRow(kind, r).findings.length) note('SECRET_IN_HISTORY', n);
     if (shardOfRow(kind, r) !== rel) note('WRONG_SHARD', n);
     if (line !== canonicalRow(r)) note('NOT_CANONICAL', n);
   }

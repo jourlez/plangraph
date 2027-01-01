@@ -1,5 +1,6 @@
 // plangraph flow next|brief|status|actions: read-only. Nothing is written and no tracker is called (`actions` only prints what the agent would do
 // through the vendor tool). Every title, summary, requirement and command from the plan or a tracker prints inside a fence.
+import { watchoutSection } from './history-extras.ts';
 import { oneLine, fenceInline, ident } from '../../lib/sanitize.ts';
 import { deriveAll } from '../../lib/flow/state.ts';
 import { depsFromModel, planEpics } from '../../lib/flow/deps.ts';
@@ -61,16 +62,17 @@ async function next(ctx: Ctx, args: Args<V>): Promise<number> {
   return 0;
 }
 
-function brief(ctx: Ctx, args: Args): number {
+async function brief(ctx: Ctx, args: Args): Promise<number> {
   const asked = args.positionals[1];
   if (!asked) throw usage('usage: plangraph flow brief KEY [-v]');
   const { model, extras } = loadFlow(ctx);
   const key = resolveTask(ctx, model, asked);
   if (planEpics(model).has(key)) throw usage(`${oneLine(key, 80)} is a plan epic, not a task: plangraph flow next lists the tasks to brief`);
   const files = [...new Set(extras.repos.flatMap((r) => r.touched[key] ?? []))].sort(cmp);
-  const b = buildBrief(model, key, { requirements: extras.requirements, decisions: extras.decisions, repos: extras.repos as unknown as Repo[], links: extras.links, task: { files } });
+  const watch = await watchoutSection(ctx, { tasks: [key] });
+  const b = buildBrief(model, key, { requirements: extras.requirements, decisions: extras.decisions, repos: extras.repos as unknown as Repo[], links: extras.links, task: { files }, ...(watch ? { watchouts: watch.lines } : {}) });
   const fz = (s: string): string => fenceInline(s, 300); // the text of a plan, a tracker or a repository is fenced in the data as it is in the text
-  ctx.io.data?.({ key: b.key, title: fz(b.title), owner: b.owner, repos: b.repos.map((r) => ({ id: r.id, test: fz(r.test), build: fz(r.build) })), requirements: b.requirements.map((r) => ({ id: r.id, text: fz(r.text) })), decisions: b.decisions.map((d) => ({ id: d.id, title: fz(d.title) })), files: b.files, ask: b.ask, omitted: b.omitted }, { next: [] });
+  ctx.io.data?.({ key: b.key, title: fz(b.title), owner: b.owner, repos: b.repos.map((r) => ({ id: r.id, test: fz(r.test), build: fz(r.build) })), requirements: b.requirements.map((r) => ({ id: r.id, text: fz(r.text) })), decisions: b.decisions.map((d) => ({ id: d.id, title: fz(d.title) })), files: b.files, ask: b.ask, omitted: b.omitted, ...(watch ? { watchouts: watch.data } : {}) }, { next: [] });
   ctx.io.outBlock(b.text.split('\n'));
   if (verbose(args)) {
     const d = deriveAll([key], extras.events, depsFromModel(model), { now: ctx.now() }).get(key);

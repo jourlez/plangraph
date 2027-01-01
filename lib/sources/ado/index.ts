@@ -7,6 +7,8 @@ import { AzError } from '../../fetch/az.ts';
 import { validateRow } from '../../history/validate.ts';
 import type { HistoryRowDraft, HistorySink, OpenItemDraft, PutResult, Source, SourceContext, SourceRun, SourceUnit } from '../port.ts';
 import { makeAdoApi } from './api.ts';
+import { pullRequestCuts } from './cuts.ts';
+import { redactText, RUN } from '../../secrets/redact.ts';
 import type { AdoApi } from './api.ts';
 import { DEFAULT_CAPS, DEFAULT_KEYS, SYSTEM, aggregateRuns, mapPipeline, mapProject, mapPullRequest, mapRepo, mapRun, obj, pipelineIdOf, policiesFor, prIdOf, projectIdOf, repoIdOf, str } from './map.ts';
 import type { Caps, J, KeyRules, RunStats } from './map.ts';
@@ -145,7 +147,7 @@ export function adoSource(o: AdoOptions): AdoSource {
       if (o.definitions !== false && repoGuid !== undefined && repoId !== undefined && yamlPath !== undefined) {
         const repo = repos.find((r) => str(r.id)?.toLowerCase() === repoGuid);
         const text = await t.guard(pipelineIdOf(org, project, defId ?? 0), 'the pipeline YAML', 'Read access to the code of the project', () => api.fileText(project, repoGuid, yamlPath, str(obj(detail?.repository).defaultBranch)?.replace(/^refs\/heads\//, '') ?? str((repo as J).defaultBranch)?.replace(/^refs\/heads\//, '')), true);
-        if (text !== undefined) yaml = text.length > caps.definitionBytes ? { text: text.slice(0, caps.definitionBytes), truncated: true } : { text, truncated: false };
+        if (text !== undefined) { const clear = redactText(text, RUN).text; yaml = clear.length > caps.definitionBytes ? { text: clear.slice(0, caps.definitionBytes), truncated: true } : { text: clear, truncated: false }; } // removed before the cut
       }
       const stats = runs === undefined || defId === undefined ? undefined : runs.get(defId) ?? NO_RUNS;
       const row = mapPipeline({ org, project, list: d, repoByGuid, ...(detail !== undefined ? { detail } : {}), ...(yaml !== undefined ? { yaml } : {}), ...(stats !== undefined ? { runs: stats } : {}) });
@@ -238,7 +240,8 @@ export function adoSource(o: AdoOptions): AdoSource {
     const clean = !t.st.partial && excluded.length === 0;
     if (rows.length > 0 || complete) written = addPut(written, await sink.put('pull_request', rows, { seen: at, source: SYSTEM, unit: unit.id, complete }));
     if (keepEdges.length > 0 || complete) written = addPut(written, await sink.put('edge', keepEdges, { seen: at, source: SYSTEM, unit: unit.id, complete }));
-    if (written.trimmed) t.openItems.push({ class: 'limit', subject: repoId, text: 'Some ranges of pull requests hold more comment text than one history file takes; the largest ones there are stored without their threads.' });
+    const cut = pullRequestCuts(repoId, (await sink.stored('pull_request', await sink.existingIds('pull_request', `${repoId}#`))).values(), caps);
+    if (cut !== undefined) t.openItems.push(cut);
     if (complete) {
       await reconcileGone(sink, 'pull_request', `${repoId}#`, goodIds, at);
       await reconcileGone(sink, 'edge', `references|${repoId}#`, new Set(keepEdges.map((e) => e.id)), at);

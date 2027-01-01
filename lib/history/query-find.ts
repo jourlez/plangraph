@@ -29,7 +29,7 @@ const SPEC: Readonly<Record<string, Spec>> = {
   work_item: { key: 'key' }, work_item_detail: { bodyIsDetail: true }, sprint: {}, board: {}, release: {}, person: {}, repo: { key: 'name' }, commit_ref: { key: 'sha', lists: ['paths'] }, pull_request: { body: ['description'] },
   pipeline: {}, package: { key: 'name' }, resource: { key: 'name' }, account: {}, doc: { key: 'path', body: ['text'] }, decision: {}, directory: { key: 'tenant_id' }, app_registration: { key: 'client_id' },
   user_flow: {}, access_policy: {}, project: { key: 'key' }, workflow: {}, field: {}, api_operation: { key: 'operation_id', body: ['path', 'summary'] }, symbol: { key: 'name', body: ['symbol', 'documentation'] },
-  deployment: { key: 'commit', body: ['message'] }, pipeline_run: { key: 'commit' },
+  deployment: { key: 'commit', body: ['message'] }, pipeline_run: { key: 'commit' }, data_object: { key: 'name' }, setting: { key: 'name' },
 };
 const SEARCH_KINDS: readonly string[] = KIND_NAMES.filter((k) => k in SPEC);
 /** Throws when a spec names something that is not a kind of the registry, a key that is not a column of its table, or a body field that the kind lacks. */

@@ -2,7 +2,7 @@
 //   ticket -> commit and pull request -> repo -> pipeline and deployed resource;  package -> repo;  directory -> app registration -> user flow;  parent resource -> hosted resource.
 // A hop is an edge of one of the flow types below, or a field that names a repo (a commit, a pull request or a pipeline row). Organizational edges
 // (sprint, parent ticket, relates, owns, documents) are not flow and are left out; `trace` shows them. Bounded in depth, node count and fan-out, cycle-safe.
-import { DEFAULTS, HARD, COMMIT_ID, PR_ID, clamp, edgesAt, nodeInfo, tableOf, weakest } from './query-core.ts';
+import { DEFAULTS, HARD, SETTING_TYPES, COMMIT_ID, PR_ID, clamp, edgesAt, nodeInfo, tableOf, weakest } from './query-core.ts';
 import type { Confidence, Db, EdgeInfo, NodeInfo } from './query-core.ts';
 
 /** Edge types where the change flows from the `to` end to the `from` end (the ticket drives the commit that references it; a package drives the repo that pins it). */
@@ -50,6 +50,7 @@ function links(db: Db, node: NodeInfo, side: Side, fan: number, more: () => void
   const leavesFrom = side === 'downstream' ? [...FROM_TO] : [...TO_FROM], leavesTo = side === 'downstream' ? [...TO_FROM] : [...FROM_TO];
   edgeLinks('from', leavesFrom);
   edgeLinks('to', leavesTo);
+  if (side === 'downstream' && node.kind === 'setting') edgeLinks('to', SETTING_TYPES); // who declares or reads it
   const byField = (kind: string, col: string, value: string, order: string): void => {
     const rows = db.all(`SELECT id, gone FROM ${tableOf(kind)} WHERE ${col} = ? ORDER BY ${order} LIMIT ?`, value, fan + 1) as Array<{ id: string; gone: unknown }>;
     if (rows.length > fan) more();

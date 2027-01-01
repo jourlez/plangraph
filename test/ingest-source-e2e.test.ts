@@ -318,7 +318,7 @@ test('--root names the folder git and docs read instead of the workspace', async
   assert.equal((await r.run(['ingest', 'source', 'git', '--root', path.join(r.ws, 'nowhere')])).code, 2);
   const wrong = await r.run(['ingest', 'source', 'jira', '--root', only]);
   assert.equal(wrong.code, 2);
-  assert.match(wrong.err.join('\n'), /--root goes with git, docs or all/);
+  assert.match(wrong.err.join('\n'), /--root goes with git, docs, settings or all/);
 });
 
 test('the graph repository is never read as a clone, even when it is its own repository', async () => {
@@ -340,7 +340,7 @@ test('a target that is not trusted is refused with the command that connects it;
   const all = await r.run(['ingest', 'source', 'all', '--json']);
   assert.equal(all.code, 4, show(all));
   assert.deepEqual((all.data.sources as Json[]).map((s) => s.source), ['jira', 'git', 'docs'], 'what needs no trust ran');
-  assert.deepEqual((all.data.skipped as Json[]).map((s) => [s.source, s.kind]), [['openapi', 'unconfigured'], ['catalog', 'unconfigured'], ['symbols', 'unconfigured'], ['confluence', 'unconfigured'], ['sharepoint', 'unconfigured'], ['ado', 'refused'], ['github', 'unconfigured'], ['azure', 'refused'], ['entra', 'refused']]);
+  assert.deepEqual((all.data.skipped as Json[]).map((s) => [s.source, s.kind]), [['settings', 'unconfigured'], ['openapi', 'unconfigured'], ['sql', 'unconfigured'], ['catalog', 'unconfigured'], ['symbols', 'unconfigured'], ['confluence', 'unconfigured'], ['sharepoint', 'unconfigured'], ['ado', 'refused'], ['github', 'unconfigured'], ['azure', 'refused'], ['entra', 'refused']]);
   assert.equal(r.calls.some((c) => /^(?:ado|azure|entra):/.test(c)), false, 'not one request to a source that is not trusted');
   trust(`azure:${SUBS[0]}`, r.env);
   const some = await r.run(['ingest', 'source', 'azure', '--json']);
@@ -426,7 +426,7 @@ test('a source whose credential cannot be used is reported, not guessed: exit 3 
   assert.equal(one.code, 3, show(one));
   const all = await r.run(['ingest', 'source', 'all', '--json'], { deps: broken });
   assert.equal(all.code, 1, show(all));
-  assert.deepEqual((all.data.skipped as Json[]).map((s) => [s.source, s.kind]), [['jira', 'unavailable'], ['openapi', 'unconfigured'], ['catalog', 'unconfigured'], ['symbols', 'unconfigured'], ['confluence', 'unconfigured'], ['sharepoint', 'unconfigured'], ['github', 'unconfigured']]);
+  assert.deepEqual((all.data.skipped as Json[]).map((s) => [s.source, s.kind]), [['jira', 'unavailable'], ['settings', 'unconfigured'], ['openapi', 'unconfigured'], ['sql', 'unconfigured'], ['catalog', 'unconfigured'], ['symbols', 'unconfigured'], ['confluence', 'unconfigured'], ['sharepoint', 'unconfigured'], ['github', 'unconfigured']]);
   const untrusted: SourceDeps = { ...r.deps, jira: async () => { throw new JiraError('not_trusted', 'the Jira site is not trusted yet on this machine, so no credential was read; to allow it run: plangraph setup trust jira:acme.atlassian.net'); } };
   const refused = await r.run(['ingest', 'source', 'jira'], { deps: untrusted });
   assert.equal(refused.code, 4, show(refused));

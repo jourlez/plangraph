@@ -14,7 +14,7 @@ Config (committed, treated as untrusted): `{"jira":{"auth":{"mode":"scoped"},"cl
 
 ## Setup recipe (scoped token)
 
-1. Create the token: Atlassian account settings, Security, API tokens, "Create API token with scopes" (wording unverified, check the UI). Pick Jira as the app and grant read scopes only: `read:jira-work`, `read:jira-user`, and for sprint data `read:sprint:jira-software`, `read:board-scope:jira-software`, `read:issue:jira-software`. Granular equivalents exist. Set a short expiry.
+1. Create the token: Atlassian account settings, Security, API tokens, "Create API token with scopes" (wording unverified, check the UI). Pick Jira as the app and grant read scopes only: `read:jira-work`, `read:jira-user`, and for sprint data `read:sprint:jira-software`, `read:board-scope:jira-software`, `read:issue:jira-software`, and `read:project:jira` (the board list needs it: without it no board and no sprint is read). Granular equivalents exist. Set a short expiry.
 2. Find the cloudId (not a secret): open `https://<site>.atlassian.net/_edge/tenant_info` in a browser, copy `cloudId`. Put it in config as `cloud_id`.
 3. Provide credentials, first match wins:
    - `export JIRA_EMAIL=you@corp.example JIRA_API_TOKEN=...` (type it in your own shell, do not paste into files)

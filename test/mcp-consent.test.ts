@@ -70,7 +70,7 @@ test('tools/list: the five approval tools carry _meta requiresUserInteraction tr
   assert.equal(on.result.tools.length, TOOLS.length + CONSENT_TOOLS.length);
   assert.equal(init.result.instructions, `${INSTRUCTIONS} ${CONSENT_NOTE}`);
   assert.ok(init.result.instructions.length <= 1500);
-  // the size bound of the approval tools: what a session without tool search loads up front (the read-only bound, 3,500, is test/mcp-tools.test.ts)
+  // the size bound of the approval tools: what a session without tool search loads up front (the read-only bound, 4,000, is test/mcp-tools.test.ts)
   assert.ok(JSON.stringify(CONSENT_TOOLS).length <= 2700, `the approval tools are ${JSON.stringify(CONSENT_TOOLS).length} characters`);
 });
 

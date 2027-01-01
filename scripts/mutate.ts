@@ -315,6 +315,11 @@ const MUTATIONS: Array<[string, string, string, string[]]> = [
   ["lib/integrations/superpowers/labels.ts", "return first !== undefined && known.has(first) && (colon", "return first !== undefined && (colon", ["test/takeover-labels.test.ts"]],
   ["lib/docs/generators/impact.ts", "...fencedLines(`requirement:${c.id}`, c.text, 600)", "c.text", ["test/impact.test.ts"]],
   ["src/commands/impact-io.ts", "block: body.length ? fenceBlock('stale-impact', body) : []", "block: body", ["test/impact.test.ts"]],
+  ['lib/insight/identity.ts', 'if (x.label || y.label) return false;', '', ['test/insight-identity-people.test.ts']],
+  ['lib/insight/identity.ts', '|| ROLE_WORDS.has(at(a.full, 0))) return false;', ') return false;', ['test/insight-identity-people.test.ts']],
+  ['lib/insight/identity.ts', 'initials: initials.slice(0, before)', 'initials', ['test/insight-identity-people.test.ts']],
+  ['lib/insight/identity.ts', 'match: differ ? [] :', 'match:', ['test/insight-identity-people.test.ts']],
+  ['lib/insight/share.ts', 'n > max * total', 'n >= max * total', ['test/identity-share.test.ts']],
 ];
 
 // --stale: every entry whose `from` text does not occur exactly once in its file, all of them (the run itself stops at the first), no test run.

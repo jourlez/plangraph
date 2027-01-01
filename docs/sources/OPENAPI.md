@@ -14,12 +14,31 @@ Read-only adapter behind the source port (`lib/sources/port.ts`). It reads API c
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `specs` | list of file paths | none | contract files: OpenAPI or AsyncAPI as JSON, protobuf `.proto`, GraphQL SDL (see below). A relative path is taken from the workspace root. A YAML document, a missing file, a link or a file over 32 MiB is skipped with an open item. |
+| `specs` | list of file paths, or of `{path, provider, strip_prefix}` | none | contract files: OpenAPI or AsyncAPI as JSON, protobuf `.proto`, GraphQL SDL (see below). A relative path is taken from the workspace root. A YAML document, a missing file, a link or a file over 32 MiB is skipped with an open item. `provider` and `strip_prefix`: see "Who calls an endpoint". |
 | `roots` | list of folders | `sources.git.roots` | clones to read for consumers, as for `git` |
 | `scan_clients` | boolean | `false` | also read the code of every clone for string literals that end with an operation path (see below) |
-| `max_scan_files` | integer | 3000 | code files read per repository when scanning |
+| `max_scan_files` | integer | 3000 | code files read per repository when scanning; a repository with more is named in an open item |
+| `aspnet_routes` | list of `{provider, strip_prefix}` (at most 20) | none (off) | read the routes of these repositories from their C# files (see "ASP.NET routes") |
 
 A source with no `openapi` key is not configured: `ingest source all` skips it.
+
+## Who calls an endpoint
+
+```json
+{"sources": {"openapi": {
+  "specs": [{"path": "web-portal/specs/Orders.Api.json", "provider": "orders-api", "strip_prefix": "/api"}],
+  "aspnet_routes": [{"provider": "billing-api", "strip_prefix": "/api"}],
+  "scan_clients": true
+}}}
+```
+
+- `provider` is the repository that serves the API, by name or id. Without it the repository that holds the document is taken to own the operations, which is wrong for a client that keeps a copy of the document of the API it calls. The provider is not read for callers of its own operations. A provider that is no clone under the roots (or a name two clones share) is an open item, and no owner is recorded.
+- `strip_prefix` is the leading part of the paths that clients leave out because their HTTP helper adds it: with `/api`, the literal `'/orders/list'` calls `/api/orders/list`. Such a literal matches only from its start (a `${base}` in front is allowed), and what is left of the path must have two fixed segments. A literal that matches a whole path is never also read this way.
+- Then `plangraph impact "<operation id>"` lists the repositories that call it (downstream), with the files in the evidence of each link (`--json`). `plangraph find /orders/list` finds the operation id.
+
+### ASP.NET routes
+
+`aspnet_routes` is for an API that commits no document. The reader takes the C# text of the provider's default branch and reads: `[Route]`, `[HttpGet]` and the other verb attributes of controllers (also inherited from a base class), templates built from string constants, `+`, `nameof` and interpolation, `[controller]`, `[action]` (without `Async`) and `[area]`, and direct `app.MapGet("...")` calls, also through a `MapGroup` kept in a variable of the same file. A parameter is written `{name}`: constraints, defaults, `?` and `*` are left out. Nothing is compiled or run. A route it cannot work out is counted in an open item and left out. Not read: conventional routing, route conventions that add a prefix, `UsePathBase`, groups passed to another method, `AcceptVerbs`, test projects. The rows have the spec key `<repo id>:aspnet-routes`; an operation that a configured document of the same provider already names is left to the document, and switching the reader off marks its rows gone.
 
 ## Contract formats
 
@@ -42,7 +61,7 @@ Consumers: only the HTTP formats have them. The route-literal scan and the Kiota
 - `api_operation`: one row per operation of each document (method, path template or its equivalent above, operation id, summary, tags, deprecated, title, version, servers). The spec key is `<repo id>:<path in the repo>` when the file lies inside a clone, else `local/specs:<absolute path>`. Rows for operations a document no longer holds are marked gone.
 - `uses` edges, repository to operation, from two signals:
   - **Kiota lock** (`kiota-lock.json` anywhere in the repository's default branch): its include and exclude patterns choose the operations (all of the document's operations when there is no include pattern). Confidence `declared`. Evidence: the lock file's path. The lock's `descriptionLocation` is not compared with the document you named, so keep `specs` to the APIs the repository could consume.
-  - **Route literal** (`scan_clients: true`): a string literal in a code file (`cs`, `vb`, `fs`, `ts`, `tsx`, `js`, `jsx`, `java`, `kt`, `py`, `go`, `rb`, `php`, `swift`, `rs`, `scala`, `dart`) that ends with the operation's path once parameters are folded (`{id}`, `${id}`, `{0}`, `:id` all become `{}`) and a base URL or route prefix is ignored. Confidence `inferred`: it is a heuristic, not a parser, so it can match an unrelated string and misses a path built from pieces. A path must have two segments or seven characters, and a static segment, to be matched. Evidence: up to five file paths.
+  - **Route literal** (`scan_clients: true`): a string literal in a code or page file (`cs`, `vb`, `fs`, `ts`, `tsx`, `js`, `jsx`, `java`, `kt`, `py`, `go`, `rb`, `php`, `swift`, `rs`, `scala`, `dart`, `html`, `htm`, up to 2 MiB) that ends with the operation's path once parameters are folded (`{id}`, `${id}`, `{0}`, `:id` all become `{}`), in any letter case, with a base URL or route prefix ignored. Confidence `inferred`: it is a heuristic, not a parser, so it can match an unrelated string, misses a path built from pieces (`'/orders/' + id + '/lines'`), and does not tell `GET` from `POST` of the same path. A path must have two fixed segments to be matched. Not read: tests (`tests/`, `e2e/`, `__tests__/`, `*.test.*`, `*.spec.*`, `*Tests.cs`), `docs/` and hidden folders. With `aspnet_routes` set, a path that a C# repository declares itself, or declares something under, is not taken as its call to another application. When two providers have the same path, a literal links both. Evidence: up to five file paths.
 
 Questions this answers: `find /api/orders` (the operations), `trace <operation id>` and `impact <operation id>` (which repositories use it, through the `uses` edges).
 

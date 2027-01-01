@@ -139,6 +139,8 @@ async function ticket(ctx: Ctx, args: Args<{ depth?: number; jira?: string; verb
   const proofs = (await import('../../lib/proof.ts')).proofLines((await import('../../lib/proof.ts')).readProofs((await import('../../lib/planstore.ts')).openStore(ctx)), key); // a ticket with no proof: the answer is unchanged
   if (proofs.length) sections.push(['proof', { lines: clip(proofs, long ? 40 : 6), data: proofs, code: 0 }]);
   if (hist !== null) sections.push(['history', { lines: clip(hist.lines, long ? 60 : 12), data: hist.data, code: 0 }]);
+  const extras = await import('./history-extras.ts'), watch = await extras.watchoutSection(ctx, { tasks: [key], ids: hist === null ? [] : await extras.ticketRepos(ctx, by !== null ? asked : key) });
+  if (watch !== null) sections.splice(1, 0, ['watchouts', { lines: watch.lines, data: watch.data, code: 0 }]); // right after the ticket itself: the output limit cuts the end of a long answer
   show(ctx, sections, { found: true, ...(by === null ? {} : { tracked: { key: oneLine(asked, 120), by: oneLine(by, 120) } }), ...(cycle.msg === null ? {} : { cycle: cycle.msg }) });
   return cycle.msg === null ? 0 : 1; // `ready` exits 1 for a ticket that cannot start; here that is an answer inside the section, not a failure
 }
@@ -382,7 +384,7 @@ export const commands: CommandMap = {
   'setup doctor': { ...impl('doctor'), run: doctor as never, options: union(impl('doctor').options, { integrations: { type: 'boolean' } }), summary: `${impl('doctor').summary}; --integrations lists the companion tools instead` },
   'setup uninstall': { ...as('setup uninstall'), destructive: true },
   // plumbing: what the hooks and CI call
-  'maintain build': as('maintain build'), 'maintain export': as('maintain export'), 'maintain refresh': as('maintain refresh'), 'maintain compact': as('maintain compact'), 'maintain fmt': as('maintain fmt'),
+  'maintain build': as('maintain build'), 'maintain export': as('maintain export'), 'maintain refresh': as('maintain refresh'), 'maintain compact': as('maintain compact'), 'maintain fmt': as('maintain fmt'), 'maintain scrub': as('maintain scrub'),
   'maintain resolve': as('maintain resolve'), 'maintain schedule': as('maintain schedule'), 'maintain card': as('maintain card'), 'maintain hook': as('maintain hook'), 'maintain consent-hook': as('maintain consent-hook'),
   'maintain units': { ...impl('units'), run: units as never, positionals: [0, Infinity], options: union(impl('units').options, impl('bundle').options, { bundle: { type: 'boolean' } }), summary: `${impl('units').summary}; --bundle prints one ticket per section instead` },
   explain: as('explain'),

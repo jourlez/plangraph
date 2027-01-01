@@ -16,6 +16,7 @@ import { commands as graph } from './graph.ts';
 import { commands as importObs } from './import.ts';
 import { commands as sync } from './sync.ts';
 import { commands as fmt } from './fmt.ts';
+import { commands as scrub } from './scrub.ts';
 import { commands as resolve } from './resolve.ts';
 import { commands as compact } from './compact.ts';
 import { commands as docs } from './docs.ts';
@@ -49,5 +50,5 @@ import { commands as trackerWrite } from './tracker-write.ts';
 import { commands as historyDerive } from './history-derive.ts';
 import { commands as velocity } from './velocity.ts';
 
-const GROUPS = Object.freeze({ velocity, queries, plan, audit, openItems, analysis, integrations, report, explain, repo, graph, importObs, sync, fmt, resolve, compact, docs, docsBuild, ingest, verdictIo, syncFetch, trust, connect, identity, identityMap, flow, flowClaim, flowProgress, flowDone, flowLink, map, context, refresh, hookPrompt, consent, githooksInstall, commitKey, takeover, uninstall, scheduleTracker, trackerAdopt, ingestInfra, checkAudit, trackerWrite, historyDerive });
+const GROUPS = Object.freeze({ velocity, queries, plan, audit, openItems, analysis, integrations, report, explain, repo, graph, importObs, sync, fmt, scrub, resolve, compact, docs, docsBuild, ingest, verdictIo, syncFetch, trust, connect, identity, identityMap, flow, flowClaim, flowProgress, flowDone, flowLink, map, context, refresh, hookPrompt, consent, githooksInstall, commitKey, takeover, uninstall, scheduleTracker, trackerAdopt, ingestInfra, checkAudit, trackerWrite, historyDerive });
 export const IMPL: CommandMap = Object.freeze(Object.assign(Object.create(null), ...Object.values(GROUPS)));

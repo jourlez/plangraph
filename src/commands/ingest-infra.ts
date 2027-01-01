@@ -27,7 +27,7 @@ async function infra(ctx: Ctx, args: Args<{ 'dry-run'?: boolean; exclude?: strin
   const found: Array<InfraResource & { repo: string }> = [];
   let skipped = 0;
   for (const dir of repos) {
-    const repo = slugOf(path.basename(dir)) ?? 'repo';
+    const repo = slugOf(path.basename(dir)) || 'repo';
     let files: string[] = [];
     try { files = makeGit(dir)('ls-files', '-z').split('\0').filter((f) => f !== '' && infraCandidate(f)); } catch { out(`infra: ${oneLine(repo, 60)}: its files cannot be listed`); continue; }
     if (files.length > MAX_FILES) { skipped += files.length - MAX_FILES; files = files.slice(0, MAX_FILES); }
@@ -51,7 +51,7 @@ async function infra(ctx: Ctx, args: Args<{ 'dry-run'?: boolean; exclude?: strin
   const changed = new Map<string, Map<string, string[]>>(); // repo -> file -> keys
   let cut = '';
   for (const dir of repos) {
-    const repo = slugOf(path.basename(dir)) ?? 'repo', got = commitFilesForKeys(dir, keys), byFile = new Map<string, string[]>();
+    const repo = slugOf(path.basename(dir)) || 'repo', got = commitFilesForKeys(dir, keys), byFile = new Map<string, string[]>();
     if (got.cut) cut = got.cut;
     for (const [k, files] of got.byKey) for (const f of files) byFile.set(f, [...(byFile.get(f) ?? []), k]);
     changed.set(repo, byFile);

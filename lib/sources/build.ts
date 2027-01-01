@@ -22,8 +22,10 @@ import { createGitSource } from './git/source.ts';
 import type { GitExec, GitSource, GitSourceOptions } from './git/index.ts';
 import { discoverClones } from './git/access.ts';
 import { createOpenapiSource } from './openapi/source.ts';
+import { createSqlSource } from './sql/source.ts';
 import { createCatalogSource } from './catalog/source.ts';
 import { createDocsSource } from './docs/source.ts';
+import { createSettingsSource } from './settings/source.ts';
 import { createConfluenceSource } from './confluence/index.ts';
 import { createSymbolsSource } from './symbols/source.ts';
 import { createJiraSource } from './jira/index.ts';
@@ -168,10 +170,26 @@ export function buildSteps(i: BuildInput): Step[] {
       if (c === undefined) return unconfigured('sources.openapi');
       const source = createOpenapiSource({
         roots: roots(c?.roots ?? s.git?.roots), discover, ...(deps.gitExec !== undefined ? { exec: deps.gitExec } : {}),
-        specs: (c?.specs ?? []).map((f) => path.resolve(i.workspaceRoot, f)),
+        specs: (c?.specs ?? []).map((f) => (typeof f === 'string' ? path.resolve(i.workspaceRoot, f) : { ...f, path: path.resolve(i.workspaceRoot, f.path) })),
+        ...(c?.aspnetRoutes !== undefined ? { aspnetRoutes: c.aspnetRoutes } : {}),
         ...(c?.scanClients !== undefined ? { scanClients: c.scanClients } : {}), ...(c?.maxScanFiles !== undefined ? { maxScanFiles: c.maxScanFiles } : {}),
       });
       return { id: 'openapi', source, isDelta: () => false };
+    },
+  };
+
+  const sql: Step = {
+    id: 'sql',
+    async prepare(): Promise<Prepared | Skipped> {
+      const c = s.sql;
+      if (c === undefined) return unconfigured('sources.sql');
+      const source = createSqlSource({
+        roots: roots(c.roots ?? s.git?.roots), discover, ...(deps.gitExec !== undefined ? { exec: deps.gitExec } : {}),
+        projects: c.projects.map((f) => path.resolve(i.workspaceRoot, f)),
+        ...(c.defaultSchema !== undefined ? { defaultSchema: c.defaultSchema } : {}), ...(c.scanClients !== undefined ? { scanClients: c.scanClients } : {}),
+        ...(c.maxScanFiles !== undefined ? { maxScanFiles: c.maxScanFiles } : {}), ...(c.maxFileBytes !== undefined ? { maxFileBytes: c.maxFileBytes } : {}), ...(c.branches !== undefined ? { branches: c.branches } : {}),
+      });
+      return { id: 'sql', source, isDelta: () => false };
     },
   };
 
@@ -239,9 +257,19 @@ export function buildSteps(i: BuildInput): Step[] {
         roots: roots(d?.roots ?? s.git?.roots), discover, watermarks: marks, full, ...(deps.gitExec !== undefined ? { exec: deps.gitExec } : {}),
         ...(keys !== undefined ? { projects: keys } : {}), ...(s.git?.tracker !== undefined ? { tracker: s.git.tracker } : {}),
         ...(d?.maxDocs !== undefined ? { maxDocs: d.maxDocs } : {}), ...(d?.maxTextBytes !== undefined ? { maxTextBytes: d.maxTextBytes } : {}), ...(d?.textKinds !== undefined ? { textKinds: d.textKinds as never } : {}), ...(d?.lastModified !== undefined ? { lastModified: d.lastModified } : {}),
-        ...(d?.files?.length ? { files: d.files.map((f) => path.resolve(i.workspaceRoot, f)) } : {}),
+        ...(d?.files?.length ? { files: d.files.map((f) => path.resolve(i.workspaceRoot, f)), aliases: new Map(Object.entries(d.aliases ?? {}).map(([f, as]) => [path.resolve(i.workspaceRoot, f), as])) } : {}),
       });
       return { id: 'docs', source, isDelta: (unit) => !full && marks.hit(`docs:${unit.id}`) };
+    },
+  };
+
+  const settings: Step = {
+    id: 'settings',
+    async prepare(): Promise<Prepared | Skipped> {
+      const c = s.settings;
+      if (c === undefined) return unconfigured('sources.settings');
+      const source = createSettingsSource({ roots: roots(c.roots ?? s.git?.roots), discover, watermarks: marks, full, ...(deps.gitExec !== undefined ? { exec: deps.gitExec } : {}), ...(c.maxFiles !== undefined ? { maxFiles: c.maxFiles } : {}) });
+      return { id: 'settings', source, isDelta: (unit) => source.unchanged(unit.id) };
     },
   };
 
@@ -281,6 +309,7 @@ export function buildSteps(i: BuildInput): Step[] {
         repos, get: (r) => make(t.proofs.get(`github:${r}`) as SiteProof, g.tokenEnv), full, watermark: (unit) => marks.peek(mark(unit)),
         ...(g.since !== undefined ? { since: g.since } : {}), ...(g.tracker !== undefined ? { tracker: g.tracker } : s.git?.tracker !== undefined ? { tracker: s.git.tracker } : {}),
         ...(keys !== undefined ? { projects: new Set(keys) } : {}),
+        deployments: g.deployments !== false, ...(g.maxDeployments !== undefined ? { maxDeployments: g.maxDeployments } : {}),
       });
       return {
         id: 'github', source, refusals: t.refusals, ...(g.since !== undefined ? { filter: 'only the pull requests updated since sources.github.since are read' } : {}),
@@ -343,5 +372,5 @@ export function buildSteps(i: BuildInput): Step[] {
     },
   };
 
-  return [jira, git, docs, openapi, catalog, symbols, confluence, sharepoint, ado, github, azure, entra];
+  return [jira, git, docs, settings, openapi, sql, catalog, symbols, confluence, sharepoint, ado, github, azure, entra];
 }

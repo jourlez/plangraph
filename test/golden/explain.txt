@@ -11,7 +11,7 @@ spec coverage: spec accept, spec audit, spec delivered, spec gaps, spec ingest, 
 record: record archive, record audit, record capacity, record delete, record drop, record fingerprints, record history, record learning, record link needs, record link person, record link plan, record link repo, record node, record open-item, record rename, record reopen, record repair, record retitle, record schedule tracker, record size, record split, record sprint, record tracker sync, record verdict, record verify
 documents: docs, docs build, docs report
 setup: setup connect, setup doctor, setup githooks, setup harden, setup init, setup reset, setup takeover, setup trust, setup uninstall
-maintain: maintain bootstrap, maintain build, maintain card, maintain compact, maintain consent-hook, maintain export, maintain fmt, maintain hook, maintain migrate, maintain refresh, maintain resolve, maintain schedule, maintain units
+maintain: maintain bootstrap, maintain build, maintain card, maintain compact, maintain consent-hook, maintain export, maintain fmt, maintain hook, maintain migrate, maintain refresh, maintain resolve, maintain schedule, maintain scrub, maintain units
 help: explain
 global: --json -v --dir DIR --if-present
 more: explain COMMAND | explain --json

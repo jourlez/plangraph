@@ -13,7 +13,7 @@ import { scanManifests } from '../lib/sources/git/manifests.ts';
 import { parseBatch, parseLog, parseRefs, ticketKeys } from '../lib/sources/git/parse.ts';
 import { repoIdentity } from '../lib/sources/git/remote.ts';
 import { memoryWatermarks } from '../lib/sources/git/watermark.ts';
-import { docFacts, docIds, docKindOf, isDocPath, secretHints } from '../lib/sources/docs/classify.ts';
+import { docFacts, docIds, docKindOf, isDocPath } from '../lib/sources/docs/classify.ts';
 
 const SHA = (n: number): string => n.toString(16).padStart(40, '0');
 const text = (s: string): Buffer => Buffer.from(s, 'utf8');
@@ -252,12 +252,6 @@ test('docFacts: front matter title wins, an unclosed front matter is plain text,
   assert.equal(docFacts(`# ${'x'.repeat(500)}`).title?.length, 200);
 });
 
-test('secretHints names the pattern, never the match', () => {
-  const key = ['gh', 'p_'].join('') + 'A'.repeat(24);
-  const hints = secretHints(`${"-----BEGIN RSA PRIVATE"} KEY-----\nAccountKey=${'a'.repeat(30)}\nPassword=hunter22\n${'AK' + 'IA'}${'A'.repeat(16)}\n${key}`);
-  assert.deepEqual(hints, ['private key block', 'storage or service bus key', 'password in a connection string', 'cloud access key id', 'access token']);
-  assert.deepEqual(secretHints('nothing here'), []);
-});
 
 test('discoverClones: the result is sorted even when the file system lists folders in another order', (ctx) => {
   const root = tmp();

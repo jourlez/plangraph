@@ -51,11 +51,11 @@ export type Part = { col: string } | { field: string };
 const LABEL: Readonly<Record<string, Part>> = {
   work_item: { col: 'summary' }, sprint: { col: 'name' }, board: { col: 'name' }, release: { col: 'name' }, person: { col: 'display_name' }, repo: { col: 'name' }, commit_ref: { field: 'subject' },
   pull_request: { field: 'title' }, pipeline: { col: 'name' }, package: { col: 'name' }, resource: { col: 'name' }, account: { col: 'name' }, doc: { col: 'path' }, decision: { field: 'text' },
-  directory: { col: 'name' }, app_registration: { col: 'display_name' }, user_flow: { col: 'name' }, access_policy: { col: 'name' }, project: { col: 'name' }, workflow: { col: 'name' }, api_operation: { col: 'path' }, symbol: { col: 'name' }, field: { col: 'name' }, deployment: { col: 'tool' }, pipeline_run: { field: 'number' },
+  directory: { col: 'name' }, app_registration: { col: 'display_name' }, user_flow: { col: 'name' }, access_policy: { col: 'name' }, project: { col: 'name' }, workflow: { col: 'name' }, api_operation: { col: 'path' }, symbol: { col: 'name' }, field: { col: 'name' }, deployment: { col: 'tool' }, pipeline_run: { field: 'number' }, data_object: { col: 'full_name' }, setting: { col: 'name' },
 };
 /** One short state word per kind where the kind has one (a ticket's status, a pull request's state, a repo's live or retired). */
 const STATE: Readonly<Record<string, Part>> = {
-  work_item: { col: 'status' }, sprint: { col: 'state' }, pull_request: { col: 'state' }, resource: { col: 'state' }, directory: { col: 'status' }, decision: { col: 'status' }, repo: { col: 'disabled' }, release: { col: 'released' }, deployment: { field: 'state' }, pipeline_run: { col: 'result' },
+  work_item: { col: 'status' }, sprint: { col: 'state' }, pull_request: { col: 'state' }, resource: { col: 'state' }, directory: { col: 'status' }, decision: { col: 'status' }, repo: { col: 'disabled' }, release: { col: 'released' }, deployment: { field: 'state' }, pipeline_run: { col: 'result' }, data_object: { col: 'object_kind' },
 };
 /** Throws when a label or state names a kind that is not a node kind, or a column or field that the kind lacks. `what` is the table's name in the message. */
 export function checkParts(parts: Readonly<Record<string, Part>>, what: string, nodeKinds: readonly string[] = NODE_KINDS): void {
@@ -118,6 +118,10 @@ export const weakest = (a: Confidence, b: Confidence): Confidence => (RANK[a] <=
 /** `commit_ref` ids are `<repo id>@<sha>`, pull request ids `<repo id>#<number>`: the repo of such an id without a lookup. */
 export const COMMIT_ID = /^(.+)@([0-9a-f]{7,64})$/;
 export const PR_ID = /^(.+)#(\d+)$/;
+
+/** A repository declares or reads hundreds of settings, and one common name joins every repository: a walk follows these only from a setting it starts at, or when asked by type. */
+export const SETTING_TYPES: readonly string[] = Object.freeze(['declares', 'reads']);
+export const WALKED: readonly string[] = Object.freeze(EDGE_LIST.filter((t) => !SETTING_TYPES.includes(t)));
 
 /** The edge rows of one end of an id, ordered by id, at most `limit` (the caller asks for one more than it keeps to learn whether it was clipped). */
 export function edgesAt(db: Db, end: 'from' | 'to', id: string, types: readonly string[] | undefined, limit: number): EdgeInfo[] {

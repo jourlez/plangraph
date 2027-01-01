@@ -1,6 +1,7 @@
 // JSONL reading shared by the CLI and the library modules. One record per line; every problem is reported as file:line.
 import fs from 'node:fs';
 import path from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 
 import { validators } from './schema.ts';
 import type { Rec } from './schema.ts';
@@ -113,7 +114,7 @@ export function readStreamCapped(fd: number, maxBytes: number, { timeoutMs = 300
 // Residual: a swap of an INTERMEDIATE directory component between the lstat and the open is not detectable without openat (docs/CONTRACT.md).
 const NOFOLLOW = fs.constants.O_NOFOLLOW || 0;
 const err = (code: string, m: string) => Object.assign(new Error(m), { code });
-export function readCapped(file: string, maxBytes: number, { fsImpl = fs, follow = true }: { fsImpl?: typeof fs; follow?: boolean } = {}): string {
+function openRegular(file: string, { fsImpl = fs, follow = true }: { fsImpl?: typeof fs; follow?: boolean } = {}): number {
   let pre: fs.Stats | null = null;
   if (!follow) {
     pre = fsImpl.lstatSync(file); // ENOENT propagates: a missing file is the caller's business
@@ -126,8 +127,30 @@ export function readCapped(file: string, maxBytes: number, { fsImpl = fs, follow
     const st = fsImpl.fstatSync(fd);
     if (!st.isFile()) throw err('NOT_A_FILE', 'not a regular file');
     if (pre && !sameFile(st, pre, { ctime: true })) throw err('SWAPPED', 'file was replaced while it was opened');
-    return readStreamCapped(fd, maxBytes, { fsImpl });
-  } finally { fsImpl.closeSync(fd); }
+  } catch (e) { fsImpl.closeSync(fd); throw e; }
+  return fd;
+}
+export function readCapped(file: string, maxBytes: number, { fsImpl = fs, follow = true }: { fsImpl?: typeof fs; follow?: boolean } = {}): string {
+  const fd = openRegular(file, { fsImpl, follow });
+  try { return readStreamCapped(fd, maxBytes, { fsImpl }); } finally { fsImpl.closeSync(fd); }
+}
+/** The lines of a plan data file of any size, as `text.split('\n')` would give them, one at a time; opened like readDataCapped. */
+export function* dataLines(file: string): Generator<string> {
+  const fd = openRegular(file, { follow: false });
+  try {
+    const buf = Buffer.allocUnsafe(1 << 20), dec = new StringDecoder('utf8');
+    let rest = '';
+    for (;;) {
+      const n = fs.readSync(fd, buf, 0, buf.length, null);
+      if (n === 0) break;
+      const parts = dec.write(buf.subarray(0, n)).split('\n'), last = parts.pop() as string;
+      if (parts.length === 0) { rest += last; continue; } // a long line is not split again for every chunk
+      yield rest + (parts[0] as string);
+      yield* parts.slice(1);
+      rest = last;
+    }
+    yield rest + dec.end();
+  } finally { fs.closeSync(fd); }
 }
 /** readCapped for plan data files: never follows a symlink and refuses a file swapped between the check and the open (see above). */
 export const readDataCapped = (file: string, maxBytes: number, opts: { fsImpl?: typeof fs } = {}): string => readCapped(file, maxBytes, { ...opts, follow: false });

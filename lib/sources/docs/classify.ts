@@ -45,15 +45,3 @@ export function docFacts(text: string, max = 100): DocFacts {
 
 /** The ids of the documents of a tree: `<repo id>:<path>`, sorted. */
 export const docIds = (repoId: string, paths: readonly string[]): string[] => paths.filter(isDocPath).map((p) => `${repoId}:${p}`).sort();
-
-// Advisory secret patterns (decision 6: scanning only reports, nothing is blocked or redacted). The matched text is never kept, only the pattern name.
-const SECRET_PATTERNS: ReadonlyArray<readonly [string, RegExp]> = [
-  ['private key block', /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----/],
-  ['storage or service bus key', /\b(?:AccountKey|SharedAccessKey|PrimaryKey)\s*=\s*[A-Za-z0-9+/=]{20,}/],
-  ['password in a connection string', /\b(?:Password|Pwd)\s*=\s*[^;\s'"<]{6,}/i],
-  ['cloud access key id', /\bAKIA[0-9A-Z]{16}\b/],
-  ['access token', /\b(?:ghp|gho|ghs|github_pat)_[A-Za-z0-9_]{20,}\b|\bxox[abprs]-[A-Za-z0-9-]{10,}/],
-  ['json web token', /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/],
-];
-/** The names of the secret-looking patterns found in `text` (never the matched text). */
-export const secretHints = (text: string): string[] => SECRET_PATTERNS.filter(([, re]) => re.test(text)).map(([n]) => n);

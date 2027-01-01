@@ -86,6 +86,27 @@ export function shardOf(files: readonly string[], timings: Readonly<Record<strin
   return (bins[index - 1] as string[]).sort();
 }
 
+type Timings = Readonly<Record<string, number>>;
+/**
+ * The weights of the Windows shards. With no usable Windows timings (no file, not an object of numbers, or fewer than half of `files` recorded) the Linux timings and the
+ * overhead come back unchanged. Otherwise each file weighs its Windows seconds, one with none its Linux seconds times the typical Windows/Linux ratio, and the overhead is
+ * scaled by the same ratio: a recorded time covers the tests only, not starting the process and loading its modules, so the fixed cost per file stays.
+ */
+export function windowsWeights(files: readonly string[], linux: Timings, windows: unknown, overhead: number): { timings: Timings; overhead: number } {
+  const plain = { timings: linux, overhead };
+  if (typeof windows !== 'object' || windows === null) return plain;
+  const win = Object.fromEntries(Object.entries(windows).filter(([, s]) => typeof s === 'number' && Number.isFinite(s) && s > 0)) as Timings;
+  if (!files.length || files.filter((f) => win[f] !== undefined).length * 2 < files.length) return plain;
+  const ratios = files.flatMap((f) => ((linux[f] ?? 0) > 0 && win[f] !== undefined ? [(win[f] as number) / (linux[f] as number)] : [])).sort((a, b) => a - b);
+  if (!ratios.length) return plain;
+  const ratio = ratios[Math.floor((ratios.length - 1) / 2)] as number;
+  const timings = Object.fromEntries(files.flatMap((f) => { const s = win[f] ?? (linux[f] === undefined ? undefined : (linux[f] as number) * ratio); return s === undefined ? [] : [[f, s]]; }));
+  return { timings, overhead: Math.round(overhead * ratio) };
+}
+
+/** scripts/test-timings-windows.json (written by scripts/refresh-timings.ts), or null: it only balances shards, so its absence or damage never fails a run. */
+const windowsTimings = (): unknown => { try { return JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'test-timings-windows.json'), 'utf8')); } catch { return null; } };
+
 if (import.meta.main) {
   const args = process.argv.slice(2);
   const sh = args.indexOf('--shard'), shardArg = sh >= 0 ? args.splice(sh, 2)[1] : undefined;
@@ -102,7 +123,8 @@ if (import.meta.main) {
   let g = groups(files)[args[0] as GroupName]; // args[0] was checked against the group names above
   if (shard) {
     const timings = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'test-timings.json'), 'utf8')) as Record<string, number>;
-    try { g = shardOf(g, timings, Number(shard[1]), Number(shard[2]), overhead); } catch (e) { console.error((e as Error).message); process.exit(2); }
+    const w = args[0] === 'windows' ? windowsWeights(g, timings, windowsTimings(), overhead) : { timings, overhead };
+    try { g = shardOf(g, w.timings, Number(shard[1]), Number(shard[2]), w.overhead); } catch (e) { console.error((e as Error).message); process.exit(2); }
   }
   process.stdout.write(`${g.join('\n')}\n`);
 }

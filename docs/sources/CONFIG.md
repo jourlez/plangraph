@@ -40,17 +40,29 @@ The site and credentials are not here: `jira.tenant` (an alias) and `setup conne
 | `stats` (git) | `lines`, `files`, `none` | `lines` | what to read of each commit's change (docs/sources/GIT.md) |
 | `projects` (git) | list of tracker project keys | `sources.jira.projects` | the keys that count as ticket keys in commit messages |
 | `tracker` (git) | name | `jira` | the tracker the keys belong to |
-| `files` (docs) | list of file paths (at most 500 characters each) | none | extra text files outside any clone (a release checklist, an exported page; `.md`, `.mdx`, `.markdown`, `.txt`). A relative path is taken from the workspace root. They form the unit `local/files`: one `doc` row each (id `local/files:<absolute path>`), ticket keys in the text become `documents` edges. A link, a folder, a secret file, a non-text file or a missing path is excluded and reported as an open item; a file over 4 MiB gets a row without text. |
+| `files` (docs) | list of file paths (at most 500 characters each), or `{"path": ..., "as": NAME}` | none | extra text files outside any clone (a release checklist, an exported page; `.md`, `.mdx`, `.markdown`, `.txt`). A relative path is taken from the workspace root. They form the unit `local/files`: one `doc` row each (id `local/files:<absolute path>`), ticket keys in the text become `documents` edges. With `as` (a relative name such as `map.md`, used once) the row is `local/files:NAME` and holds no path of this machine; adding `as` to a file already loaded marks its old row gone. A link, a folder, a secret file, a non-text file or a missing path is excluded and reported as an open item; a file over 4 MiB gets a row without text. |
 | `max_docs`, `max_text_bytes`, `text_kinds`, `last_modified` (docs) | see docs/sources/GIT.md | adapter defaults | how much of each document is read and kept |
 | `indexes`, `roots`, `max_symbols`, `members` (symbols) | see docs/sources/SYMBOLS.md | none (`indexes` is required) | SCIP index files to read (produced by the project's own indexer; plangraph never runs one), the clones that tie an index to a repository, the rows kept per index (default 200000), and whether members of types are kept (default false) |
 
 The graph directory itself is never read as a clone, even when it is its own repository.
 
+## `sources.settings`
+
+Setting names, never values (docs/QUERY.md section 3a). `{}` reads the clones of `sources.git.roots` with every default; absent, the source is not configured.
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `roots` | list of folders (at most 50) | `sources.git.roots` | clones to read |
+| `max_files` | 1 to 200000 | 20000 | files read per repository; settings files are kept first, and more is a `limit` open item |
+
+Files over 1 MB are not read. A `.env` file, `secrets.json` and key files are never opened.
+
 ## `sources.openapi` and `sources.catalog`
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `specs` (openapi) | list of file paths | none | API contracts: OpenAPI or AsyncAPI JSON, protobuf `.proto`, GraphQL SDL (docs/sources/OPENAPI.md) |
+| `specs` (openapi) | list of file paths or `{path, provider, strip_prefix}` | none | API contracts: OpenAPI or AsyncAPI JSON, protobuf `.proto`, GraphQL SDL (docs/sources/OPENAPI.md) |
+| `aspnet_routes` (openapi) | list of `{provider, strip_prefix}` | none | repositories whose ASP.NET routes are read from C# (docs/sources/OPENAPI.md) |
 | `roots`, `scan_clients`, `max_scan_files` (openapi) | see docs/sources/OPENAPI.md | adapter defaults | the clones read for consumers |
 | `roots` (catalog) | list of folders (at most 50) | `sources.git.roots` | clones to read for descriptors, CODEOWNERS and committed SBOMs |
 | `files` (catalog) | list of file paths | none | extra Backstage descriptor files (YAML) |
@@ -58,6 +70,10 @@ The graph directory itself is never read as a clone, even when it is its own rep
 | `edge_files` (catalog) | list of file paths | none | JSON Lines edge files exported by other tools (docs/sources/CATALOG.md) |
 
 A relative path is taken from the workspace root. `"catalog": {}` reads the clones only.
+
+## `sources.sql`
+
+Keys `projects` (required), `default_schema`, `roots`, `scan_clients`, `max_scan_files`, `max_file_bytes` and `branches`: see docs/sources/SQL.md.
 
 ## `sources.ado`
 
@@ -112,5 +128,6 @@ Resources are tied to repositories through the repository rows already in the hi
 | `bot_patterns`, `generic_local_parts` | lists | the module defaults | replace the lists of docs/INSIGHT.md |
 | `merge`, `keep_separate` | lists of pairs of references | none | a human decision: two identities are one person, or are never merged |
 | `external`, `bot` | lists of references | none | the identities that are an external person, or a bot (never counted as owners) |
+| `max_share` | number above 0, at most 1 | 0.25 | `check` warns when one person holds more than this share of the names or commits (docs/INSIGHT.md) |
 
 A reference is an email, login, id or name, compared without case.

@@ -109,9 +109,9 @@ export async function readTree(exec: GitExec, dir: string, ref: string): Promise
   return text === null ? [] : parseTree(text).filter((e) => e.type === 'blob' && !hasControl(e.path));
 }
 
-/** The text of the given blobs (id -> utf8), one `cat-file --batch` call. A blob with a NUL byte is binary and left out; a secret file is never asked for. */
-export async function readBlobs(exec: GitExec, dir: string, entries: readonly TreeEntry[]): Promise<Map<string, string>> {
-  const want = [...new Map(entries.filter((e) => !isSecretFile(e.path)).map((e) => [e.oid, e])).values()];
+/** The text of the given blobs (id -> utf8), one `cat-file --batch` call. A blob with a NUL byte is binary and left out; a secret file is never asked for, but for a path `allow` names (an example of a `.env` file, read for its setting names). */
+export async function readBlobs(exec: GitExec, dir: string, entries: readonly TreeEntry[], allow: (path: string) => boolean = () => false): Promise<Map<string, string>> {
+  const want = [...new Map(entries.filter((e) => !isSecretFile(e.path) || allow(e.path)).map((e) => [e.oid, e])).values()];
   const out = new Map<string, string>();
   if (!want.length) return out;
   const raw = parseBatch(await exec(dir, ['cat-file', '--batch'], { input: `${want.map((e) => e.oid).join('\n')}\n`, maxBytes: 256 * 1024 * 1024 }));

@@ -15,7 +15,7 @@ const RULES: Record<'cloud' | 'datacenter', Array<[string, RegExp]>> = {
     ['GET', new RegExp(`^/rest/api/3/issue/${K}$`)], ['GET', new RegExp(`^/rest/api/3/issue/${K}/(changelog|comment|remotelink|worklog)$`)],
     // full-depth reads (lib/sources/jira; search/jql is the POST above, paged by nextPageToken): the project, status, workflow and user lists and a project's versions
     ['GET', /^\/rest\/api\/3\/project$/], ['GET', /^\/rest\/api\/3\/project\/search$/], ['GET', /^\/rest\/api\/3\/project\/[A-Z][A-Z0-9_]*\/versions$/],
-    ['GET', /^\/rest\/api\/3\/status$/], ['GET', /^\/rest\/api\/3\/workflow\/search$/], ['GET', /^\/rest\/api\/3\/user\/search$/],
+    ['GET', /^\/rest\/api\/3\/status$/], ['GET', /^\/rest\/api\/3\/workflows\/search$/], ['GET', /^\/rest\/api\/3\/user\/search$/],
     ['GET', /^\/rest\/agile\/1\.0\/board$/], ['GET', /^\/rest\/agile\/1\.0\/board\/\d+\/sprint$/], ['GET', /^\/rest\/agile\/1\.0\/sprint\/\d+\/issue$/],
     ['GET', /^\/wiki\/api\/v2\/spaces\/\d{1,20}\/pages$/], // Confluence Cloud v2: the pages of one space (sync-fetch)
     // Confluence Cloud v2, the `confluence` source (lib/sources/confluence). Verified against https://dac-static.atlassian.com/cloud/confluence/openapi-v2.v3.json on 2026-12-16:

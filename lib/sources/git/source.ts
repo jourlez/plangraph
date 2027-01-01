@@ -25,6 +25,7 @@ import type { RepoIdentity } from './remote.ts';
 import { MARK_MAX } from './watermark.ts';
 import type { Watermarks } from './watermark.ts';
 import { createHash } from 'node:crypto';
+import { redactText } from '../../secrets/redact.ts';
 import { availableParallelism } from 'node:os';
 
 export interface GitSourceOptions extends CloneOptions {
@@ -256,7 +257,7 @@ export function createGitSource(o: GitSourceOptions): GitSource {
       build = facts.build; packages = facts.packages;
       if (packages.length > CAPS.packages) { open({ class: 'limit', subject: repoId, text: `${packages.length} direct dependencies; the repo row lists ${CAPS.packages}.` }); packages = packages.slice(0, CAPS.packages); }
       if (ownFile) { const t = texts.get(ownFile.oid); if (t !== undefined) { codeownersFile = ownFile.path; codeowners = parseCodeowners(t).slice(0, CAPS.codeowners); } }
-      if (readmeEntry) { const t = texts.get(readmeEntry.oid); if (t !== undefined) readme = capBytes(t, readmeBytes).text; }
+      if (readmeEntry) { const t = texts.get(readmeEntry.oid); if (t !== undefined) readme = capBytes(redactText(t).text, readmeBytes).text; } // removed before the cut, which could leave half a secret
       const gm = mods ? texts.get(mods.oid) : undefined;
       if (gm) {
         let cur: Record<string, unknown> | null = null;

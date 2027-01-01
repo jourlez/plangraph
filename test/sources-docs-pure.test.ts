@@ -1,7 +1,7 @@
 // The pure parts of the docs source: which files are documents, their kind, title and headings, secret hints.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { docFacts, docIds, docKindOf, isDocPath, secretHints } from '../lib/sources/docs/classify.ts';
+import { docFacts, docIds, docKindOf, isDocPath } from '../lib/sources/docs/classify.ts';
 
 test('isDocPath: markdown outside dependency folders; secret-named and control-character paths are not documents', () => {
   for (const p of ['README.md', 'docs/a/b.md', 'x/y.MDX', 'notes.markdown', 'CLAUDE.md', '.github/copilot-instructions.md', '.claude/skills/x/SKILL.md']) assert.ok(isDocPath(p), p);
@@ -28,11 +28,4 @@ test('docFacts: title from front matter or the first level-1 heading, headings o
 });
 test('docIds: repo id and path, only documents, sorted', () => {
   assert.deepEqual(docIds('r/x', ['b.md', 'a/c.txt', 'a.md', 'node_modules/z.md']), ['r/x:a.md', 'r/x:b.md']);
-});
-test('secretHints names the pattern, never the match', () => {
-  const t = 'key -----BEGIN RSA PRIVATE' + ' KEY-----\nAccountKey=abcdefghijklmnopqrstuvwxyz0123==\nServer=x;Password=hunter2hunter2;\nAKIAABCDEFGHIJKLMNOP gh' + 'p_abcdefghijklmnopqrstuvwxyz0123 eyJhbGciOiJIUzI1.eyJzdWIiOiIxMjM0NTY3.SflKxwRJSMeKKF2QT4fwpM';
-  const h = secretHints(t);
-  assert.deepEqual(h, ['private key block', 'storage or service bus key', 'password in a connection string', 'cloud access key id', 'access token', 'json web token']);
-  assert.ok(!JSON.stringify(h).includes('hunter2'));
-  assert.deepEqual(secretHints('We rotate the password monthly. Password: see the vault. AKIA is a prefix.'), []);
 });

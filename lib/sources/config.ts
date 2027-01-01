@@ -10,23 +10,27 @@ import { REPO_RE } from '../fetch/trust.ts';
 import { parseSite } from './sharepoint/site.ts';
 import type { Caps } from './ado/index.ts';
 
-export const SOURCE_IDS = ['jira', 'git', 'docs', 'openapi', 'catalog', 'symbols', 'confluence', 'sharepoint', 'ado', 'github', 'azure', 'entra'] as const;
+export const SOURCE_IDS = ['jira', 'git', 'docs', 'settings', 'openapi', 'sql', 'catalog', 'symbols', 'confluence', 'sharepoint', 'ado', 'github', 'azure', 'entra'] as const;
 
 interface JiraSettings { siteUrl?: string; projects?: string[]; jql?: string; remoteLinks?: boolean; reconcile?: boolean; overlapMinutes?: number }
 interface GitSettings { roots?: string[]; stats?: 'lines' | 'files' | 'none'; projects?: string[]; tracker?: string }
-interface DocsSettings { roots?: string[]; files?: string[]; maxDocs?: number; maxTextBytes?: number; textKinds?: string[]; lastModified?: boolean }
+interface RepoSettings { roots?: string[]; maxFiles?: number }
+interface DocsSettings { roots?: string[]; files?: string[]; /** the name a file of `files` is stored under, by its configured path */ aliases?: Record<string, string>; maxDocs?: number; maxTextBytes?: number; textKinds?: string[]; lastModified?: boolean }
 // Settings of the sources, one parser each (parseCatalog etc.).
 interface CatalogSettings { files?: string[]; roots?: string[]; sbom?: string[]; edgeFiles?: string[] }
 interface ConfluenceSettings { spaces: string[]; maxPages?: number; bodyFormat?: 'storage' | 'atlas_doc_format'; maxTextBytes?: number; labels?: boolean; overlapMinutes?: number; reconcileDays?: number }
 interface SharepointSettings { tenant: string; sites: string[]; maxFiles?: number; maxTextBytes?: number }
 interface SymbolsSettings { indexes: string[]; roots?: string[]; maxSymbols?: number; members?: boolean }
-interface OpenapiSettings { specs: string[]; roots?: string[]; scanClients?: boolean; maxScanFiles?: number }
+/** A repository that serves an API, and the leading part of its paths that its clients leave out. */
+interface Served { provider?: string; stripPrefix?: string }
+interface OpenapiSettings { specs: Array<string | (Served & { path: string })>; roots?: string[]; scanClients?: boolean; maxScanFiles?: number; aspnetRoutes?: Array<Served & { provider: string }> }
+interface SqlSettings { projects: string[]; defaultSchema?: string; roots?: string[]; scanClients?: boolean; maxScanFiles?: number; maxFileBytes?: number; branches?: Record<string, string> }
 interface AdoSettings { org: string; projects?: string[]; branchStats?: boolean; definitions?: boolean; caps?: Partial<Caps>; keys?: { pattern?: string; tracker?: string; ignore?: string[] } }
-interface GithubSettings { repos: string[]; tokenEnv: string; since?: string; tracker?: string }
+interface GithubSettings { repos: string[]; tokenEnv: string; since?: string; tracker?: string; deployments?: boolean; maxDeployments?: number }
 interface AzureSettings { subscriptions: string[]; envRules?: EnvRule[]; concurrency?: number }
 interface EntraSettings { tenants: EntraTenant[] }
-export interface SourcesSettings { jira?: JiraSettings; git?: GitSettings; docs?: DocsSettings; openapi?: OpenapiSettings; catalog?: CatalogSettings; symbols?: SymbolsSettings; confluence?: ConfluenceSettings; sharepoint?: SharepointSettings; ado?: AdoSettings; github?: GithubSettings; azure?: AzureSettings; entra?: EntraSettings }
-export interface IdentityPolicy { storeIdentifiers: boolean; config: IdentityConfig; overrides: IdentityOverrides }
+export interface SourcesSettings { jira?: JiraSettings; git?: GitSettings; docs?: DocsSettings; settings?: RepoSettings; openapi?: OpenapiSettings; sql?: SqlSettings; catalog?: CatalogSettings; symbols?: SymbolsSettings; confluence?: ConfluenceSettings; sharepoint?: SharepointSettings; ado?: AdoSettings; github?: GithubSettings; azure?: AzureSettings; entra?: EntraSettings }
+export interface IdentityPolicy { storeIdentifiers: boolean; config: IdentityConfig; overrides: IdentityOverrides; /** check: PERSON_SHARE */ maxShare?: number }
 export interface ParsedSources { sources: SourcesSettings; identity: IdentityPolicy; problems: string[] }
 
 type Obj = Record<string, unknown>;
@@ -169,14 +173,75 @@ function parseCatalog(r: Reader, v: unknown): CatalogSettings | undefined {
   return out;
 }
 
+function parseServed(r: Reader, o: Obj, at: string): Served {
+  const out: Served = {};
+  if (o.provider !== undefined) set(out, 'provider', r.str(o.provider, `${at}.provider`, (s) => s.length > 0 && s.length <= 300 && !CONTROL.test(s), 'must be a repository name or id (at most 300 characters)'));
+  if (o.strip_prefix !== undefined) {
+    const s = r.str(o.strip_prefix, `${at}.strip_prefix`, (x) => x.length <= 200 && /^\/?[A-Za-z0-9._~-]+(\/[A-Za-z0-9._~-]+)*\/?$/.test(x), 'must be the leading part of a path, such as /api');
+    if (s !== undefined) out.stripPrefix = `/${s.replace(/^\/|\/$/g, '')}`;
+  }
+  return out;
+}
+
 function parseOpenapi(r: Reader, v: unknown): OpenapiSettings | undefined {
-  const o = r.obj(v, 'sources.openapi', ['specs', 'roots', 'scan_clients', 'max_scan_files']);
+  const o = r.obj(v, 'sources.openapi', ['specs', 'roots', 'scan_clients', 'max_scan_files', 'aspnet_routes']);
   if (o === undefined) return undefined;
-  const specs = r.list(o.specs, 'sources.openapi.specs', (x, at) => r.str(x, at, (f) => f.length > 0 && f.length <= 500 && !f.includes('\0'), 'must be a path to an OpenAPI or AsyncAPI JSON document, a .proto file or a GraphQL schema (at most 500 characters)'));
+  const file = (x: unknown, at: string): string | undefined => r.str(x, at, (f) => f.length > 0 && f.length <= 500 && !f.includes('\0'), 'must be a path to an OpenAPI or AsyncAPI JSON document, a .proto file or a GraphQL schema (at most 500 characters)');
+  const specs = r.list<string | (Served & { path: string })>(o.specs, 'sources.openapi.specs', (x, at) => {
+    if (!isObj(x)) return file(x, at);
+    r.obj(x, at, ['path', 'provider', 'strip_prefix']);
+    const p = file(x.path, `${at}.path`), served = parseServed(r, x, at);
+    return p === undefined ? undefined : { path: p, ...served };
+  });
   const out: OpenapiSettings = { specs: specs ?? [] };
   set(out, 'roots', roots(r, o.roots, 'sources.openapi.roots'));
   set(out, 'scanClients', r.bool(o.scan_clients, 'sources.openapi.scan_clients'));
   set(out, 'maxScanFiles', r.int(o.max_scan_files, 'sources.openapi.max_scan_files', 1, 100000));
+  set(out, 'aspnetRoutes', r.list(o.aspnet_routes, 'sources.openapi.aspnet_routes', (x, at) => {
+    if (!isObj(x)) { r.bad(at, 'must be an object with a provider'); return undefined; }
+    r.obj(x, at, ['provider', 'strip_prefix']);
+    const served = parseServed(r, x, at);
+    if (x.provider === undefined) r.bad(`${at}.provider`, 'is required: the repository whose routes are read');
+    return served.provider === undefined ? undefined : { ...served, provider: served.provider };
+  }, 20));
+  return out;
+}
+
+// a git branch name, as far as it is compared with the refs of a clone (it is never passed to git)
+const BRANCH = /^(?!-)[^\x00-\x20\x7f~^:?*[\\]{1,200}$/;
+function parseSql(r: Reader, v: unknown): SqlSettings | undefined {
+  const o = r.obj(v, 'sources.sql', ['projects', 'default_schema', 'roots', 'scan_clients', 'max_scan_files', 'max_file_bytes', 'branches']);
+  if (o === undefined) return undefined;
+  const projects = r.list(o.projects, 'sources.sql.projects', (x, at) => r.str(x, at, (f) => f.length <= 500 && /\.sqlproj$/i.test(f) && !CONTROL.test(f), 'must be a path to a .sqlproj file (at most 500 characters)'), 100);
+  if (projects === undefined || projects.length === 0) { if (o.projects === undefined || (Array.isArray(o.projects) && o.projects.length === 0)) r.bad('sources.sql.projects', 'is required: a list of .sqlproj file paths'); return undefined; }
+  const out: SqlSettings = { projects };
+  if (o.default_schema !== undefined) set(out, 'defaultSchema', r.str(o.default_schema, 'sources.sql.default_schema', (s) => /^[A-Za-z_]\w{0,127}$/.test(s), 'must be a schema name such as dbo'));
+  set(out, 'roots', roots(r, o.roots, 'sources.sql.roots'));
+  set(out, 'scanClients', r.bool(o.scan_clients, 'sources.sql.scan_clients'));
+  set(out, 'maxScanFiles', r.int(o.max_scan_files, 'sources.sql.max_scan_files', 1, 100000));
+  set(out, 'maxFileBytes', r.int(o.max_file_bytes, 'sources.sql.max_file_bytes', 1024, 64 * 1024 * 1024));
+  if (o.branches !== undefined) {
+    if (!isObj(o.branches) || Object.keys(o.branches).length > MAX_LIST) r.bad('sources.sql.branches', 'must be an object of repository to branch name');
+    else {
+      const branches: Array<[string, string]> = [];
+      for (const [k, b] of Object.entries(o.branches)) {
+        if (k.length === 0 || k.length > 300 || CONTROL.test(k) || typeof b !== 'string' || !BRANCH.test(b)) r.bad('sources.sql.branches', 'must map a repository (id or name) to a branch name');
+        else branches.push([k, b]);
+      }
+      out.branches = Object.fromEntries(branches);
+    }
+  }
+  return out;
+}
+
+const aliasOk = (a: string): boolean => a.length <= 200 && /^[\w .-]+(\/[\w .-]+)*\.(md|mdx|markdown|txt)$/i.test(a) && !a.split('/').some((p) => p.startsWith('..') || p.trim() !== p);
+
+function parseSettings(r: Reader, v: unknown): RepoSettings | undefined {
+  const o = r.obj(v, 'sources.settings', ['roots', 'max_files']);
+  if (o === undefined) return undefined;
+  const out: RepoSettings = {};
+  set(out, 'roots', roots(r, o.roots, 'sources.settings.roots'));
+  set(out, 'maxFiles', r.int(o.max_files, 'sources.settings.max_files', 1, 200000));
   return out;
 }
 
@@ -185,7 +250,16 @@ function parseDocs(r: Reader, v: unknown): DocsSettings | undefined {
   if (o === undefined) return undefined;
   const out: DocsSettings = {};
   set(out, 'roots', roots(r, o.roots, 'sources.docs.roots'));
-  set(out, 'files', r.list(o.files, 'sources.docs.files', (x, at) => r.str(x, at, (f) => f.length > 0 && f.length <= 500 && !f.includes('\0'), 'must be a file path (at most 500 characters)')));
+  const aliases: Record<string, string> = {}, taken = new Set<string>(), file = (x: unknown, at: string): string | undefined => r.str(x, at, (f) => f.length > 0 && f.length <= 500 && !f.includes('\0'), 'must be a file path (at most 500 characters)');
+  set(out, 'files', r.list(o.files, 'sources.docs.files', (x, at) => {
+    if (!isObj(x)) return file(x, at);
+    const e = r.obj(x, at, ['path', 'as']), p = file(e?.path, `${at}.path`), as = r.str(e?.as, `${at}.as`, aliasOk, 'must be a relative name such as map.md or notes/map.md (no "..", "#" or "|")');
+    if (p === undefined || as === undefined) return undefined;
+    if (taken.has(as)) { r.bad(`${at}.as`, 'is used twice'); return undefined; }
+    taken.add(as); aliases[p] = as;
+    return p;
+  }));
+  if (taken.size) out.aliases = aliases;
   set(out, 'maxDocs', r.int(o.max_docs, 'sources.docs.max_docs', 1, 100000));
   set(out, 'maxTextBytes', r.int(o.max_text_bytes, 'sources.docs.max_text_bytes', 1024, 4 * 1024 * 1024));
   set(out, 'textKinds', names(r, o.text_kinds, 'sources.docs.text_kinds', (s) => DOC_KINDS.includes(s), `must be one of ${DOC_KINDS.join(', ')}`));
@@ -194,7 +268,7 @@ function parseDocs(r: Reader, v: unknown): DocsSettings | undefined {
 }
 
 function parseGithub(r: Reader, v: unknown): GithubSettings | undefined {
-  const o = r.obj(v, 'sources.github', ['repos', 'token_env', 'since', 'tracker']);
+  const o = r.obj(v, 'sources.github', ['repos', 'token_env', 'since', 'tracker', 'deployments', 'max_deployments']);
   if (o === undefined) return undefined;
   const repos = names(r, o.repos, 'sources.github.repos', (s) => REPO_RE.test(s) && !s.includes('..'), 'must be a repository as owner/name');
   if ((repos === undefined || repos.length === 0) && (o.repos === undefined || (Array.isArray(o.repos) && o.repos.length === 0))) r.bad('sources.github.repos', 'is required: a list of owner/name');
@@ -205,6 +279,8 @@ function parseGithub(r: Reader, v: unknown): GithubSettings | undefined {
   if (repos === undefined || repos.length === 0 || tokenEnv === undefined) return undefined;
   const out: GithubSettings = { repos, tokenEnv };
   if (since !== undefined) out.since = since;
+  set(out, 'deployments', r.bool(o.deployments, 'sources.github.deployments'));
+  set(out, 'maxDeployments', r.int(o.max_deployments, 'sources.github.max_deployments', 1, 5000));
   if (o.tracker !== undefined) set(out, 'tracker', r.str(o.tracker, 'sources.github.tracker', (s) => /^[a-z][a-z0-9-]{0,23}$/.test(s), 'must be a tracker name such as jira'));
   return out;
 }
@@ -292,7 +368,10 @@ function parseEntra(r: Reader, v: unknown): EntraSettings | undefined {
 
 const refs = (r: Reader, v: unknown, path: string): string[] | undefined => names(r, v, path, (s) => s.length > 0 && s.length <= 200 && !CONTROL.test(s), 'must be a person reference (an email, login, id or name)');
 function parseIdentity(r: Reader, v: unknown): IdentityPolicy {
-  const o = r.obj(v, 'identity', ['store_identifiers', 'domains', 'bot_patterns', 'generic_local_parts', 'merge', 'keep_separate', 'external', 'bot']) ?? {};
+  const o = r.obj(v, 'identity', ['store_identifiers', 'domains', 'bot_patterns', 'generic_local_parts', 'merge', 'keep_separate', 'external', 'bot', 'max_share']) ?? {};
+  const share = o.max_share;
+  const maxShare = typeof share === 'number' && share > 0 && share <= 1 ? share : undefined;
+  if (share !== undefined && maxShare === undefined) r.bad('identity.max_share', 'must be a number above 0 and at most 1');
   const config: IdentityConfig = {}, overrides: IdentityOverrides = {};
   set(config, 'domains', names(r, o.domains, 'identity.domains', (s) => /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/i.test(s) && s.includes('.'), 'must be an email domain such as acme.example'));
   if (o.bot_patterns !== undefined) set(config, 'botPatterns', r.list(o.bot_patterns, 'identity.bot_patterns', (x, at) => r.pattern(x, at)));
@@ -305,7 +384,7 @@ function parseIdentity(r: Reader, v: unknown): IdentityPolicy {
   set(overrides, 'keepSeparate', pairs(o.keep_separate, 'identity.keep_separate'));
   set(overrides, 'external', refs(r, o.external, 'identity.external'));
   set(overrides, 'bot', refs(r, o.bot, 'identity.bot'));
-  return { storeIdentifiers: r.bool(o.store_identifiers, 'identity.store_identifiers') ?? false, config, overrides };
+  return { storeIdentifiers: r.bool(o.store_identifiers, 'identity.store_identifiers') ?? false, config, overrides, ...(maxShare === undefined ? {} : { maxShare }) };
 }
 
 /** The `sources` and `identity` settings of a config.json object (docs/sources/CONFIG.md). A source key that is absent is not configured; git and docs need none (their roots default to the workspace). */
@@ -317,7 +396,9 @@ export function parseSourcesConfig(config: unknown): ParsedSources {
     set(sources, 'jira', parseJira(r, s.jira));
     set(sources, 'git', parseGit(r, s.git));
     set(sources, 'docs', parseDocs(r, s.docs));
+    set(sources, 'settings', parseSettings(r, s.settings));
     set(sources, 'openapi', parseOpenapi(r, s.openapi));
+    set(sources, 'sql', parseSql(r, s.sql));
     set(sources, 'catalog', parseCatalog(r, s.catalog));
     set(sources, 'symbols', parseSymbols(r, s.symbols));
     set(sources, 'confluence', parseConfluence(r, s.confluence));

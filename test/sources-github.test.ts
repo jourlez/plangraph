@@ -198,7 +198,7 @@ test('build: a repository is read only when trusted, and its refusal names the c
   const none = await mk([]).find((s) => s.id === 'github')!.prepare();
   assert.deepEqual(none, { skipped: 'no repository of sources.github is trusted on this machine', kind: 'refused', lines: ['plangraph setup connect github --repo Acme/api', 'plangraph setup connect github --repo Acme/web'] });
   const part = await mk(['github:Acme/api']).find((s) => s.id === 'github')!.prepare();
-  assert.equal('source' in part && (await part.source.plan(ctxFor())).map((u) => u.id).join(), 'prs:Acme/api');
+  assert.equal('source' in part && (await part.source.plan(ctxFor())).map((u) => u.id).join(), 'deployments:Acme/api,prs:Acme/api');
   assert.equal('refusals' in part && part.refusals?.length, 1);
 });
 
@@ -241,7 +241,7 @@ const setup = async (r: Awaited<ReturnType<typeof e2e>>, github: Record<string, 
 
 test('ingest source github: --dry-run lists the unit, writes nothing and makes no request', async () => {
   const r = await e2e();
-  await setup(r, { repos: ['Acme/api'], token_env: TOKEN_ENV });
+  await setup(r, { repos: ['Acme/api'], token_env: TOKEN_ENV, deployments: false });
   const before = r.files().length;
   const res = await r.run(['ingest', 'source', 'github', '--dry-run']);
   assert.equal(res.code, 0, res.text);
@@ -254,7 +254,7 @@ test('ingest source github: --dry-run lists the unit, writes nothing and makes n
 
 test('ingest source github: rows and edges land, trace and the delivered rule see the merged key, a rerun changes nothing, and the token is in no output and no file', async () => {
   const r = await e2e();
-  await setup(r, { repos: ['Acme/api'], token_env: TOKEN_ENV });
+  await setup(r, { repos: ['Acme/api'], token_env: TOKEN_ENV, deployments: false });
   const first = await r.run(['ingest', 'source', 'github']);
   assert.equal(first.code, 0, first.text);
   assert.equal(r.requests.length, 2);
@@ -293,7 +293,7 @@ test('ingest source github: a repository that is not trusted is refused with the
 
 test('ingest source github: a missing token variable is an error line that names the variable, never a value', async () => {
   const r = await e2e();
-  await setup(r, { repos: ['Acme/api'], token_env: 'ACME_UNSET_VARIABLE' });
+  await setup(r, { repos: ['Acme/api'], token_env: 'ACME_UNSET_VARIABLE', deployments: false });
   const res = await r.run(['ingest', 'source', 'github']);
   assert.equal(res.code, 1, res.text);
   assert.match(res.text, /ACME_UNSET_VARIABLE is not set/);

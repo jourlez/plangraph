@@ -403,14 +403,24 @@ async function censusLines(ctx: Ctx, lots: boolean): Promise<{ lines: string[]; 
   if (lots && Object.keys(unmentioned).length) lines.push(`census: files no criterion, task or decision names: ${Object.entries(unmentioned).map(([r, n]) => `${r} ${n}`).join(', ')}`);
   return { lines, fail: s.unaccounted.length > 0, summary: { unaccounted: s.unaccounted.length, added, removed, unmentioned } };
 }
+// What `check` prints above its verdict, when it would push the verdict past the lines shown without -v (src/cli.ts OUTPUT_LIMIT): errors first, and a count.
+const ABOVE_VERDICT = 30;
+function fitAbove(lines: string[], lots: boolean): string[] {
+  if (lots || lines.length <= ABOVE_VERDICT) return lines;
+  const soft = (l: string): number => (/^(warning|info):/.test(l) ? 1 : 0);
+  return [...[...lines].sort((a, b) => soft(a) - soft(b)).slice(0, ABOVE_VERDICT - 1), `... ${lines.length - ABOVE_VERDICT + 1} more above the summary (plangraph check -v lists them)`];
+}
 async function checkBody(ctx: Ctx, lots: boolean): Promise<number> {
+  const above: string[] = [], say = (l: string): void => { above.push(l); };
+  const release = (): void => { for (const l of fitAbove(above.splice(0), lots)) ctx.io.out(l); };
+  using _above = { [Symbol.dispose]: release }; // a check that stops halfway still says what it found
   { // a graph written by a newer plangraph at the same data format: its findings below may come from that, and one line says so
     const { readFormat, newerText } = await import('../../lib/store.ts'), { compareVersions, isVersion, TOOL_VERSION } = await import('../../lib/version.ts');
-    try { const f = readFormat(ctx.dir); if (isVersion(f.written_by) && compareVersions(f.written_by, TOOL_VERSION) > 0) ctx.io.out(`warning: ${newerText(f, f.format_version)}; findings below may come from that`); } catch { /* the format guard has already spoken */ }
+    try { const f = readFormat(ctx.dir); if (isVersion(f.written_by) && compareVersions(f.written_by, TOOL_VERSION) > 0) say(`warning: ${newerText(f, f.format_version)}; findings below may come from that`); } catch { /* the format guard has already spoken */ }
   }
   // the damaged files first: a file the model cannot load is named here before the load stops the check
   const { storeProblems, renderStoreProblem } = await import('../../lib/store2/check.ts'), sv = storeProblems(ctx.dir); // node and batch files: one line each, file and line
-  for (const x of sv) ctx.io.out(oneLine(renderStoreProblem(x), 500));
+  for (const x of sv) say(oneLine(renderStoreProblem(x), 500));
   const F = await import('../../lib/frozen.ts');
   const d = ctx.db(), cfg = ctx.config(), skip = new Set<unknown>(cfg.ignore_link_kinds || []), model = modelFromDb(ctx), frozen = F.frozenTest(model);
   const sched = new Map((d.all(`SELECT key,owner,sprint FROM schedule WHERE ${CUR}`) as PlaceRow[]).map((r) => [r.key, r])); // the columns this SELECT names
@@ -428,7 +438,7 @@ async function checkBody(ctx: Ctx, lots: boolean): Promise<number> {
     if (by === null) late.push(`warning: DUE_UNDATED ${w(r.key, 120)} is due ${w(r.due, 10)} and no sprint has dates (record sprint N --start DATE --end DATE)`);
     else if (s.sprint > by) { viol++; late.push(`DUE_MISSED ${w(r.key, 120)} is due ${w(r.due, 10)} (sprint ${by}) and is planned in sprint ${s.sprint}`); }
   }
-  for (const l of late.slice(0, lots ? 200 : 20)) ctx.io.out(l);
+  for (const l of late.slice(0, lots ? 200 : 20)) say(l);
   // a Done task over an open producer: information only (the schedule still holds), and the Done is the claim to check
   const doneOver = edges.filter((e) => model.tickets.has(e.consumer) && model.tickets.has(e.producer) && F.isClosed(model, e.consumer) && !F.isClosed(model, e.producer)).map((e) => `DONE_OVER_OPEN ${w(e.consumer, 120)} is Done but needs ${w(e.producer, 120)}, which is open: reopen it (plangraph record reopen KEY --reason TEXT) if the code is not there, else finish the producer`);
   const capCell = (id: string): number => { const [o, sp_] = id.split('|') as [string, string]; return capacityFor(o, Number(sp_), model.capacity ?? [], cfg); }; // a capacity row lowers the cap of its person in its sprint
@@ -446,11 +456,11 @@ async function checkBody(ctx: Ctx, lots: boolean): Promise<number> {
   // the count comes from verify's own predicate (an sp: task is exempt there), never a second copy of the rule.
   const unplaced = (await import('../../lib/verify.ts')).verifyPlan(model).filter((x) => x.code === 'UNPLACED').length;
   const { integrityOf, renderViolation } = await import('../../lib/graph/integrity.ts'), ir = integrityOf(ctx.dir, cfg, (await readItems(ctx)).items), gv = ir.violations;
-  for (const x of gv) ctx.io.out(renderViolation(x));
+  for (const x of gv) say(renderViolation(x));
   // a plan document that states another owner or sprint than the schedule holds (src/commands/plan-slots.ts)
   const slotMismatch = (await import('./plan-slots.ts')).planSlotMismatches(ctx, (k) => F.isClosed(model, k));
-  for (const l of slotMismatch.slice(0, lots ? 200 : 20)) ctx.io.out(`error: ${l}`);
-  if (slotMismatch.length > (lots ? 200 : 20)) ctx.io.out(`error: PLAN_SLOT_MISMATCH ... ${slotMismatch.length - (lots ? 200 : 20)} more (plangraph check -v lists up to 200)`);
+  for (const l of slotMismatch.slice(0, lots ? 200 : 20)) say(`error: ${l}`);
+  if (slotMismatch.length > (lots ? 200 : 20)) say(`error: PLAN_SLOT_MISMATCH ... ${slotMismatch.length - (lots ? 200 : 20)} more (plangraph check -v lists up to 200)`);
   // the ticket rules of config `conformance` (max_points, titles) over every scheduled ticket that is still open: the team's own rules, checked on every check (lib/conformance.ts ticketRules)
   const ruleBreaks: string[] = [], configErrors: string[] = [];
   {
@@ -458,21 +468,26 @@ async function checkBody(ctx: Ctx, lots: boolean): Promise<number> {
     const judged = [...sched.keys()].filter((k) => model.tickets.has(k) && !isEpicKey(k) && !F.isClosed(model, k)).sort().map((k) => ({ key: k, title: titles.get(k) ?? '', sp: sp.get(k) ?? null }));
     const { results, problems } = ticketRules(judged, (cfg as { conformance?: unknown }).conformance);
     for (const p of problems) configErrors.push(`CONFIG ${oneLine(p, 300)}`); // an option that cannot be read: named, and the rest of the check goes on
-    for (const l of configErrors.slice(0, 200)) ctx.io.out(`error: ${l}`);
+    for (const l of configErrors.slice(0, 200)) say(`error: ${l}`);
     for (const r of results) for (const v of r.violations) ruleBreaks.push(`TICKET_RULE ${r.rule}: ${oneLine(v, 300)}`);
-    for (const l of ruleBreaks.slice(0, lots ? 200 : 20)) ctx.io.out(`error: ${l}`);
-    if (ruleBreaks.length > (lots ? 200 : 20)) ctx.io.out(`error: TICKET_RULE ... ${ruleBreaks.length - (lots ? 200 : 20)} more (plangraph check -v lists up to 200)`);
+    for (const l of ruleBreaks.slice(0, lots ? 200 : 20)) say(`error: ${l}`);
+    if (ruleBreaks.length > (lots ? 200 : 20)) say(`error: TICKET_RULE ... ${ruleBreaks.length - (lots ? 200 : 20)} more (plangraph check -v lists up to 200)`);
   }
-  for (const l of doneOver.slice(0, lots ? 200 : 20)) ctx.io.out(l);
-  if (doneOver.length > (lots ? 200 : 20)) ctx.io.out(`... ${doneOver.length - (lots ? 200 : 20)} more DONE_OVER_OPEN`);
+  for (const l of doneOver.slice(0, lots ? 200 : 20)) say(l);
+  if (doneOver.length > (lots ? 200 : 20)) say(`... ${doneOver.length - (lots ? 200 : 20)} more DONE_OVER_OPEN`);
   { // a plan with schedule owners and no person node at all: information only, -v only (no node to compare the owners with)
     const owners = new Set([...sched.values()].map((x) => x.owner).filter((o) => typeof o === 'string' && o !== ''));
-    if (lots && !ir.files.people.length && owners.size) ctx.io.out(`info: ${owners.size} owner${owners.size === 1 ? '' : 's'} in the schedule ${owners.size === 1 ? 'has' : 'have'} no person node (the plan has no person nodes at all): plangraph record link person REF OWNER --name NAME adds one`);
+    if (lots && !ir.files.people.length && owners.size) say(`info: ${owners.size} owner${owners.size === 1 ? '' : 's'} in the schedule ${owners.size === 1 ? 'has' : 'have'} no person node (the plan has no person nodes at all): plangraph record link person REF OWNER --name NAME adds one`);
   }
-  const hdProblem = (await import('../../lib/handoff.ts')).handoffDelayProblem(cfg); if (hdProblem) ctx.io.out(`warning: CONFIG ${hdProblem}`); // a value that reads as the default is said once, not silently
+  const hdProblem = (await import('../../lib/handoff.ts')).handoffDelayProblem(cfg); if (hdProblem) say(`warning: CONFIG ${hdProblem}`); // a value that reads as the default is said once, not silently
+  { // one person with a large part of the names or commits of the history: a warning, the sign of a wrong identity merge
+    const { readHistory } = await import('../../lib/history/shards.ts'), { shareWarnings } = await import('../../lib/insight/share.ts'), { parseSourcesConfig } = await import('../../lib/sources/config.ts');
+    try { for (const l of shareWarnings(readHistory(ctx, 'person'), readHistory(ctx, 'repo'), parseSourcesConfig(cfg).identity.maxShare)) say(`warning: ${oneLine(l, 300)}`); } catch { /* a history file that cannot be read is named by the history check */ }
+  }
   const cn = await censusLines(ctx, lots); // empty when no census was built
   const unsizedSched = [...sched.keys()].filter((k) => model.tickets.has(k) && !isEpicKey(k) && !((sp.get(k) ?? 0) > 0)).length, total = model.tickets.size; // placed tickets whose size is null
   const loopFree = seen === sched.size, lastSprint = sched.size ? last : 0, code = viol || over || unplaced || !loopFree || gv.some((x) => !x.warning) || sv.some((x) => !x.warning) || cn.fail || slotMismatch.length || ruleBreaks.length || configErrors.length ? 1 : 0;
+  release();
   ctx.io.out(`scheduled ${sched.size} of ${total} tickets${sched.size ? '' : ': run record schedule tracker or ingest plan --owner O --sprint N'} | links ${edges.length} | strict-rule violations ${viol} | person-sprints over cap ${over} | loop-free ${loopFree} | last sprint ${lastSprint}${unplaced ? ` | unplaced ${unplaced} (plangraph check --independent lists them)` : ''}`);
   { // the two counts name no ticket or person: -v lists them (bounded), and without -v one line says so
     const shown = lots ? 200 : 0, more = (all: string[]): string[] => (all.length > shown ? [`... ${all.length - shown} more (the first ${shown} are listed)`] : []);

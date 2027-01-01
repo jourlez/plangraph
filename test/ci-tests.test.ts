@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { NO_COVERAGE, POSIX_ONLY, WINDOWS_SMOKE, groups, GROUP_NAMES, shardOf } from '../scripts/ci-tests.ts';
+import { NO_COVERAGE, POSIX_ONLY, WINDOWS_SMOKE, groups, GROUP_NAMES, shardOf, windowsWeights } from '../scripts/ci-tests.ts';
 import type { GroupName } from '../scripts/ci-tests.ts';
 
 const ROOT = path.join(import.meta.dirname, '..');
@@ -201,4 +201,15 @@ test('shardOf with a per-file overhead balances file counts as well as recorded 
   const counts = (oh: number) => [shardOf(skew, st, 1, 2, oh).length, shardOf(skew, st, 2, 2, oh).length].sort((x, y) => x - y);
   assert.deepEqual(counts(0), [1, 20], 'by recorded time alone one shard takes the huge file, the other all the tiny ones');
   assert.ok((counts(100)[0] as number) > 5, 'with a per-file overhead the huge file shares its shard with tiny ones');
+});
+
+test('windows weights: without usable Windows timings nothing changes; with them, missing files are scaled and the overhead follows the ratio', () => {
+  const linux = { a: 10, b: 20, c: 30, d: 40 }, files = ['a', 'b', 'c', 'd', 'new'];
+  for (const bad of [null, undefined, 'x', 7, {}, { a: 20 }, { a: 'x', b: -1, c: 0, d: Number.NaN }, { x: 1, y: 2, z: 3 }]) {
+    assert.deepEqual(windowsWeights(files, linux, bad, 50), { timings: linux, overhead: 50 }, JSON.stringify(bad));
+  }
+  assert.deepEqual(windowsWeights(files, linux, { a: 20, b: 40, c: 60 }, 50), { timings: { a: 20, b: 40, c: 60, d: 80 }, overhead: 100 });
+  // whatever the weights, every file is still in exactly one shard
+  const w = windowsWeights(files, linux, { a: 1, b: 900, new: 3 }, 50);
+  assert.deepEqual([1, 2, 3].flatMap((i) => shardOf(files, w.timings, i, 3, w.overhead)).sort(), files);
 });

@@ -112,7 +112,7 @@ test('final review, I3: setup doctor reports a user-owned allowlist file and a r
   assert.ok(lines.some((l) => l.includes(managed) && /not owned by root/.test(l) && l.includes(ALLOWLIST_FILE)), out.join('\n'));
   if (process.platform !== 'win32') assert.ok(lines.some((l) => l.includes(path.join(cfg, 'trust', 'trusted-sites.json')) && /writable by group or others/.test(l)), out.join('\n'));
   assert.ok(lines.some((l) => /PLANGRAPH_ALLOWED_SITES: ignored entry 2\b/.test(l)), out.join('\n'));
-  for (const l of lines) assert.ok(!/secret/.test(l) && !l.includes('\n'), l);
+  for (const l of lines) assert.ok(!/secret-site|secret-two|secret\.example/.test(l) && !l.includes('\n'), l); // the planted site names, not the word: a temp or home path may hold it
 });
 
 // Windows: no uid or mode; the managed directory counts only inside Program Files (default ACL: administrators write). `platform` is injected so POSIX runners cover it too.

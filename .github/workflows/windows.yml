@@ -1,17 +1,22 @@
 name: windows
-# The full portable test group on Windows (10 shards; hook-world tests give `maintain refresh` a 30 s budget here). Called by release.yml, so a release is never tagged without it; weekly; on demand; and on a pull request that changes this file or the group lists.
+# The full portable test group on Windows (10 shards; hook-world tests give `maintain refresh` a 30 s budget here). Called by release.yml, so a release is never tagged without it; by ci.yml on a release pull request and on one
+# that changes this file or the group lists; weekly; and on demand. It has no pull_request trigger of its own: a release pull request that changed the wiring ran the ten shards twice.
 on:
-  pull_request:
-    paths: ['.github/workflows/windows.yml', 'scripts/ci-tests.ts', 'test/helpers/win-rm.ts'] # a change to the suite's own wiring proves itself; any other change runs the windows-smoke job of ci.yml
   workflow_call:
   workflow_dispatch:
+    inputs:
+      files:
+        description: 'test files to run instead of the whole suite, space separated (test/a.test.ts test/b.test.ts); empty runs all ten shards'
+        type: string
+        required: false
   schedule:
     - cron: '41 4 * * 1'
 permissions:
   contents: read
 jobs:
   windows:
-    name: windows tests (shard ${{ matrix.shard }}/10, node 26)
+    # A manual run may name its files (debugging a failure): one job, under its own check name. release.yml and ci.yml pass no input, so they always run all ten shards.
+    name: windows tests (${{ inputs.files && 'chosen files only' || format('shard {0}/10', matrix.shard) }}, node 26)
     # The full portable group on Windows: every test file but the POSIX-only ones listed in scripts/ci-tests.ts. Windows minutes cost 2x Linux, so this runs at
     # release (release.yml calls it), weekly and on demand; every push and pull request runs the windows-smoke job of ci.yml instead.
     runs-on: windows-latest
@@ -22,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        shard: ${{ fromJSON(inputs.files && '[1]' || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,14 +39,34 @@ jobs:
           cache: npm
       - name: install dev-only tools (typescript, @types/node, biome, lefthook, knip; exact versions from package-lock.json)
         run: npm ci --ignore-scripts --no-fund
-      - name: portable test group, one shard (the portable group minus the POSIX-only files listed in scripts/ci-tests.ts)
+      - name: portable test group, one shard (the portable group minus the POSIX-only files listed in scripts/ci-tests.ts), or the files a manual run named
+        env:
+          CHOSEN: ${{ inputs.files }} # through the environment, never pasted into the script
         run: |
-          files=$(node scripts/ci-tests.ts windows --shard ${{ matrix.shard }}/10 --overhead 50)
+          if [ -n "$CHOSEN" ]; then
+            set -f
+            for f in $CHOSEN; do
+              if ! [[ $f =~ ^test/([A-Za-z0-9_-]+/)?[A-Za-z0-9._-]+\.test\.(ts|mjs)$ && -f $f ]]; then echo "not a test file of this repository: $f"; exit 1; fi
+            done
+            files=$CHOSEN
+          else
+            files=$(node scripts/ci-tests.ts windows --shard ${{ matrix.shard }}/10 --overhead 50)
+          fi
           test -n "$files"
           # shellcheck disable=SC2086 # the list is split on purpose: one argument per test file (no spaces in test file names)
           # --test-timeout: a test that hangs (a child process waiting for input) fails and is named in the log, instead of the job being cancelled at its time limit with no output
           # --import: test/helpers/win-rm.ts lets a test remove a git repository (read-only object files) on Windows
-          node --test --expose-gc --test-timeout=300000 --import ./test/helpers/win-rm.ts $files
+          node --expose-gc --test-timeout=300000 --import ./test/helpers/win-rm.ts scripts/run-tests.ts --timings "$RUNNER_TEMP/timings.json" $files
+      # seconds per file, for scripts/refresh-timings.ts (scripts/test-timings-windows.json balances these shards). Not a check: it must not fail a release.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() && !inputs.files }}
+        continue-on-error: true
+        with:
+          name: wintimings-${{ matrix.shard }}
+          path: ${{ runner.temp }}/timings.json
+          if-no-files-found: ignore
+          overwrite: true # a re-run of a failed shard uploads the same name again
+          retention-days: 14
       - name: smoke on Windows
-        if: matrix.shard == 1
+        if: ${{ matrix.shard == 1 && !inputs.files }}
         run: npm run smoke

@@ -134,7 +134,8 @@ test('README states the real status: what was verified, what was not, and the un
   const t = read('README.md');
   // the install was exercised with the claude plugin CLI; the interactive /plugin menu, newer releases and Windows were not
   assert.match(t, /Interactive `\/plugin` menu \| not exercised/);
-  assert.match(t, /releases after 2\.1\.329 have not been tested/i);
+  assert.match(t, /Live sessions were run on Claude Code 2\.1\.329\./);
+  assert.match(t, /Live sessions on Claude Code releases after 2\.1\.329 and the interactive `\/plugin` menu flow are not tested/);
   assert.match(t, /Supported platforms: macOS, Linux and Windows/);
   assert.doesNotMatch(t, /production[- ]ready|battle[- ]tested|enterprise[- ]grade|blazing|seamless/i, 'no marketing claims');
 });
@@ -244,11 +245,13 @@ test('docs/MCP.md token table equals the benchmark output (bench-mcp --check), f
     const ok = run(real);
     assert.equal(ok.status, 0, `docs/MCP.md drifted: paste node test/bench-mcp.ts into it\n${ok.stderr.slice(0, 400)}`);
     const drifted = path.join(dir, 'MCP.md');
-    fs.writeFileSync(drifted, before.replace('| tool definitions (JSON of the 9 tools) |', '| tool definitions (JSON of the 9 tools) | 1 |'));
+    const edited = before.replace(/\| tool definitions \(JSON of the \d+ tools\) \|/, '$& 1 |');
+    assert.notEqual(edited, before, 'the row that the drift edits is still in the table');
+    fs.writeFileSync(drifted, edited);
     const bad = run(drifted);
     assert.equal(bad.status, 1, 'a drifted table must fail the check');
     assert.match(bad.stderr, /stale/);
-    assert.equal(fs.readFileSync(drifted, 'utf8'), before.replace('| tool definitions (JSON of the 9 tools) |', '| tool definitions (JSON of the 9 tools) | 1 |'), 'check must not write');
+    assert.equal(fs.readFileSync(drifted, 'utf8'), edited, 'check must not write');
     assert.equal(fs.readFileSync(real, 'utf8'), before, 'check must not touch docs/MCP.md');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

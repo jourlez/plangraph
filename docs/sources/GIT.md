@@ -69,14 +69,14 @@ Read from the object store of the default branch (never the working copy): `*.cs
 
 ## What the docs source writes
 
-- `doc`, one per markdown file (`.md`, `.mdx`, `.markdown`) outside dependency and build folders: `doc_kind` by path (`readme`, `agent_instructions` for CLAUDE.md, AGENTS.md, GEMINI.md, copilot instructions and `.claude/`, `adr`, `plan`, `spec`, `runbook`, `register`, else `other`), `title` (front matter, else first level-1 heading, else file name), `headings` (outside code fences, at most 100), `size`, `last_modified` (newest commit on the default branch that touched the path), `refs` (`work_items`, and `repos` for Azure DevOps and GitHub urls), `text` (capped), `h_content` (`sha256:` of the full text). `x["docs.truncated"]` marks a cut text; `x["docs.secret_hints"]` names secret-looking patterns found.
+- `doc`, one per markdown file (`.md`, `.mdx`, `.markdown`) outside dependency and build folders: `doc_kind` by path (`readme`, `agent_instructions` for CLAUDE.md, AGENTS.md, GEMINI.md, copilot instructions and `.claude/`, `adr`, `plan`, `spec`, `runbook`, `register`, else `other`), `title` (front matter, else first level-1 heading, else file name), `headings` (outside code fences, at most 100), `size`, `last_modified` (newest commit on the default branch that touched the path), `refs` (`work_items`, and `repos` for Azure DevOps and GitHub urls), `text` (capped), `h_content` (`sha256:` of the full text). `x["docs.truncated"]` marks a cut text; `x["docs.secret_hints"]` names the rules of the secrets removed from the text.
 - `edge`: `documents`, doc -> `<tracker>:<KEY>`, deterministic, evidence `doc_text` (ref = path).
 
 Text is capped at `maxTextBytes` (cut on a character boundary) and again so the whole row stays under `MAX_ROW_BYTES`; a document over 4 MiB gets a row without text and a `limit` open item.
 
 ## Never emitted
 
-Files named `.env*`, `*.pfx`, `*.p12`, `*.pem`, `*.key`, `*.jks`, `id_rsa` and similar, `.npmrc`, `secrets.json` are never requested from git, whatever the allowlist says. Settings files are recorded by path only. Credentials in remote urls are dropped. Secret scanning of document text is advisory (decision 6): a match becomes an `unverified` open item that names the pattern, never the value, and the text is stored as written.
+Files named `.env*`, `*.pfx`, `*.p12`, `*.pem`, `*.key`, `*.jks`, `id_rsa` and similar, `.npmrc`, `secrets.json` are never requested from git, whatever the allowlist says. Settings files are recorded by path only. Credentials in remote urls are dropped. A password or key in a document or a README is removed before the text is hashed or cut (docs/HISTORY.md, Secrets); for a document it also becomes an `unverified` open item that names the rule, never the value.
 
 ## Incremental loads and reconciliation
 
@@ -103,7 +103,7 @@ Packages, `pins`, `owns` and documents come from the tree, which is read whole e
 
 ## Caps
 
-500 contributors, 500 tags, 3000 packages, 500 CODEOWNERS rules, 2000 documents (`maxDocs`), 400 manifests, 100 submodules, 100 top-level directories, 30 languages, 20 ticket keys per commit, 16 KiB of README on the repo row, 200000 bytes of document text. A row over `MAX_ROW_BYTES` loses its README text (repo) or has its text shortened (doc).
+500 contributors, 500 tags, 3000 packages, 500 CODEOWNERS rules, 2000 documents (`maxDocs`), 400 manifests, 100 submodules, 100 top-level directories, 30 languages, 20 ticket keys per commit, 16 KiB of README on the repo row, 200000 bytes of document text (`maxTextBytes`). A row over `MAX_ROW_BYTES` loses its README text (repo) or has its text shortened (doc). The document cap is a `limit` open item of the repository with the number left out and their folders; documents stored with cut text are named in one `limit` item, `docs-text:<repo id>`.
 
 ## Tests
 

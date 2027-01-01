@@ -1,6 +1,6 @@
 // trace: the neighbourhood of one id in the edge table, breadth first, both directions or one, bounded in depth, node count and fan-out, safe on cycles.
 // Every edge keeps its confidence class, its evidence and its gone mark, so a caller can show what is declared or deterministic and what is inferred.
-import { DEFAULTS, HARD, QueryError, checkTypes, clamp, edgesAt, nodeInfo } from './query-core.ts';
+import { WALKED, DEFAULTS, HARD, QueryError, checkTypes, clamp, edgesAt, nodeInfo } from './query-core.ts';
 import type { Db, EdgeInfo, NodeInfo } from './query-core.ts';
 
 /** @public */
@@ -56,7 +56,7 @@ export function trace(db: Db, id: string, opts: TraceOptions = {}): Trace {
     const next: string[] = [];
     for (const at of frontier) {
       for (const end of dir === 'both' ? (['from', 'to'] as const) : dir === 'out' ? (['from'] as const) : (['to'] as const)) {
-        const found = edgesAt(db, end, at, types, fan + 1);
+        const found = edgesAt(db, end, at, types ?? (d === 0 && start.kind === 'setting' ? undefined : WALKED), fan + 1);
         if (found.length > fan) fanoutClipped.add(at);
         for (const e of found.slice(0, fan)) {
           if (live && e.gone !== null) continue;
@@ -79,7 +79,7 @@ export function trace(db: Db, id: string, opts: TraceOptions = {}): Trace {
   if (frontier.length > 0) { // nodes at the last hop: do they have edges that were not followed?
     for (const at of frontier) {
       for (const end of dir === 'both' ? (['from', 'to'] as const) : dir === 'out' ? (['from'] as const) : (['to'] as const)) {
-        if (edgesAt(db, end, at, types, fan).some((e) => !edges.has(e.id) && !(live && e.gone !== null))) { depthLimited = true; break; }
+        if (edgesAt(db, end, at, types ?? WALKED, fan).some((e) => !edges.has(e.id) && !(live && e.gone !== null))) { depthLimited = true; break; }
       }
       if (depthLimited) break;
     }

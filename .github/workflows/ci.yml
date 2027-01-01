@@ -104,7 +104,7 @@ jobs:
       # the solver tests and the solver part of the smoke test need uv; they run here only (they skip cleanly without uv)
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: '0.13.10'
+          version: '0.14.0'
           enable-cache: false
       - name: smoke (first, so it also builds the solver environment the solver tests reuse)
         run: npm run smoke
@@ -171,15 +171,15 @@ jobs:
         with:
           node-version: '26'
           cache: npm
-      - name: install shellcheck 0.11.0 and actionlint 1.7.12 (release tarballs, SHA-256 checked, first on PATH, so the runner image decides nothing)
+      - name: install shellcheck 0.12.0 and actionlint 1.7.12 (release tarballs, SHA-256 checked, first on PATH, so the runner image decides nothing)
         run: |
           set -euo pipefail
           bin="$RUNNER_TEMP/tools/bin"
           mkdir -p "$bin" "$RUNNER_TEMP/dl"
           cd "$RUNNER_TEMP/dl"
-          curl -fsSL --retry 3 -o shellcheck.tar.xz https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz
-          echo "8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198  shellcheck.tar.xz" | sha256sum -c -
-          tar -xJf shellcheck.tar.xz --strip-components=1 shellcheck-v0.11.0/shellcheck
+          curl -fsSL --retry 3 -o shellcheck.tar.xz https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz
+          echo "28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754  shellcheck.tar.xz" | sha256sum -c -
+          tar -xJf shellcheck.tar.xz --strip-components=1 shellcheck-v0.12.0/shellcheck
           mv shellcheck "$bin/shellcheck"
           curl -fsSL --retry 3 -o actionlint.tar.gz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
           echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint.tar.gz" | sha256sum -c -
@@ -209,7 +209,7 @@ jobs:
       # the package is fetched outside the lockfile, so its integrity is not pinned (decision D16); its own postinstall must run, it fetches the
       # native binary. No secret is in this step's environment, and the validator needs no login (measured).
       - name: claude plugin validate (pinned Claude Code, no login)
-        run: npx --yes @anthropic-ai/claude-code@2.1.329 plugin validate . --strict
+        run: npx --yes @anthropic-ai/claude-code@2.1.358 plugin validate . --strict
       # the real install path on Linux: add this checkout as a marketplace, install the plugin through the pinned Claude Code (no login, an
       # isolated config), then run the first-run flow with the installed copy of the plugin on a synthetic repository
       - name: claude plugin install from this checkout and a first run with the installed plugin (pinned Claude Code, no login)
@@ -217,7 +217,7 @@ jobs:
           set -euo pipefail
           base="$RUNNER_TEMP/install-check"
           mkdir -p "$base/home" "$base/config" "$base/repo"
-          cc() { env "HOME=$base/home" "CLAUDE_CONFIG_DIR=$base/config" npx --yes @anthropic-ai/claude-code@2.1.329 "$@"; }
+          cc() { env "HOME=$base/home" "CLAUDE_CONFIG_DIR=$base/config" npx --yes @anthropic-ai/claude-code@2.1.358 "$@"; }
           cc plugin marketplace add "$GITHUB_WORKSPACE"
           cc plugin install plangraph@plangraph-marketplace
           cc plugin list | grep -F "plangraph@plangraph-marketplace"
@@ -395,7 +395,7 @@ jobs:
           enable-cache: false
       - name: smoke on the floor Node (26.0.0)
         run: npm run smoke
-  # The 273 mutants run in 4 slices balanced by the recorded duration of their tests (scripts/mutate.ts --shard); `mutation` below keeps the name of the required check.
+  # The mutants run in 4 slices balanced by the recorded duration of their tests (scripts/mutate.ts --shard); `mutation` below keeps the name of the required check.
   mutation-shard:
     name: mutation, slice ${{ matrix.shard }}/4
     runs-on: ubuntu-26.04
@@ -509,27 +509,34 @@ jobs:
           path: green/sha
           retention-days: 14
   # A release pull request (one that changes the plugin version) also runs the full Windows suite here, beside everything else, and records it by the tested tree:
-  # release.yml then finds the record and does not run it again after the tag.
+  # release.yml then finds the record and does not run it again after the tag. A pull request that changes the suite's own wiring (windows.yml, the group lists, the
+  # Windows helper) runs it here too, also from a fork: the change proves itself. One pull request starts the suite at most once.
   release-scope:
     name: is this a release pull request
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     outputs:
       release: ${{ steps.version.outputs.release }}
+      windows: ${{ steps.version.outputs.windows }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 2 # the merge commit and its base
       - id: version
+        env:
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
           release=false
-          if ! git diff --quiet HEAD^1 HEAD -- .claude-plugin/plugin.json; then release=true; fi
+          if [ "$SAME_REPO" = true ] && ! git diff --quiet HEAD^1 HEAD -- .claude-plugin/plugin.json; then release=true; fi
+          windows=$release
+          if ! git diff --quiet HEAD^1 HEAD -- .github/workflows/windows.yml scripts/ci-tests.ts test/helpers/win-rm.ts; then windows=true; fi
           echo "release=$release" >> "$GITHUB_OUTPUT"; echo "release pull request: $release"
+          echo "windows=$windows" >> "$GITHUB_OUTPUT"; echo "full Windows suite: $windows"
   windows-full:
     needs: release-scope
-    if: needs.release-scope.outputs.release == 'true'
+    if: needs.release-scope.outputs.windows == 'true'
     uses: ./.github/workflows/windows.yml
   windows-record:
     name: record the tree the Windows suite passed on

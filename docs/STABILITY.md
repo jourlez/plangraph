@@ -1,6 +1,6 @@
 # Stability
 
-**The current surface is the baseline.** What the current command surface, the nine read-only MCP tools and the five skills name and print is the baseline that later minor releases only add to.
+**The current surface is the baseline.** What the current command surface, the ten read-only MCP tools and the five skills name and print is the baseline that later minor releases only add to.
 
 This is the promise about the files plangraph writes in your repository and the commands that read them. It covers the graph directory ([docs/FORMAT.md](FORMAT.md)), the `--json` envelope, the command names and the exit codes. It does not cover the git-ignored, derived files (`plangraph.sqlite`, `cache/`, the solver input): those can change in any release, and `plangraph maintain build` recreates them. Everything that cannot be fetched or computed again is source data and is covered, which is why the daily scope snapshots live in the committed `runs/scope/` and not in `cache/` (`docs/FORMAT.md` section 5).
 

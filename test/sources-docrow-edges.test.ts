@@ -48,10 +48,13 @@ test('a row over the row limit has its text halved until it fits', () => {
   assert.ok(Buffer.byteLength(JSON.stringify(o.row)) <= 4 * 1024 * 1024);
   assert.equal(xs(o.row, 'docs.truncated'), true);
 });
-test('secret-looking text is reported by pattern name and kept as written, with an open item', () => {
+test('a secret is removed before the text is stored and hashed, and reported by rule name with an open item', () => {
   const key = ['AK', 'IA', 'ABCDEFGHIJKLMNOP'].join('');
   const o = docRow(input({ text: `config ${key} end` }));
-  assert.deepEqual(xs(o.row, 'docs.secret_hints'), ['cloud access key id']);
+  assert.deepEqual(xs(o.row, 'docs.secret_hints'), ['cloud access key']);
+  assert.equal(o.row.text, 'config [secret removed: cloud access key] end');
+  assert.equal(o.row.h_content, docRow(input({ text: 'config [secret removed: cloud access key] end' })).row.h_content);
+  assert.ok(!JSON.stringify([o.row, o.edges]).includes(key));
   assert.equal(o.open[0]?.class, 'unverified');
   assert.doesNotMatch(JSON.stringify(o.open), new RegExp(key));
 });

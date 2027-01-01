@@ -21,7 +21,8 @@ test('slugOf keeps something when nothing is left, and a single name never agree
   assert.equal(slugOf('!!! ???'), 'person');
   assert.equal(slugOf('Zoë Müller'), 'zoe-muller');
   assert.equal(namesAgree('Ana T', 'Pat Torres'), false);
-  assert.equal(namesAgree('Ana T', 'Ana Torres'), true);
+  assert.equal(namesAgree('Ana T', 'Ana Torres'), false, 'the initial must come before the surname');
+  assert.equal(namesAgree('T. Ana', 'Ana Torres'), true, 'either word of a full name can be read as the surname');
   assert.equal(namesAgree('Ana', 'Ana Torres'), false);
 });
 

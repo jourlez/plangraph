@@ -5,7 +5,7 @@
 // read as stronger than its weakest hop. A link that cannot tell tasks apart is `inferred`, never stronger: a tracker issue claimed by several plan tasks
 // (split tasks share one issue) does not say which task a commit belongs to. Nothing is written and nothing is stored; only `trace --plan` calls this.
 import { bestIssue } from '../link-suggest.ts';
-import { COMMIT_ID, DEFAULTS, HARD, QueryError, checkTypes, clamp, edgesAt, nodeInfo, tableOf, weakest } from './query-core.ts';
+import { WALKED, COMMIT_ID, DEFAULTS, HARD, QueryError, checkTypes, clamp, edgesAt, nodeInfo, tableOf, weakest } from './query-core.ts';
 import type { Confidence, Db, EdgeInfo, NodeInfo } from './query-core.ts';
 
 /** Plan relations followed by default: the work itself. The hubs (a sprint, a person, an epic hold hundreds of tasks) join unrelated work, so they are left out unless asked for. */
@@ -123,7 +123,7 @@ export function span(db: Db, id: string, opts: SpanOptions = {}): Span {
   const candidates = (at: string, limit: number): Cand[] => {
     const out: Cand[] = [];
     for (const end of ['from', 'to'] as const) {
-      for (const e of edgesAt(db, end, at, types, limit) as EdgeInfo[]) {
+      for (const e of edgesAt(db, end, at, types ?? (at === id && start.kind === 'setting' ? undefined : WALKED), limit) as EdgeInfo[]) {
         if (live && e.gone !== null) continue;
         out.push({ edge: { id: `h:${e.id}`, tier: 'history', type: e.type, from: e.from, to: e.to, confidence: e.confidence, basis: `history edge (${e.evidence[0]?.kind ?? e.confidence})`, gone: e.gone }, other: end === 'from' ? e.to : e.from, followed: end === 'from' ? 'out' : 'in' });
       }

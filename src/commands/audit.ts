@@ -14,6 +14,7 @@ import { workspacePaths } from './workspace-files.ts';
 import { effectiveStatuses, planTierStatuses } from './done-source.ts';
 import { oneLine, sanitizeText, fence, guardOutput, ident } from '../../lib/sanitize.ts';
 import { writeAtomicSafe, assertInside } from '../../lib/fsafe.ts';
+import { redactRow, redactText, RUN } from '../../lib/secrets/redact.ts';
 import { checkRef, checkRepoPath, gitBytes } from '../../lib/gitsafe.ts';
 import { CUR, KEY_RE, isTicketKey, MAX_DATA, needBrain, usage, dataError, readJiraInput, readJsonInput, loadJiraSnap, jiraErrors, refuseWrite, fenceLines } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
@@ -273,7 +274,7 @@ async function jiraPull(ctx: Ctx, args: Args<{ out?: string; full?: boolean }>):
   try { r = await tracker.pull(trust, { jql: cfg.jql, previous, full, sprintField: cfg.sprint_field, storyPointsField: (cfg as { story_points_field?: string }).story_points_field, fullReconcileEvery: cfg.full_reconcile_every, discoverFields: true } as PullOptions); } catch (e) { jiraErrors(e); } // pull destructures with defaults, so an undefined sprintField or fullReconcileEvery acts as an absent one
   ctx.io.out(r.summary);
   if (!r.ok) return 2; // never write a partial snapshot
-  writeOutput(out, snapshotToJsonl(r.snapshot));
+  writeOutput(out, snapshotToJsonl(redactRow('snapshot', r.snapshot as unknown as Record<string, unknown>, RUN).row as unknown as Snapshot));
   // what the snapshot keeps, so nobody reads a missing sprint or story point as "none": those come from `ingest fetch` (cache/jira.jsonl)
   const named = (ctx.config().jira as { tenant?: unknown } | undefined)?.tenant, label = typeof named === 'string' && (await import('../jira-tenant.ts')).isAliasName(named) ? named : 'ALIAS';
   const savedLine = `plangraph ingest saved --sys jira ${oneLine(out, 200)} --tenant ${label} merges this snapshot into that cache: the status, summary, assignee and links it holds replace the cached ones, the sprint and story points it does not hold stay as ingest fetch stored them (${label === 'ALIAS' ? 'use the alias jira.tenant names, so the issues stay one observation' : `jira.tenant names ${label}, the label ingest fetch files under`})`;
@@ -291,7 +292,7 @@ async function jiraImport(ctx: Ctx, args: Args<{ out?: string }>): Promise<numbe
       const r = shot ? ctx.tracker().importSnapshot(snap, input as { issues?: unknown }, { now: ctx.now }) : ctx.tracker().importIssues(snap, input as RawImport, { sprintField: ((ctx.config().jira as JiraSettings | undefined)?.sprint_field), now: ctx.now }); // the importer tests every field; jira block as above; no tenant (and no auth.mode check) is needed offline
       snap = r.snapshot; imported += r.imported; dropped += r.dropped; for (const k of r.changedKeys) changed.add(k);
     }
-    writeOutput(out, snapshotToJsonl((snap as Snapshot))); // files is not empty (checked above), so the loop set snap
+    writeOutput(out, snapshotToJsonl(redactRow('snapshot', snap as unknown as Record<string, unknown>, RUN).row as unknown as Snapshot)); // files is not empty (checked above), so the loop set snap
     ctx.io.out(`imported ${imported} issue(s) from ${files.length} file(s) (changed ${changed.size}, dropped ${dropped}); snapshot now ${(snap as Snapshot).issues.length} issues, ${(snap as Snapshot).meta.complete === true ? 'complete' : 'partial'}`); // set by the loop, as above
   } catch (e) { jiraErrors(e); }
   return 0;
@@ -322,7 +323,7 @@ async function jiraText(ctx: Ctx, args: Args<{ out?: string; 'from-json'?: strin
       }
       const found = keys.filter((k) => issueOf(k) !== undefined), missing = keys.filter((k) => issueOf(k) === undefined);
       if (found.length) fs.mkdirSync(out, { recursive: true });
-      for (const k of found) writeOutput(path.join(out, `${k}.txt`), ctx.tracker().renderIssue(k, issueOf(k) as RawIssue)); // an object: checked in issueOf; renderIssue tests every field
+      for (const k of found) writeOutput(path.join(out, `${k}.txt`), redactText(ctx.tracker().renderIssue(k, issueOf(k) as RawIssue), RUN).text); // an object: checked in issueOf; renderIssue tests every field
       if (found.length) ctx.io.out(`wrote ${found.length} files`);
       if (missing.length) ctx.io.out(`not found in the export, nothing written: ${missing.map((k) => oneLine(k, 60)).join(', ')}`);
       return found.length ? 0 : 1;
@@ -332,7 +333,7 @@ async function jiraText(ctx: Ctx, args: Args<{ out?: string; 'from-json'?: strin
     for (const k of keys) {
       let text: string;
       try { text = await ctx.tracker().fetchIssueText(trust, k); } catch (e) { if (e instanceof Error && e.name === 'JiraError' && (e as { code?: unknown }).code === 'not_found') throw dataError(`issue ${oneLine(k, 60)} not found: Jira answered 404 (no such issue, or this account cannot see it)`, 'check the key'); throw e; }
-      writeOutput(path.join(out, `${k}.txt`), text);
+      writeOutput(path.join(out, `${k}.txt`), redactText(text, RUN).text);
     }
   } catch (e) { jiraErrors(e); }
   ctx.io.out(`wrote ${keys.length} files to ${oneLine(out, 200)}`);

@@ -4,6 +4,47 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [4.8.0] - 2027-01-01
+
+### Added
+
+- `ingest source github` reads environments, deployments, their statuses and the Actions runs they name, so `trace repo/environment --deployments` answers for a team that uses only GitHub. The token needs Deployments and Actions as read; `sources.github.deployments: false` turns it off.
+- `ingest source sql`: tables, views, procedures and other objects of SQL Server database projects, and what uses them, in the database and (with `scan_clients`) in the code of the repositories (docs/sources/SQL.md). New history kind `data_object`; the links are `uses` edges.
+- `impact` takes the name of a database object, and the MCP server has an `impact` tool. The bound on the MCP tool list is 4,000 characters (3,500 before).
+- `maintain scrub [--write]`: finds, and with `--write` removes, the secrets a graph already holds.
+- Who calls an endpoint (docs/sources/OPENAPI.md): an entry of `sources.openapi.specs` may be `{path, provider, strip_prefix}`, naming the repository that serves the API and the prefix its clients leave out; `sources.openapi.aspnet_routes` (off by default) reads the routes of an ASP.NET repository from its C# files.
+- `check` code `SECRET_IN_HISTORY`: a history row that holds a password or key. A graph that already holds one fails `check` until `maintain scrub --write` ran once.
+- `ticket`, `flow brief` and `impact` show at most five watch-outs of the repositories a task touches: warnings split at read time from instruction files, READMEs, runbooks and the extra files, with new inferred `mentions` edges from a document to the repositories and resources it names.
+- `sources.docs.files` takes `{"path", "as"}`: the row is stored under the alias, without a path of the machine.
+- `ingest source settings` (`sources.settings`): setting names, never values, as the history kind `setting` with `declares` and `reads` edges. `find`, `trace` and `impact` take a setting name and say which setting homes are not covered.
+- `check` prints `warning: PERSON_SHARE` when one person holds more than `identity.max_share` (default 0.25) of the names or commits of the history, a sign of a wrong identity merge.
+
+### Changed
+
+- The history index has a table for settings: after the update, run `plangraph maintain build` once (a command that reads the old index says so; `ingest` rebuilds it).
+- A password or key is no longer stored as written: it is replaced by `[secret removed: <rule>]`, also where it is only repeated (tables, command lines and quoted literals are read), before a history row or a cached observation is written, and before a document's text is hashed or cut. Before, documents with one were reported and stored unchanged (docs/HISTORY.md, Secrets).
+- The scan for callers (`sources.openapi.scan_clients`) also reads `.html` and `.htm` and files up to 2 MiB (before: 256 KiB, without saying which were left out), ignores letter case, needs two fixed segments in a path, and no longer reads tests, `docs/` or hidden folders. Links that only such a file or a one-segment path gave are marked gone on the next run.
+- The development tools are updated: Biome 2.6.12, `@types/node` 26.6.12, knip 6.59.0, lefthook 2.3.3, TypeScript 7.1.2, and ShellCheck 0.12.0, uv 0.14.0 and Claude Code 2.1.358 in CI. The plugin still has no runtime dependency.
+
+### Fixed
+
+- `ingest source github` read only the first 100 pull requests of a repository: GitHub writes the next page as `/repositories/{id}/...`, which was not recognised, and a full read then marked the older rows gone.
+- `ingest source openapi` could mark the `uses` edges of another source gone.
+- A Jira account that may not view workflows no longer fails the load of the fields: the refused (403, 401) or empty workflow list is a `gap` open item.
+- Workflows are read from `GET /rest/api/3/workflows/search`; Jira announced the removal of `/workflow/search` for 2026-06-01.
+- Nothing that is cut stays unsaid: the pull requests stored without threads, comments, commits or part of a text are named in a `limit` open item per repository; documents with cut text are named; the document cap says how many were left out, from which folders, and the setting that raises it.
+- `docs/JIRA.md` names the scope `read:project:jira`, which the board list needs.
+- People are no longer merged wrongly by name. An initial agrees only when it comes before the surname (`A. Torres`; `Ana T` no longer agrees with `Ana Torres`), a role word is never that surname, and a name with a number (`Developer 6`) links nobody. An identity whose names look like more than one person is no longer linked by name and is listed as `identity-mixed:<key>`. To regroup an existing graph, run `plangraph ingest source all`, then `plangraph ingest source all --full`.
+- Secret removal: a long line of dashes or of blanks in a table no longer takes quadratic time.
+- Secret removal: Azure DevOps pull request descriptions and comments and pipeline definitions are cleared of secrets before they are cut, so a cut no longer leaves half a secret, and a cut text that removal makes shorter is still listed as cut.
+- `ingest infra` no longer stops with an internal error when a repository folder name holds no letter or digit, and `takeover` names such a repository `repo:self` instead of `repo:`.
+- `check` keeps its summary in the lines it prints when many problems are listed above it: errors first, then a count.
+- `maintain scrub` handles a cache file of any size, and a failed index rebuild no longer hides what was removed.
+- A removal marker no longer stays over ordinary words written where the removed value stood.
+- `maintain scrub` prints its summary first, so a long list of findings no longer cuts it off.
+- `maintain scrub --write` removes the index before it changes the first file, so a run that stops halfway leaves no index that still holds a value.
+- `node src/cli.ts ingest source ...` no longer ends with exit 13 before doing anything (an import cycle with a top-level await); the `plangraph` command was not affected.
+
 ## [4.7.1] - 2026-12-29
 
 ### Added
