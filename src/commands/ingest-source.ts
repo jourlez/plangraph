@@ -53,7 +53,7 @@ const HELD = /^could not take lock [\w.-]+: locked(?: by pid (\d+))?$/;
 
 /** The run lock (one `ingest source` writes a graph at a time), taken before the caches are read and released when the command returns or throws. While another run holds it this one
  *  waits, saying so once (and once more when the owner turns out to be gone: its lock is taken over when it is 30 seconds old), or with `wait` false refuses. The wait never blocks the process: the lock is tried, then the timer runs. */
-async function takeRunLock(ctx: Ctx, wait: boolean): Promise<Disposable> {
+export async function takeRunLock(ctx: Ctx, wait: boolean): Promise<Disposable> {
   const base = path.join(ctx.dir, '.txn'), file = path.join(base, RUN_LOCK);
   fs.mkdirSync(base, { recursive: true });
   // a lock whose pid was given to another program looks held for good: the wait has an end
@@ -205,7 +205,7 @@ async function ingestSource(ctx: Ctx, args: Args<Opts>): Promise<number> {
 }
 
 /** Rebuilds the index under the store lock, waiting out a session hook that is rebuilding it: everything was already saved, so only this step is retried. */
-async function rebuild(ctx: Ctx): Promise<void> {
+export async function rebuild(ctx: Ctx): Promise<void> {
   await retryLocked(() => { withLock(path.join(ctx.dir, '.txn', 'lock'), () => { buildIndex({ dir: ctx.dir }, { swapBackoff: LOCKED_INDEX_BACKOFF_MS }); }, { retries: 1500, waitMs: 20 }); });
 }
 

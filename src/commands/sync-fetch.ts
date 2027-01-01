@@ -13,6 +13,7 @@ import path from 'node:path';
 import { readCapped, parseJsonl } from '../../lib/jsonl.ts';
 import { oneLine } from '../../lib/sanitize.ts';
 import { isoDay } from '../../lib/clock.ts';
+import { redactRows, RUN } from '../../lib/secrets/redact.ts';
 import { writeAtomicSafe } from '../../lib/fsafe.ts';
 import { canonFile } from '../../lib/store.ts';
 import { openStore } from '../../lib/planstore.ts';
@@ -62,7 +63,8 @@ async function mergeCache(ctx: Ctx, file: string, fresh: readonly Observation[],
   const merged = new Map(old);
   let left = 0;
   if (replaces !== undefined) { const kept = new Set(fresh.map((o) => rowKey(o as unknown as Obj))); for (const [k, r] of old) if (r.sys === replaces && !kept.has(k)) { merged.delete(k); left++; } }
-  for (const o of fresh) merged.set(rowKey(o as unknown as Obj), { ...o, seen: day } as unknown as Obj);
+  const clear = redactRows('observation', fresh.map((o) => ({ ...o, seen: day }) as unknown as Obj), RUN).rows;
+  fresh.forEach((o, i) => { merged.set(rowKey(o as unknown as Obj), clear[i] as Obj); });
   if (merged.size > MAX_OBSERVATIONS) throw dataError(`the cache would hold more than ${MAX_OBSERVATIONS} observations`, 'delete the cache file and fetch again');
   const body = canonFile([...merged.values()], { order: [...OBS_COLUMNS], id: rowKey });
   // no ignoreCache here: a hook reaches this code and never writes a tracked file; `init` and `import` write the cache/ ignore line

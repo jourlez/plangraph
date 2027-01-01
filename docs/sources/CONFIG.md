@@ -112,5 +112,6 @@ Resources are tied to repositories through the repository rows already in the hi
 | `bot_patterns`, `generic_local_parts` | lists | the module defaults | replace the lists of docs/INSIGHT.md |
 | `merge`, `keep_separate` | lists of pairs of references | none | a human decision: two identities are one person, or are never merged |
 | `external`, `bot` | lists of references | none | the identities that are an external person, or a bot (never counted as owners) |
+| `max_share` | number above 0, at most 1 | 0.25 | `check` warns when one person holds more than this share of the names or commits (docs/INSIGHT.md) |
 
 A reference is an email, login, id or name, compared without case.

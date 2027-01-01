@@ -42,17 +42,16 @@ test('small kinds return null without their required members and keep optional o
   assert.equal('board' in (mapSprint({ id: 1, name: 'n', state: 'active' }, e) as R), false);
 });
 
-test('workflows read their id from either shape and drop statuses and transitions that lack a name or target', () => {
+test('workflows resolve status references and drop what lacks an id, a name or a target', () => {
   const e = env();
-  assert.equal(mapWorkflow({ id: {}, statuses: [] }, new Map(), e), null);
-  assert.equal(mapWorkflow({ id: { entityId: 'e' } }, new Map(), e), null);
-  const w = mapWorkflow({ id: 'w1', name: 'Flow', scope: { project: { key: 'K' } }, statuses: [{ id: 1, name: 'Open' }, { id: 2 }, { name: 'Done' }], transitions: [{ id: 5, name: 'go', from: ['1', 7, {}], to: '2' }, { id: 6, from: [] }, { to: 3 }] }, new Map([['Open', 'new']]), e) as R;
+  const refs = { statuses: new Map<string, R>([['r1', { id: 1, name: 'Open' }], ['r2', { id: '2', statusCategory: 'DONE' }], ['r3', { name: 'Done', statusCategory: 'DONE' }]]), projects: new Map([['9', 'K']]) };
+  assert.equal(mapWorkflow({ statuses: [] }, new Map(), e, refs), null);
+  assert.equal(mapWorkflow({ id: 'e' }, new Map(), e, refs), null);
+  const w = mapWorkflow({ id: 'w1', name: 'Flow', scope: { type: 'PROJECT', project: { id: '9' } }, statuses: [{ statusReference: 'r1' }, { statusReference: 'r2' }, { statusReference: 'r3' }, { statusReference: 'nope' }], transitions: [{ id: 5, name: 'go', links: [{ fromStatusReference: 'r1' }, { fromStatusReference: 'nope' }, {}], toStatusReference: 'r2' }, { id: 6, links: [] }, { toStatusReference: 'r1' }] }, new Map([['Open', 'new']]), e, refs) as R;
   assert.equal(w.id, 'jira:w1');
   assert.equal(w.project, 'K');
-  assert.deepEqual(w.statuses, [{ id: '1', name: 'Open', category: 'new' }, { name: 'Done' }]);
-  assert.deepEqual(w.transitions, [{ id: '5', name: 'go', from: ['1', '7'], to: '2' }, { from: [], to: '3' }]);
-  const named = mapWorkflow({ id: { entityId: 'uuid', name: 'Inner' }, name: 'Outer' }, new Map(), e) as R;
-  assert.equal(named.name, 'Inner');
+  assert.deepEqual(w.statuses, [{ id: '1', name: 'Open', category: 'new' }, { name: 'Done', category: 'done' }]);
+  assert.deepEqual(w.transitions, [{ id: '5', name: 'go', from: ['1'], to: '2' }, { from: [], to: '1' }]);
 });
 
 test('an answer without a usable key, summary, status or times gives null, and a bare issue gets defaults', () => {

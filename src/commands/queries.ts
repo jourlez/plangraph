@@ -470,6 +470,10 @@ async function checkBody(ctx: Ctx, lots: boolean): Promise<number> {
     if (lots && !ir.files.people.length && owners.size) ctx.io.out(`info: ${owners.size} owner${owners.size === 1 ? '' : 's'} in the schedule ${owners.size === 1 ? 'has' : 'have'} no person node (the plan has no person nodes at all): plangraph record link person REF OWNER --name NAME adds one`);
   }
   const hdProblem = (await import('../../lib/handoff.ts')).handoffDelayProblem(cfg); if (hdProblem) ctx.io.out(`warning: CONFIG ${hdProblem}`); // a value that reads as the default is said once, not silently
+  { // one person with a large part of the names or commits of the history: a warning, the sign of a wrong identity merge
+    const { readHistory } = await import('../../lib/history/shards.ts'), { shareWarnings } = await import('../../lib/insight/share.ts'), { parseSourcesConfig } = await import('../../lib/sources/config.ts');
+    try { for (const l of shareWarnings(readHistory(ctx, 'person'), readHistory(ctx, 'repo'), parseSourcesConfig(cfg).identity.maxShare)) ctx.io.out(`warning: ${oneLine(l, 300)}`); } catch { /* a history file that cannot be read is named by the history check */ }
+  }
   const cn = await censusLines(ctx, lots); // empty when no census was built
   const unsizedSched = [...sched.keys()].filter((k) => model.tickets.has(k) && !isEpicKey(k) && !((sp.get(k) ?? 0) > 0)).length, total = model.tickets.size; // placed tickets whose size is null
   const loopFree = seen === sched.size, lastSprint = sched.size ? last : 0, code = viol || over || unplaced || !loopFree || gv.some((x) => !x.warning) || sv.some((x) => !x.warning) || cn.fail || slotMismatch.length || ruleBreaks.length || configErrors.length ? 1 : 0;

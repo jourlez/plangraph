@@ -14,12 +14,14 @@ Every read is a GET (or the one read-only POST, `search/jql`) on the allowlist i
 | changelog | `GET /rest/api/3/issue/{key}/changelog` | only when the search answer holds fewer histories than its total |
 | comments, worklogs | `GET /rest/api/3/issue/{key}/comment`, `/worklog` | only when the search answer holds fewer than its total |
 | remote links | `GET /rest/api/3/issue/{key}/remotelink` | every issue (the search answer does not carry them); `remoteLinks: false` turns it off |
-| catalogs | `GET /rest/api/3/field`, `/status`, `/workflow/search` | field, workflow rows, status categories |
+| catalogs | `GET /rest/api/3/field`, `/status`, `/workflows/search` (`expand=values.transitions`) | field, workflow rows, status categories |
 | projects | `GET /rest/api/3/project/search`, `/project/{key}/versions` | project and release rows, the plan |
 | boards, sprints | `GET /rest/agile/1.0/board`, `/board/{id}/sprint` | board and sprint rows |
 | users | `GET /rest/api/3/user/search` | on the allowlist for callers; the adapter itself reads users from the issues |
 
 Cloud only. A Data Center client is refused when the source is created.
+
+Reading workflows takes more than browsing: Jira wants Administer Jira, or Administer projects or View (read-only) workflow on the project. A refused list (403 or 401), an empty one, and a status reference the answer does not list are each a `gap` open item of the subject `jira-workflows:<tenant>`, not an error; the stored workflow rows stay. Any other failure is an error.
 
 ## Units and kinds
 

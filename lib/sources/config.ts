@@ -26,7 +26,7 @@ interface GithubSettings { repos: string[]; tokenEnv: string; since?: string; tr
 interface AzureSettings { subscriptions: string[]; envRules?: EnvRule[]; concurrency?: number }
 interface EntraSettings { tenants: EntraTenant[] }
 export interface SourcesSettings { jira?: JiraSettings; git?: GitSettings; docs?: DocsSettings; openapi?: OpenapiSettings; catalog?: CatalogSettings; symbols?: SymbolsSettings; confluence?: ConfluenceSettings; sharepoint?: SharepointSettings; ado?: AdoSettings; github?: GithubSettings; azure?: AzureSettings; entra?: EntraSettings }
-export interface IdentityPolicy { storeIdentifiers: boolean; config: IdentityConfig; overrides: IdentityOverrides }
+export interface IdentityPolicy { storeIdentifiers: boolean; config: IdentityConfig; overrides: IdentityOverrides; /** check: PERSON_SHARE */ maxShare?: number }
 export interface ParsedSources { sources: SourcesSettings; identity: IdentityPolicy; problems: string[] }
 
 type Obj = Record<string, unknown>;
@@ -292,7 +292,10 @@ function parseEntra(r: Reader, v: unknown): EntraSettings | undefined {
 
 const refs = (r: Reader, v: unknown, path: string): string[] | undefined => names(r, v, path, (s) => s.length > 0 && s.length <= 200 && !CONTROL.test(s), 'must be a person reference (an email, login, id or name)');
 function parseIdentity(r: Reader, v: unknown): IdentityPolicy {
-  const o = r.obj(v, 'identity', ['store_identifiers', 'domains', 'bot_patterns', 'generic_local_parts', 'merge', 'keep_separate', 'external', 'bot']) ?? {};
+  const o = r.obj(v, 'identity', ['store_identifiers', 'domains', 'bot_patterns', 'generic_local_parts', 'merge', 'keep_separate', 'external', 'bot', 'max_share']) ?? {};
+  const share = o.max_share;
+  const maxShare = typeof share === 'number' && share > 0 && share <= 1 ? share : undefined;
+  if (share !== undefined && maxShare === undefined) r.bad('identity.max_share', 'must be a number above 0 and at most 1');
   const config: IdentityConfig = {}, overrides: IdentityOverrides = {};
   set(config, 'domains', names(r, o.domains, 'identity.domains', (s) => /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/i.test(s) && s.includes('.'), 'must be an email domain such as acme.example'));
   if (o.bot_patterns !== undefined) set(config, 'botPatterns', r.list(o.bot_patterns, 'identity.bot_patterns', (x, at) => r.pattern(x, at)));
@@ -305,7 +308,7 @@ function parseIdentity(r: Reader, v: unknown): IdentityPolicy {
   set(overrides, 'keepSeparate', pairs(o.keep_separate, 'identity.keep_separate'));
   set(overrides, 'external', refs(r, o.external, 'identity.external'));
   set(overrides, 'bot', refs(r, o.bot, 'identity.bot'));
-  return { storeIdentifiers: r.bool(o.store_identifiers, 'identity.store_identifiers') ?? false, config, overrides };
+  return { storeIdentifiers: r.bool(o.store_identifiers, 'identity.store_identifiers') ?? false, config, overrides, ...(maxShare === undefined ? {} : { maxShare }) };
 }
 
 /** The `sources` and `identity` settings of a config.json object (docs/sources/CONFIG.md). A source key that is absent is not configured; git and docs need none (their roots default to the workspace). */

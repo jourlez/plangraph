@@ -303,10 +303,10 @@ test('docs: references to other repositories, ticket keys with a tracker, text k
   assert.equal(repos.length, 20, 'at most 20 repositories');
   assert.ok(repos.includes('github/acme/other-repo') && !repos.includes('github/acme/clone-self'), 'itself is not a reference');
   assert.deepEqual((plan.refs as { work_items: string[] }).work_items, ['trk:ACME-5', 'trk:ACME-6']);
-  assert.equal(plan.text, body);
+  assert.equal(plan.text, body.replace('hunter22secret', '[secret removed: connection password]'));
   assert.equal(notes.text, undefined, 'the text of other kinds is not stored');
   assert.deepEqual(notes.refs, { work_items: ['trk:ACME-5'] });
-  assert.deepEqual((plan.x as Record<string, unknown>)['docs.secret_hints'], ['password in a connection string']);
+  assert.deepEqual((plan.x as Record<string, unknown>)['docs.secret_hints'], ['connection password']);
   assert.ok(run.openItems.some((i) => i.class === 'unverified' && i.subject === plan.id));
   assert.ok(sink.rows('edge').every((e) => e.type === 'documents'));
 });

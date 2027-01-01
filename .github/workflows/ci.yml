@@ -171,15 +171,15 @@ jobs:
         with:
           node-version: '26'
           cache: npm
-      - name: install shellcheck 0.11.0 and actionlint 1.7.12 (release tarballs, SHA-256 checked, first on PATH, so the runner image decides nothing)
+      - name: install shellcheck 0.12.0 and actionlint 1.7.12 (release tarballs, SHA-256 checked, first on PATH, so the runner image decides nothing)
         run: |
           set -euo pipefail
           bin="$RUNNER_TEMP/tools/bin"
           mkdir -p "$bin" "$RUNNER_TEMP/dl"
           cd "$RUNNER_TEMP/dl"
-          curl -fsSL --retry 3 -o shellcheck.tar.xz https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz
-          echo "8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198  shellcheck.tar.xz" | sha256sum -c -
-          tar -xJf shellcheck.tar.xz --strip-components=1 shellcheck-v0.11.0/shellcheck
+          curl -fsSL --retry 3 -o shellcheck.tar.xz https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz
+          echo "28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754  shellcheck.tar.xz" | sha256sum -c -
+          tar -xJf shellcheck.tar.xz --strip-components=1 shellcheck-v0.12.0/shellcheck
           mv shellcheck "$bin/shellcheck"
           curl -fsSL --retry 3 -o actionlint.tar.gz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
           echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint.tar.gz" | sha256sum -c -
@@ -395,7 +395,7 @@ jobs:
           enable-cache: false
       - name: smoke on the floor Node (26.0.0)
         run: npm run smoke
-  # The 273 mutants run in 4 slices balanced by the recorded duration of their tests (scripts/mutate.ts --shard); `mutation` below keeps the name of the required check.
+  # The mutants run in 4 slices balanced by the recorded duration of their tests (scripts/mutate.ts --shard); `mutation` below keeps the name of the required check.
   mutation-shard:
     name: mutation, slice ${{ matrix.shard }}/4
     runs-on: ubuntu-26.04

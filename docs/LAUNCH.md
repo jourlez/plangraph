@@ -27,7 +27,7 @@ The release is gated by the three proofs of the design (`docs/DESIGN.md`) and a 
 |---|---|---|---|
 | A | Alignment: every skill command, MCP tool, hook command and doc table resolves to a registry operation; every command is used by a skill, a hook or a listed hand-run command; MCP tools are exactly the registry's read operations marked for MCP; no two skill descriptions share a trigger phrase | done | `test/alignment.test.ts` |
 | B | Routing probe: plain-sentence prompts run through the real `claude` binary start the right skill, and every write-needing sentence stops at a permission gate | open | `scripts/routing-probe.ts` runs the sentence set against the real `claude` binary; the result for the release candidate is to be recorded here. |
-| C | Size: the `explain` output and the MCP `tools/list` size | done | `plangraph explain` prints 1,661 bytes (checked against the measured size by `test/alignment.test.ts`); the `tools/list` reply is 3,497 characters for nine tools, under the 3,500-character bound (`test/mcp-tools.test.ts`; 2,659 under 2,700 for the first seven). |
+| C | Size: the `explain` output and the MCP `tools/list` size | done | `plangraph explain` prints 1,677 bytes (checked against the measured size by `test/alignment.test.ts`); the `tools/list` reply is 3,497 characters for nine tools, under the 3,500-character bound (`test/mcp-tools.test.ts`; 2,659 under 2,700 for the first seven). |
 | D | Install and live test of the five skills and the MCP server on a clean machine with Node 26 first (the `setup` skill starts from a plain sentence on a synthetic repository; `claude mcp list` shows the server connected) | open | Open: run on a clean macOS account and a clean Linux account. |
 
 ## Order of work

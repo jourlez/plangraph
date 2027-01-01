@@ -275,6 +275,24 @@ test('caps: a long description and many comments are bounded and say so', async 
   assert.equal((p.x as any)['ado.threads_truncated'], true);
 });
 
+test('every kind of cut of a pull request is reported by number, from the rows on record, so a delta load still names the older ones', async () => {
+  const w = adoWorld(), sink = memorySink();
+  const comment = (id: number, content: string): object => ({ id, content, commentType: 'text', author: { displayName: 'Ana' } });
+  w.override((u) => (/pullrequests\/6\/threads$/.test(u.pathname) ? { count: 3, value: Array.from({ length: 3 }, (_, i) => ({ id: i + 1, status: 'active', comments: [comment(1, 'y'.repeat(200)), comment(2, 'short'), comment(3, 'short')] })) } : undefined));
+  w.override((u) => (/pullrequests\/6\/commits$/.test(u.pathname) ? { count: 2, value: [{ commitId: 'a'.repeat(40) }, { commitId: 'b'.repeat(40) }] } : undefined));
+  const caps = { threads: 2, commentsPerThread: 2, commentChars: 100, commitsPerPr: 1, descriptionChars: 5 };
+  const first = await make(w, { caps }).load({ id: 'prs:platform/acme-web', label: 'x' }, sink, ctxFor());
+  const item = first.openItems.find((o) => o.subject === `pr-cuts:${REPO('acme-web')}`)!;
+  assert.equal(item.class, 'limit');
+  assert.match(item.text, /threads past the first 2 left out \(1\): #6 \(4 of 9 comments kept\)/);
+  assert.match(item.text, /comments past the first 2 of a thread left out \(1\): #6/);
+  assert.match(item.text, /comment text cut at 100 characters \(1\): #6/);
+  assert.match(item.text, /commits past the first 1 left out/);
+  assert.match(item.text, /description cut at 5 characters/);
+  const later = await make(adoWorld(), { caps, watermark: () => '2030-01-01T00:00:00.000Z' }).load({ id: 'prs:platform/acme-web', label: 'x' }, sink, ctxFor());
+  assert.match(later.openItems.find((o) => o.subject === item.subject)!.text, /threads past the first 2 left out \(1\): #6/);
+});
+
 test('options: a bad organization name is refused at construction; branch statistics and definitions can be switched off', async () => {
   const w = adoWorld();
   assert.throws(() => adoSource({ org: '../x', get: w.get }), /organization name/);
@@ -369,9 +387,14 @@ test('a repository or pull request list too large to read marks nothing gone and
   assert.equal(pulls.watermark, undefined);
 });
 
-test('threads dropped to keep a history file under its limit are a limit open item of the repository', async () => {
+test('threads dropped to keep a history file under its limit are a limit open item that names the pull requests', async () => {
   const sink = memorySink(), put = sink.put.bind(sink);
-  sink.put = async (kind, rows, opts) => { const r = await put(kind, rows, opts); return kind === 'pull_request' ? { ...r, trimmed: 2 } : r; };
-  const run = await make(adoWorld()).load({ id: 'prs:platform/acme-api', label: 'x' }, sink, ctxFor());
-  assert.deepEqual(run.openItems.map((o) => [o.class, o.subject]), [['limit', REPO('acme-api')]]);
+  // what the writer does to an over-full file: the row is stored without its threads
+  sink.put = async (kind, rows, opts) => put(kind, kind === 'pull_request' ? rows.map((r) => (r.id.endsWith('#6') ? { ...r, comment_count: 7, threads: undefined } : r)) : rows, opts);
+  const w = adoWorld();
+  const run = await make(w).load({ id: 'prs:platform/acme-web', label: 'x' }, sink, ctxFor());
+  const item = run.openItems.find((o) => o.subject === `pr-cuts:${REPO('acme-web')}`)!;
+  assert.equal(item.class, 'limit');
+  assert.match(item.text, /every thread left out to fit the history file \(1\): #6 \(7 comments\)/);
 });
+

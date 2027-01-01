@@ -195,7 +195,7 @@ test('text: a cap cuts and marks it; a row over the row limit is halved; secret-
   const cut = await go(make({ delta: one([item('A', 'a.txt')]), bodies: { A: Buffer.from(`${key} ${'word '.repeat(100)}`) } }, { maxTextBytes: 50 }));
   const row = cut.sink.rows('doc')[0];
   assert.equal(xs(row, 'sharepoint.truncated'), true);
-  assert.deepEqual(xs(row, 'sharepoint.secret_hints'), ['cloud access key id']);
+  assert.deepEqual(xs(row, 'sharepoint.secret_hints'), ['cloud access key']);
   assert.doesNotMatch(text(cut.r), new RegExp(key));
   const huge = await go(make({ delta: one([item('H', 'h.txt', { size: 5 })]), bodies: { H: Buffer.from('word '.repeat(1_500_000)) } }, { maxTextBytes: 7_000_000 }));
   assert.ok(Buffer.byteLength(JSON.stringify(huge.sink.rows('doc')[0])) <= 4 * 1024 * 1024);

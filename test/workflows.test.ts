@@ -368,11 +368,11 @@ test('slow: one leg per serial group, a pinned uv, smoke on both Python bounds, 
   assert.ok(!/0\.4\.30|PLANGRAPH_TEST_UV_0430/.test(CI), 'the uv 0.4.30 leg is not in CI (the test skips it without the variable)');
 });
 
-test('static: shellcheck 0.11.0 and actionlint come from SHA-256-checked tarballs before they are used; actionlint gets -shellcheck with that path; lint:sh runs with the tools required', () => {
+test('static: shellcheck 0.12.0 and actionlint come from SHA-256-checked tarballs before they are used; actionlint gets -shellcheck with that path; lint:sh runs with the tools required', () => {
   const j = job(CI, 'static');
   const at = (x: string) => { const i = j.indexOf(x); assert.ok(i >= 0, `static lacks ${x}`); return i; };
-  const sc = /koalaman\/shellcheck\/releases\/download\/v0\.11\.0\/shellcheck-v0\.11\.0\.linux\.x86_64\.tar\.xz/.exec(j);
-  assert.ok(sc, 'shellcheck 0.11.0 tarball');
+  const sc = /koalaman\/shellcheck\/releases\/download\/v0\.12\.0\/shellcheck-v0\.12\.0\.linux\.x86_64\.tar\.xz/.exec(j);
+  assert.ok(sc, 'shellcheck 0.12.0 tarball');
   assert.match(j, /echo "[0-9a-f]{64} {2}shellcheck\.tar\.xz" \| sha256sum -c -/);
   assert.match(j, /rhysd\/actionlint\/releases\/download\/v\d+\.\d+\.\d+\/actionlint_\d+\.\d+\.\d+_linux_amd64\.tar\.gz/);
   assert.match(j, /echo "[0-9a-f]{64} {2}actionlint\.tar\.gz" \| sha256sum -c -/);

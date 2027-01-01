@@ -1,6 +1,7 @@
 // Pure mappers of the Azure DevOps adapter: answers of the REST API (api-version 7.1) in, row drafts of the history kinds out. No I/O, no clock
 // except the `now` handed in, no secret: only the fields named here are copied, so a field the API adds later can never reach a row.
 import type { HistoryRowDraft, IdentityObservation } from '../port.ts';
+import { redactText, RUN } from '../../secrets/redact.ts';
 
 export type J = Readonly<Record<string, unknown>>;
 export const SYSTEM = 'azure-devops';
@@ -25,7 +26,8 @@ function compact<T extends Record<string, unknown>>(o: T): T {
   return out as T;
 }
 const branchName = (ref: unknown): string | undefined => str(typeof ref === 'string' ? ref.replace(/^refs\/heads\//, '') : undefined);
-const capText = (s: string, max: number): string => s.slice(0, max);
+// secrets first, then the cut: a cut through a secret leaves a half that no rule knows, and the length of what is stored says whether it was cut (cuts.ts)
+const capText = (s: string, max: number): string => redactText(s, RUN).text.slice(0, max);
 
 // ---------------------------------------------------------------- ids
 export const repoIdOf = (org: string, project: string, repo: string): string => `${SYSTEM}/${org}/${project}/${repo}`;

@@ -33,10 +33,20 @@ Every row has these fields besides the fields of its kind.
 - Ids: `<system>:<native id>` for rows of a source (`jira:ACME-12`), `<host>/<path>` for repositories, `person:<slug>` for people, and the rule given with each kind. A reference to another row is that row's id.
 - Text fields keep markdown. A field of type `text` may be empty; a field of type `string` must not be an empty string.
 - Missing is `null` or absent, never an empty string standing for unknown. A required field is present and not null; every other field may be absent or null.
-- Secrets: no field may hold a credential. Setting names are stored, never values; secret scanning is advisory and never blocks or redacts.
+- Secrets: no field may hold a credential. Setting names are stored, never values; a password or key found in a text is removed before it is stored (Secrets, below).
 - People: a person is referenced by person id (`person:<slug>`) everywhere; raw names appear only in `person` rows.
 - A row may hold only the fields its kind declares plus the envelope; any other field is refused ("unknown field"), so a typo cannot be stored. Extensions go in `x`.
 - `kind` is the envelope's field, so no kind has a field of that name: the schema's `resource.kind`, `account.kind` and `directory.kind` are `resource_kind`, `account_kind` and `directory_kind` (as `doc_kind` already was).
+
+### Secrets
+
+A password or key is removed before a row is stored: the value becomes `[secret removed: <rule>]`, and no copy, hash or length of it is kept. This holds for every string of every row except ids, repository and file paths, commit hashes and times. The rules know the formats issuers document (private keys, storage and bus keys, shared access signatures, keys and tokens in a web address, connection-string and address passwords, access tokens of the common services, JSON web tokens) and the places that say a value is a password: a password column of a markdown table, a command-line flag, a quoted literal after `password:`, a test script typing into a password field, a user and password pair, and a value of a strong shape after a word such as `password`.
+
+A value identified in one place is also removed where it is only repeated: within a load, later in the same run, and across the whole graph by `maintain scrub`. This is done for values that cannot be a word or a name (mixed case with digits, a symbol, a long token, or a word followed by digits). The removed values are held in memory only. When the source is read again, a removed value that stands without its context stays removed, because the stored marker is kept where only that value differs.
+
+Not caught: a password that is a plain word wherever nothing says so; one written in prose or as an unnamed argument of a function call; a value glued to other letters; a repeat that arrives in a later run than the words that identified it, or in text that also changed; an image or a file whose text is not read; ids and paths. Removing a value from the graph does not undo that it is readable at its source: rotate it there.
+
+`plangraph check` reports a row that still holds one (`SECRET_IN_HISTORY`). `plangraph maintain scrub` lists what it finds by rule and row, never the value; `--write` replaces it in the history tier and the caches and builds a new index. The plan tier is only reported. Copies made earlier (archives, backups) keep the value: delete them.
 
 ## 3. Kinds
 
@@ -676,7 +686,7 @@ Watchers and voters were left out of the first draft as people noise; v1.1 (chan
 - A shard name uses lower-case letters, digits and `._~-`, and `/` between directories. A name made from text that is not already such a word (a project key in capitals, a repository path) is a slug plus `~` and 8 hex of the exact text, so two spellings never share a file, even on a case-insensitive disk, and a Windows device name is never a file name.
 - The writer (`writeHistoryRows`) merges by id through the store transaction layer: all shards of a call are written together or none are, under the store lock, and nothing outside `history/` is ever written.
 
-`plangraph check` validates every shard: `BAD_LINE` (not one JSON object per line), `CONFLICT_MARKERS`, `WRONG_KIND` (a row of another kind, or a file that is not `history/<kind>/<shard>.jsonl`), `BAD_SCHEMA` (a row that breaks this document), `UNSORTED_SHARD`, `DUPLICATE_ID`, `BAD_HASH` (`h` is not the hash of the row), `WRONG_SHARD`, `OVERSIZE`, `SYMLINK`, and `NOT_CANONICAL` (a warning: bytes that are not the canonical form). `plangraph maintain fmt` rewrites every shard whose rows all parse into canonical form (sorted, canonical lines, LF) and never recomputes a hash; `plangraph maintain compact` does not touch history; `plangraph setup reset` removes it.
+`plangraph check` validates every shard: `BAD_LINE` (not one JSON object per line), `CONFLICT_MARKERS`, `WRONG_KIND` (a row of another kind, or a file that is not `history/<kind>/<shard>.jsonl`), `BAD_SCHEMA` (a row that breaks this document), `UNSORTED_SHARD`, `DUPLICATE_ID`, `BAD_HASH` (`h` is not the hash of the row), `WRONG_SHARD`, `OVERSIZE`, `SYMLINK`, `SECRET_IN_HISTORY` (a row holds a password or key, section 2), and `NOT_CANONICAL` (a warning: bytes that are not the canonical form). `plangraph maintain fmt` rewrites every shard whose rows all parse into canonical form (sorted, canonical lines, LF) and never recomputes a hash; `plangraph maintain compact` does not touch history; `plangraph setup reset` removes it.
 
 ### Limits at scale
 
@@ -732,7 +742,7 @@ Everything below is a field, a kind or a policy added to the draft; nothing was 
 | # | Area | Change | Where |
 |---|---|---|---|
 | 1 | Link confidence | `edge.confidence` is mutable; `confidence_history[]`, `confirmed_by`, `confirmed_at`; automatic promotion and demotion with a history entry | `edge` |
-| 2 | Secrets | policy only: scans are advisory, nothing is blocked or redacted | section 2 |
+| 2 | Secrets | removed before a row is stored, by rule; `check` fails on a row that holds one | section 2 |
 | 3 | Credentials and setting values | not collected; setting names only | section 4 |
 | 4 | `work_item` | `watchers[]`, `voters[]`, `derived` | `work_item` |
 | 5 | Attachments | `class`, `inline_refs[]`, `mirror`; images and videos never mirrored, text mirrored | `work_item_detail` |

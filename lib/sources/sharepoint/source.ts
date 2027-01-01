@@ -9,7 +9,8 @@ import { createHash } from 'node:crypto';
 import type { AzClient } from '../../fetch/az.ts';
 import { AzError, azPages } from '../../fetch/az.ts';
 import { HISTORY_VERSION, MAX_ROW_BYTES } from '../../history/kinds.ts';
-import { docFacts, docKindOf, secretHints } from '../docs/classify.ts';
+import { redactText } from '../../secrets/redact.ts';
+import { docFacts, docKindOf } from '../docs/classify.ts';
 import { capBytes } from '../git/source.ts';
 import { ticketKeys } from '../git/parse.ts';
 import type { HistoryRowDraft, HistorySink, OpenItemDraft, PutResult, Source, SourceContext, SourceRun, SourceUnit } from '../port.ts';
@@ -236,7 +237,8 @@ function extract(body: Buffer, docx: boolean, row: HistoryRowDraft): string | nu
   return body.toString('utf8').replace(/^\uFEFF/, '');
 }
 
-function finishText(row: HistoryRowDraft, x: Record<string, unknown>, full: string, o: Opts, id: string, run: SharepointRun): void {
+function finishText(row: HistoryRowDraft, x: Record<string, unknown>, raw: string, o: Opts, id: string, run: SharepointRun): void {
+  const cleaned = redactText(raw), full = cleaned.text; // before the text is read for headings, hashed or cut
   if (row.headings === undefined) { const f = docFacts(full); row.headings = f.headings; if (/\.(md|markdown)$/i.test(String(x['sharepoint.name'])) && f.title !== undefined) row.title = f.title; }
   const keys = ticketKeys(full, { projects: o.projects }, 50);
   if (keys.length > 0) row.refs = { work_items: keys.map((k) => `${o.tracker}:${k}`) };
@@ -245,6 +247,6 @@ function finishText(row: HistoryRowDraft, x: Record<string, unknown>, full: stri
   row.text = t.text;
   while (Buffer.byteLength(JSON.stringify(row)) > MAX_ROW_BYTES && cap > 1024) { cap = Math.floor(cap / 2); t = capBytes(full, cap); row.text = t.text; }
   if (t.cut) x['sharepoint.truncated'] = true;
-  const hints = secretHints(full);
-  if (hints.length > 0) { x['sharepoint.secret_hints'] = hints; run.openItems.push({ class: 'unverified', subject: id, text: `The text matches ${hints.join(', ')}. It is stored as written (scanning is advisory).`, needs: 'a person to check the document and rotate the value if it is real' }); }
+  const hints = [...new Set(cleaned.rules)];
+  if (hints.length > 0) { x['sharepoint.secret_hints'] = hints; run.openItems.push({ class: 'unverified', subject: id, text: `The text held ${hints.join(', ')}. It was removed before storing.`, needs: 'a person to rotate the value if it is real, and to take it out of the document' }); }
 }

@@ -4,6 +4,7 @@ Five small modules under `lib/insight/`, exported through `lib/insight/index.ts`
 
 | Module | What it does |
 |---|---|
+| `share.ts` | The `check` warning for a person who holds a large part of the names or commits. |
 | `identity.ts` | People: merges git authors, tracker users and directory accounts into `person` rows, with the class and evidence of every merge. |
 | `confidence.ts` | Edge confidence (`inferred`, `deterministic`, `declared`) with history, automatic promotion and demotion, human confirmation. |
 | `reconcile.ts` | Compares a load with what the source reports, minus known exclusions. |
@@ -21,8 +22,10 @@ Five small modules under `lib/insight/`, exported through `lib/insight/index.ts`
 1. `declared`: a human override `merge: [[a, b]]`. Evidence `override`.
 2. `deterministic`, evidence in this order: `same_email` (equal email, any domain), `same_login` (equal login, any system), `email_local_part` (equal local part, after removing `+tag`, where both domains are in `config.domains`). Local parts in `genericLocalParts` (default: admin, info, support, noreply, no-reply, donotreply, root, team, hello, git, github) never identify anyone and are skipped for every email rule.
 3. `inferred`, also listed as an open item:
-   - `name_match`: the names agree (`namesAgree`). Case, accents and parenthesized text are removed; `Last, First` is read as `First Last`; word order and single-letter middle initials are ignored; nicknames map to one canonical first name from a small explicit table (`DEFAULT_NICKNAMES`, replaceable); `A. Torres` agrees with every name that starts with that initial and has the same surname. A single word never agrees. `Ana Torres` does not agree with `Ana Maria Torres`.
+   - `name_match`: the names agree (`namesAgree`). Case, accents and parenthesized text are removed; `Last, First` is read as `First Last`; word order and single-letter middle initials are ignored; nicknames map to one canonical first name from a small explicit table (`DEFAULT_NICKNAMES`, replaceable); `A. Torres` agrees with every name that starts with that initial and has the same surname. The initial must come before the surname (`Torres A` does not agree), and a role word (admin, agent, ai, architect, bot, build, dev, developer, lane, qa, service, team, test, user) is never read as that surname. A single word never agrees, nor does a name in which a word is a number (`Developer 6`, `AI Dev 1`): it says a role or a seat, not who. `Ana Torres` does not agree with `Ana Maria Torres`.
    - `email_initial_surname`: an identity with no full name of its own (fewer than two words) has an email on one of `config.domains` whose local part is the first initial plus a surname of another identity's name (`dnovak` and `Dara Novak`).
+
+**Which names may link an identity.** A person name is one written as people write it: two words or more with a space or comma between them, or an initial before a surname; labels with a number and addresses are not. An identity with person names is linked by those only, never by its handles. When two of its person names are not variants of one name (they do not agree, and the words of the shorter are not all, or do not all begin, words of the longer: `Ana Torres`, `Ana Vega Torres`, `Alex Novak`, `Alexander Novak`), the identity carries more than one person or a role mailbox: neither `name_match` nor `email_initial_surname` links anyone to it, and it is listed as `identity-mixed:<key>` unless it is a bot or an override names it. Deterministic and declared merges still apply. Commit counts are not kept between runs, so no name is treated as the main one by weight.
 
 **Checks before any merge** (a merge joins two groups, so the checks are over every member of both):
 
@@ -49,9 +52,14 @@ Five small modules under `lib/insight/`, exported through `lib/insight/index.ts`
 | class | subject | when |
 |---|---|---|
 | `unverified` | `identity-merge:<a>~<b>` | every applied inferred merge; needs `human confirmation` |
+| `unverified` | `identity-mixed:<key>` | an identity whose names look like more than one person |
 | `conflict` | `identity-conflict:<a>~<b>` | a declared or deterministic merge refused |
 | `gap` | `identity-unusable:<system>`, `override:<list>:<ref>` | see above |
 | `limit` | `identity-bucket:<evidence>:<key>` | bucket over 50 |
+
+**Share warning.** `plangraph check` prints `warning: PERSON_SHARE` (it does not change the exit code) for a person, bots aside, who holds more than `identity.max_share` (default 0.25) of the commits in the contributor lists of the repository rows, or of the names of the person rows (only from 8 names). Nothing is said with fewer than 10 people.
+
+**After a change to these rules** rows still name the old person until the sources are read again: run `plangraph ingest source all` (it regroups), then `plangraph ingest source all --full` (it rewrites the rows of a person that was split).
 
 ## Confidence (`confidence.ts`)
 

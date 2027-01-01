@@ -7,6 +7,7 @@ import path from 'node:path';
 import { readCapped, parseJsonl } from '../../lib/jsonl.ts';
 import { oneLine, ident } from '../../lib/sanitize.ts';
 import { isoDay } from '../../lib/clock.ts';
+import { redactRows, RUN } from '../../lib/secrets/redact.ts';
 import { assertInside, writeAtomicSafe } from '../../lib/fsafe.ts';
 import { canonFile } from '../../lib/store.ts';
 import { SOURCE_RE } from '../../lib/knowledge.ts';
@@ -128,7 +129,8 @@ async function importCmd(ctx: Ctx, args: Args<{ sys?: string; tenant?: string; l
       throw new PlangraphError('REFUSED', `${[...elsewhere.values()].reduce((x, y) => x + y, 0)} of ${fresh.size} issue(s) are already cached under ${ident(other, 80)}, which is not the same Jira site as ${ident(mine, 80)} (and ${ident(mine, 80)} is not the alias jira.tenant names): importing would hold them twice; nothing was written`, { hint: `plangraph ingest saved --sys jira FILE --tenant ${ident(other.slice(5), 60)} (the alias of the same site), or plangraph ingest drop --sys ${ident(other, 80)} first; pass --allow-duplicate to keep both on purpose` });
     }
   }
-  for (const [k, r] of fresh) merged.set(k, r as unknown as Record<string, unknown>);
+  const clear = redactRows('observation', [...fresh.values()] as unknown as Record<string, unknown>[], RUN).rows;
+  [...fresh.keys()].forEach((k, i) => { merged.set(k, clear[i] as Record<string, unknown>); });
   if (merged.size > MAX_OBSERVATIONS) throw dataError(`the cache would hold more than ${MAX_OBSERVATIONS} observations`, 'delete the cache file and import again');
   const body = canonFile([...merged.values()], { order: [...OBS_COLUMNS], id: rowKey });
 

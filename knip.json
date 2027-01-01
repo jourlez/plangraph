@@ -1,5 +1,5 @@
 {
-  "$schema": "https://unpkg.com/knip@6.48.0/schema.json",
+  "$schema": "https://unpkg.com/knip@6.59.0/schema.json",
   "entry": [
     "bin/plangraph",
     // the Windows launcher of the solver: bin/plangraph-solve-run.cmd and src/commands/scenario.ts start it by path
