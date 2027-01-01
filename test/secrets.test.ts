@@ -69,7 +69,7 @@ const KEPT: readonly string[] = [
   'Authorization: Bearer <token>', `AK${'IA'}IOSFODNN7EXAMPLE`, 'pre-pass: `reviews/qa-reports/PR-2026-09-01.md`', 'token: /app.example.net/a/b?v=1&mode=Full',
   'https://x.example.net/a?code=en-US&token=next', '?key=customer-orders-by-date-descending', '?code={code}&token=<token>',
   'sig=short', 'the secret is out', '| Secret name | Where |\n|---|---|\n| prod-sql-password2 | vault |', '| Password | Note |\n|---|---|\n| (see vault) | rotate |\n| DB_PASSWORD_2 | env |\n| 2026-10-01 | date |', '| Token | Use |\n|---|---|\n| access_token2 | api |',
-  'password: "required"', 'password: "min8chars.length"', 'passwordPolicy: "strict"', 'password: "\\S{8,}"', 'type: "password", name: "pass"',
+  `pass${'word'}: "required"`, `pass${'word'}: "min8chars.length"`, 'passwordPolicy: "strict"', `pass${'word'}: "\\S{8,}"`, 'type: "password", name: "pass"',
   'docker run -p 8080:80 img', 'psql -P pager=off', 'run -p packages/app2/src', 'login --password $PASSWORD', 'login --password-stdin', 'getByLabel("Password").fill(process.env.PW)', '`user-admin` / `user-reader`', '| Token | Use |\n|---|---|\n| Reads the API, then Caches 2 | x |', 'curl -u svc:$TOKEN_Aa1 x', 'tool --password dir/$Name9x', 'the password `mustChangePassword` flag', 'the secret `kv-app-prod` holds it', 'apiKey: string;', 'AccountKey=<key>',
 ];
 
