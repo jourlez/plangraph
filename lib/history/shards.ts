@@ -5,6 +5,7 @@ import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { readDataCapped } from '../jsonl.ts';
 import { openNoFollow } from '../platform-fs.ts';
+import { keepRemoved, redactRows, RUN } from '../secrets/redact.ts';
 import { withTxn } from '../store2/txn.ts';
 import { HISTORY_DIR } from '../store2/layout.ts';
 import { KINDS, MAX_ROW_BYTES, MAX_SHARD_BYTES } from './kinds.ts';
@@ -177,7 +178,8 @@ export function writeHistoryRows(ctx: HistoryCtx, kind: string, rows: readonly R
   let st: fs.Stats | null = null; try { st = fs.statSync(dir); } catch { /* missing */ }
   if (!st?.isDirectory()) throw new HistoryError('NO_DIR', 'the graph directory does not exist: run plangraph setup init');
   const drafts = new Map<string, Row>();
-  rows.forEach((r, i) => {
+  // no secret is stored, whoever read the row (docs/HISTORY.md, Secrets); before the hash, so a second load changes nothing
+  redactRows(kind, rows, RUN).rows.forEach((r, i) => {
     const bad = validateRow(kind, r, { draft: true });
     if (bad) throw new HistoryError('BAD_ROW', `row ${i + 1}: ${bad}`);
     const id = r.id as string;
@@ -205,7 +207,9 @@ export function writeHistoryRows(ctx: HistoryCtx, kind: string, rows: readonly R
       const next = new Map(existing);
       for (const d of targets.get(rel) ?? []) {
         const id = d.id as string, prev = existing.get(id);
-        const body = d.gone === undefined || d.gone === null ? clean({ ...d, gone: undefined }) : d;
+        const read = d.gone === undefined || d.gone === null ? clean({ ...d, gone: undefined }) : d;
+        let body = prev === undefined ? read : (keepRemoved(prev, read) as Row);
+        if (body !== read) { const { h_content: _, ...rest } = body as Record<string, unknown>; body = rest as Row; }
         const h = contentHash(body);
         let same = prev !== undefined && prev.h === h;
         const field = kindOf(kind).droppable;

@@ -1,4 +1,4 @@
-# plangraph command surface: one core, nineteen commands, nine read tools, five skills
+# plangraph command surface: one core, nineteen commands, ten read tools, five skills
 
 `plangraph explain` prints the current command list; the design below states the grammar every command follows.
 

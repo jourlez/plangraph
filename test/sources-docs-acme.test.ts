@@ -94,15 +94,16 @@ test('rows stay under the row cap: a document whose escaped text is too large is
   assert.deepEqual(problems(sink), []);
 });
 
-test('secret-looking text is reported as an open item and stored as written (advisory); secret-named files are never documents', async () => {
+test('secret-looking text is reported as an open item and removed before storing; secret-named files are never documents', async () => {
   const root = tmp();
   const dir = newRepo(root, 'leaky', { 'README.md': '# l\n', 'docs/setup.md': '# setup\n\nServer=x;Password=hunter2hunter2;\n', '.env.md': 'TOKEN=abc', 'docs/ok.md': '# fine\n' });
   const exec = recordingExec(root);
   const { sink, runs } = await loadAll({ roots: [root], exec });
   assert.deepEqual(sink.rows('doc').map((d) => d.path), ['README.md', 'docs/ok.md', 'docs/setup.md']);
   const d = sink.rows('doc').find((x) => x.path === 'docs/setup.md')!;
-  assert.match(String(d.text), /hunter2hunter2/);
-  assert.deepEqual((d.x as Record<string, unknown>)['docs.secret_hints'], ['password in a connection string']);
+  assert.equal(d.text, '# setup\n\nServer=x;Password=[secret removed: connection password];\n');
+  assert.ok(!JSON.stringify([sink.rows('doc'), sink.rows('edge')]).includes('hunter2'));
+  assert.deepEqual((d.x as Record<string, unknown>)['docs.secret_hints'], ['connection password']);
   assert.deepEqual(runs[0]!.openItems.map((o) => [o.class, o.subject, o.needs !== undefined]), [['unverified', 'local/leaky:docs/setup.md', true]]);
   assert.ok(!JSON.stringify(runs[0]!.openItems).includes('hunter2'));
   const asked = new Set(exec.calls.filter((k) => k.args.includes('cat-file')).flatMap((k) => (k.input ?? '').split('\n')));
@@ -129,6 +130,18 @@ test('partial never deletes: with a document cap smaller than the tree, nothing 
   assert.deepEqual(sink.gone('doc'), []);
   assert.equal(r.runs[0]!.fetched, 3);
   assert.deepEqual(r.runs[0]!.openItems.map((o) => o.class), ['limit']);
+  assert.match(r.runs[0]!.openItems[0]!.text, /the first 3 by path were loaded, \d+ left out, starting at /);
+  assert.match(r.runs[0]!.openItems[0]!.needs!, /sources\.docs\.max_docs/);
+});
+
+test('documents whose text was cut are named in one limit item of the repository', async () => {
+  const c = acme();
+  commit(c.api, 'a long doc', { 'docs/long.md': `# Long\n\n${'word '.repeat(4000)}\n` });
+  const r = await loadAll({ roots: [c.api], maxTextBytes: 4096 }, memorySink());
+  const item = r.runs[0]!.openItems.find((o) => o.subject.startsWith('docs-text:'))!;
+  assert.equal(item.class, 'limit');
+  assert.match(item.text, /docs\/long\.md/);
+  assert.match(item.needs!, /sources\.docs\.max_text_bytes/);
 });
 
 test('watermark: an unchanged default branch reads nothing; a new commit reads again; a failed read leaves the watermark', async () => {

@@ -73,11 +73,12 @@ export function createJiraSource(opts: JiraSourceOptions): JiraSource {
   // ---------------------------------------------------------------- reads
   const get = (path: string, query?: Record<string, string>): Promise<unknown> => client.request('GET', path, query ? { query } : {});
   /** Every value of an offset-paged list (`values`, `isLast`, `startAt`), one page after the other. */
-  async function pagedValues(path: string, query: Record<string, string> = {}, key = 'values'): Promise<Rec[]> {
+  async function pagedValues(path: string, query: Record<string, string> = {}, onPage?: (page: Rec) => void): Promise<Rec[]> {
     const out: Rec[] = []; let startAt = 0;
     for (let p = 0; p < maxPages; p++) {
       const j = rec(await get(path, { ...query, startAt: String(startAt), maxResults: '50' }));
-      const vals = recs(j[key]); out.push(...vals); startAt += vals.length;
+      const vals = recs(j.values); out.push(...vals); startAt += vals.length;
+      onPage?.(j);
       const total = num(j.total);
       if (j.isLast === true || vals.length === 0 || (total !== undefined && startAt >= total && j.isLast === undefined)) break;
     }
@@ -169,6 +170,27 @@ export function createJiraSource(opts: JiraSourceOptions): JiraSource {
     return [...(opts.saved ? [] : [catalogUnit]), ...keys.map((k) => ({ id: `project:${k}`, label: names.get(k) ?? k }))];
   }
 
+  /** The workflows and the statuses they refer to; returns how many were read. Seeing them takes more than browsing a project, so a refusal is a gap, not a failed run. */
+  async function loadWorkflows(env: MapEnv, run: SourceRun, put: (kind: string, rows: readonly (HistoryRowDraft | null)[]) => Promise<void>): Promise<number> {
+    const gap = (text: string): void => { run.openItems.push({ class: 'gap', subject: `jira-workflows:${opts.tenant}`, text, needs: 'a Jira account that may view workflows (Administer Jira, or Administer projects or View (read-only) workflow on each project) and a token with a scope for reading them' }); };
+    const statuses = new Map<string, Rec>();
+    let found: Rec[];
+    try {
+      found = await pagedValues('/rest/api/3/workflows/search', { expand: 'values.transitions' }, (page) => { for (const s of recs(page.statuses)) { const r = str(s.statusReference); if (r) statuses.set(r, s); } });
+    } catch (e) {
+      if (code(e) !== 'forbidden' && code(e) !== 'auth') throw e;
+      gap(`Jira refused the workflow list (${code(e) === 'auth' ? 401 : 403}); no workflow was read.`);
+      return 0;
+    }
+    if (found.length === 0) gap('Jira listed no workflow. An account that may not view them can get an empty list.');
+    const refs = found.flatMap((w) => [...recs(w.statuses).map((s) => str(s.statusReference)), ...recs(w.transitions).flatMap((t) => [str(t.toStatusReference), ...recs(t.links).map((l) => str(l.fromStatusReference))])]);
+    const unknown = new Set(refs.filter((r) => r !== undefined && !statuses.has(r)));
+    if (unknown.size) gap(`${unknown.size} status(es) that workflows refer to are not in the answer; they and the transitions to them are left out.`);
+    const projects = new Map((await listProjects()).flatMap((p) => { const id = idStr(p.id), key = str(p.key); return id && key ? [[id, key] as const] : []; }));
+    await put('workflow', found.map((w) => mapWorkflow(w, env.statusCategory, env, { statuses, projects })));
+    return found.length;
+  }
+
   async function load(unit: SourceUnit, sink: HistorySink, ctx: SourceContext): Promise<SourceRun> {
     const seenAt = ctx.now().toISOString();
     const run: SourceRun = { source: SYSTEM, unit: unit.id, fetched: 0, written: { added: 0, changed: 0, same: 0 }, excluded: [], openItems: [], errors: [] };
@@ -191,9 +213,7 @@ export function createJiraSource(opts: JiraSourceOptions): JiraSource {
       if (unit.id === catalogUnit.id) {
         const env: MapEnv = { ctx, siteUrl, tenant: opts.tenant, ...cat.env };
         await put('field', cat.fields.map((f) => mapField(f, env)));
-        const wf = await pagedValues('/rest/api/3/workflow/search', { expand: 'transitions,statuses' });
-        await put('workflow', wf.map((w) => mapWorkflow(w, cat.env.statusCategory, env)));
-        run.fetched = cat.fields.length + wf.length;
+        run.fetched = cat.fields.length + (await loadWorkflows(env, run, put));
         return finish();
       }
       const key = /^project:([A-Z][A-Z0-9]*)$/.exec(unit.id)?.[1];

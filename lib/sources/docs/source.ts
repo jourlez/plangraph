@@ -16,7 +16,8 @@ import { repoIdentity } from '../git/remote.ts';
 import type { Watermarks } from '../git/watermark.ts';
 import { baseName, hasControl, isSecretFile } from '../git/paths.ts';
 import { capBytes } from '../git/source.ts';
-import { docFacts, docKindOf, isDocPath, secretHints } from './classify.ts';
+import { redactText } from '../../secrets/redact.ts';
+import { docFacts, docKindOf, isDocPath } from './classify.ts';
 import type { DocKind } from './classify.ts';
 
 export interface DocsSourceOptions extends CloneOptions {
@@ -34,6 +35,8 @@ export interface DocsSourceOptions extends CloneOptions {
   lastModified?: boolean;
   /** Absolute paths of extra files outside any clone (a checklist, an exported page): read from disk as one unit `local/files`. Regular files only; a symlink, a secret file or a file over 4 MiB gets no text. */
   files?: readonly string[];
+  /** the name a file of `files` is stored under (its id and path), by its absolute path: without one the id holds the path of this machine */
+  aliases?: ReadonlyMap<string, string>;
 }
 
 const SOURCE = 'docs';
@@ -42,6 +45,17 @@ const TEXT_FILE = /\.(md|mdx|markdown|txt)$/i;
 const MAX_READ = 4 * 1024 * 1024; // a document over this size gets a row without text
 const CHUNK_FILES = 300, CHUNK_BYTES = 32 * 1024 * 1024;
 const cmp = (a: string, b: string): number => (a < b ? -1 : 1); // only ever called on unique keys (tree paths, map keys)
+/** How many paths or folders an open item about a cut names; the count is always the whole number. */
+const NAMED = 10;
+const named = (list: readonly string[]): string => `${list.slice(0, NAMED).join(', ')}${list.length > NAMED ? ` and ${list.length - NAMED} more` : ''}`;
+const textCut = (subject: string, paths: readonly string[]): OpenItemDraft => ({ class: 'limit', subject: `docs-text:${subject}`, text: `${paths.length} document(s) have only the start of their text stored: ${named(paths)}.`, needs: 'sources.docs.max_text_bytes raised' });
+/** The folders (two levels) that hold most of the paths, each with its count. */
+function folders(paths: readonly string[]): string[] {
+  const n = new Map<string, number>();
+  for (const p of paths) { const f = p.split('/').slice(0, -1).slice(0, 2).join('/') || '.'; n.set(f, (n.get(f) ?? 0) + 1); }
+  return [...n].sort((a, b) => b[1] - a[1] || cmp(a[0], b[0])).map(([f, c]) => `${f} (${c})`);
+}
+
 const REPO_URL = /https?:\/\/(?:[A-Za-z0-9-]+@)?(?:dev\.azure\.com\/[^\s)>\]"'`]+?\/_git\/[^\s)>\]"'`?#/]+|github\.com\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+)/g;
 
 export function createDocsSource(o: DocsSourceOptions): Source & { duplicates(): readonly string[] } {
@@ -66,28 +80,28 @@ export function createDocsSource(o: DocsSourceOptions): Source & { duplicates():
     const seen = ctx.now().toISOString(), run: SourceRun = { source: SOURCE, unit: FILES_UNIT, fetched: 0, written: { added: 0, changed: 0, same: 0 }, excluded: [], openItems: [], errors: [] };
     const rows: HistoryRowDraft[] = [], edges = new Map<string, HistoryRowDraft>();
     for (const file of [...new Set(o.files ?? [])].sort(cmp)) {
-      const id = `${FILES_UNIT}:${file}`;
+      const name = o.aliases?.get(file) ?? file, id = `${FILES_UNIT}:${name}`;
       let st: fs.Stats;
       try { st = fs.lstatSync(file); } catch { run.openItems.push({ class: 'gap', subject: id, text: 'The file does not exist or cannot be read.', needs: 'a correct path in sources.docs.files' }); run.excluded.push(id); continue; }
       if (!st.isFile()) { run.openItems.push({ class: 'gap', subject: id, text: 'Not a regular file (a link or a folder is not read).' }); run.excluded.push(id); continue; }
       if (!TEXT_FILE.test(file) || isSecretFile(file) || hasControl(file)) { run.openItems.push({ class: 'gap', subject: id, text: 'Not a text document (.md, .mdx, .markdown, .txt), or a secret file.' }); run.excluded.push(id); continue; }
-      const src = { system: SOURCE, tenant: 'local', native_id: file };
-      const row: HistoryRowDraft = { v: HISTORY_VERSION, kind: 'doc', id, src, repo: FILES_UNIT, path: file, doc_kind: docKindOf(file), size: st.size, last_modified: st.mtime.toISOString() };
+      const src = { system: SOURCE, tenant: 'local', native_id: name };
+      const row: HistoryRowDraft = { v: HISTORY_VERSION, kind: 'doc', id, src, repo: FILES_UNIT, path: name, doc_kind: docKindOf(file), size: st.size, last_modified: st.mtime.toISOString() };
       const x: Record<string, unknown> = {};
-      if (st.size > MAX_READ) { run.openItems.push({ class: 'limit', subject: id, text: `The file is ${st.size} bytes, over ${MAX_READ}; its text was not read.` }); x['docs.truncated'] = true; row.title = baseName(file); }
+      if (st.size > MAX_READ) { run.openItems.push({ class: 'limit', subject: id, text: `The file is ${st.size} bytes, over ${MAX_READ}; its text was not read.` }); x['docs.truncated'] = true; row.title = baseName(name); }
       else {
-        const full = fs.readFileSync(file, 'utf8'), f = docFacts(full), keys = ticketKeys(full, { projects }, 50);
-        row.title = f.title ?? baseName(file).replace(/\.(md|mdx|markdown|txt)$/i, '');
+        const cleaned = redactText(fs.readFileSync(file, 'utf8')), full = cleaned.text, f = docFacts(full), keys = ticketKeys(full, { projects }, 50);
+        row.title = f.title ?? baseName(name).replace(/\.(md|mdx|markdown|txt)$/i, '');
         row.headings = f.headings;
         if (keys.length) row.refs = { work_items: keys.map((k) => `${tracker}:${k}`) };
         row.h_content = `sha256:${createHash('sha256').update(full).digest('hex')}`;
         let cap = maxText, t = capBytes(full, cap);
         row.text = t.text;
         while (Buffer.byteLength(JSON.stringify(row)) > MAX_ROW_BYTES && cap > 1024) { cap = Math.floor(cap / 2); t = capBytes(full, cap); row.text = t.text; }
-        if (t.cut) x['docs.truncated'] = true;
-        const hints = secretHints(full);
-        if (hints.length) { x['docs.secret_hints'] = hints; run.openItems.push({ class: 'unverified', subject: id, text: `The text matches ${hints.join(', ')}. It is stored as written (scanning is advisory).`, needs: 'a person to check the file and rotate the value if it is real' }); }
-        for (const k of keys) { const eid = `documents|${id}|${tracker}:${k}`; edges.set(eid, { v: HISTORY_VERSION, kind: 'edge', id: eid, src, type: 'documents', from: id, to: `${tracker}:${k}`, evidence: [{ kind: 'doc_text', ref: file, weight: 1 }], confidence: 'deterministic', confidence_history: [] }); }
+        if (t.cut) { x['docs.truncated'] = true; run.openItems.push(textCut(id, [name])); }
+        const hints = [...new Set(cleaned.rules)];
+        if (hints.length) { x['docs.secret_hints'] = hints; run.openItems.push({ class: 'unverified', subject: id, text: `The text held ${hints.join(', ')}. It was removed before storing.`, needs: 'a person to rotate the value if it is real, and to take it out of the file' }); }
+        for (const k of keys) { const eid = `documents|${id}|${tracker}:${k}`; edges.set(eid, { v: HISTORY_VERSION, kind: 'edge', id: eid, src, type: 'documents', from: id, to: `${tracker}:${k}`, evidence: [{ kind: 'doc_text', ref: name, weight: 1 }], confidence: 'deterministic', confidence_history: [] }); }
       }
       if (Object.keys(x).length) row.x = x;
       rows.push(row);
@@ -125,7 +139,12 @@ export function createDocsSource(o: DocsSourceOptions): Source & { duplicates():
     const tree = state.treeRef ? await readTree(exec, dir, state.treeRef) : [];
     if (state.treeRef && !tree.length) { partial = true; run.errors.push('tree: the file list of the default branch could not be read'); }
     let entries = tree.filter((e) => isDocPath(e.path)).sort((a, b) => cmp(a.path, b.path));
-    if (entries.length > maxDocs) { open({ class: 'limit', subject: repoId, text: `${entries.length} documents; the first ${maxDocs} by path were loaded.` }); entries = entries.slice(0, maxDocs); partial = true; }
+    if (entries.length > maxDocs) {
+      const left = entries.slice(maxDocs).map((e) => e.path);
+      open({ class: 'limit', subject: repoId, text: `${entries.length} documents; the first ${maxDocs} by path were loaded, ${left.length} left out, starting at ${left[0]}. Left out by folder: ${named(folders(left))}.`, needs: `sources.docs.max_docs raised to ${entries.length} or more` });
+      entries = entries.slice(0, maxDocs);
+      partial = true;
+    }
 
     // last change per path: one log over the markdown files, newest first
     const changed = new Map<string, number>();
@@ -152,9 +171,9 @@ export function createDocsSource(o: DocsSourceOptions): Source & { duplicates():
       try { for (const [k, v] of await readBlobs(exec, dir, chunk)) texts.set(k, v); } catch (e) { partial = true; run.errors.push(`files: ${String((e as Error).message).slice(0, 200)}`); }
     }
 
-    const rows: HistoryRowDraft[] = [], edges = new Map<string, HistoryRowDraft>();
+    const rows: HistoryRowDraft[] = [], edges = new Map<string, HistoryRowDraft>(), cutTexts: string[] = [];
     for (const e of entries) {
-      const id = `${repoId}:${e.path}`, kind = docKindOf(e.path), full = texts.get(e.oid), src = { system: SOURCE, tenant: identity.org ?? identity.host, native_id: e.path, ...(identity.url ? { url: identity.url } : {}) };
+      const id = `${repoId}:${e.path}`, kind = docKindOf(e.path), raw = texts.get(e.oid), cleaned = raw === undefined ? undefined : redactText(raw), full = cleaned?.text, src = { system: SOURCE, tenant: identity.org ?? identity.host, native_id: e.path, ...(identity.url ? { url: identity.url } : {}) };
       const row: HistoryRowDraft = { v: HISTORY_VERSION, kind: 'doc', id, src, repo: repoId, path: e.path, doc_kind: kind, size: e.size };
       const when = changed.get(e.path);
       if (when !== undefined) row.last_modified = isoOf(when);
@@ -173,15 +192,16 @@ export function createDocsSource(o: DocsSourceOptions): Source & { duplicates():
           let cap = maxText, t = capBytes(full, cap);
           row.text = t.text;
           while (Buffer.byteLength(JSON.stringify(row)) > MAX_ROW_BYTES && cap > 1024) { cap = Math.floor(cap / 2); t = capBytes(full, cap); row.text = t.text; }
-          if (t.cut) x['docs.truncated'] = true;
+          if (t.cut) { x['docs.truncated'] = true; cutTexts.push(e.path); }
         }
-        const hints = secretHints(full);
-        if (hints.length) { x['docs.secret_hints'] = hints; open({ class: 'unverified', subject: id, text: `The text matches ${hints.join(', ')}. It is stored as written (scanning is advisory).`, needs: 'a person to check the file and rotate the value if it is real' }); }
+        const hints = [...new Set(cleaned?.rules)];
+        if (hints.length) { x['docs.secret_hints'] = hints; open({ class: 'unverified', subject: id, text: `The text held ${hints.join(', ')}. It was removed before storing.`, needs: 'a person to rotate the value if it is real, and to take it out of the file' }); }
         for (const k of keys) { const eid = `documents|${id}|${tracker}:${k}`; edges.set(eid, { v: HISTORY_VERSION, kind: 'edge', id: eid, src, type: 'documents', from: id, to: `${tracker}:${k}`, evidence: [{ kind: 'doc_text', ref: e.path, weight: 1 }], confidence: 'deterministic', confidence_history: [] }); }
       }
       if (Object.keys(x).length) row.x = x;
       rows.push(row);
     }
+    if (cutTexts.length) open(textCut(repoId, cutTexts));
     run.fetched = rows.length;
     run.expected = entries.length;
 

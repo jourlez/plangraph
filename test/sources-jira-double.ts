@@ -54,7 +54,7 @@ export function jiraDouble(opts: DoubleOptions = {}, world: AcmeJira = buildJira
     if (path === '/rest/api/3/status') return json(statuses);
     if (path === '/rest/api/3/project/search') return json({ ...(world.projects as O), startAt: 0, maxResults: 50 });
     if ((m = /^\/rest\/api\/3\/project\/([A-Z0-9]+)\/versions$/.exec(path))) return json((world.versions as O)[m[1]!] ?? []);
-    if (path === '/rest/api/3/workflow/search') return json(world.workflows);
+    if (path === '/rest/api/3/workflows/search') return json(world.workflows);
     if (path === '/rest/agile/1.0/board') return json({ ...(world.boards as O), values: (world.boards as O).values.filter((b: O) => b.location.projectKey === q.get('projectKeyOrId')) });
     if ((m = /^\/rest\/agile\/1\.0\/board\/(\d+)\/sprint$/.exec(path))) return json((world.sprints as O)[m[1]!] ?? { values: [], isLast: true });
     if (path === '/rest/api/3/search/approximate-count') { const where = String(body.jql); return json({ count: visible(where).length }); }

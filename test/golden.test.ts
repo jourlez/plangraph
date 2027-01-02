@@ -215,6 +215,7 @@ const CASES: Case[] = [
   { name: 'err-noplangraph-ticket', args: ['ticket', 'T-1'], repo: 'empty' }, { name: 'err-noplangraph-build', args: ['maintain', 'build'], repo: 'empty' },
   { name: 'err-noplangraph-check', args: ['check'], repo: 'empty' }, { name: 'err-noplangraph-doctor', args: ['setup', 'doctor'], repo: 'empty' },
   { name: 'err-noplangraph-learn', args: ['record', 'learning', '--from-wolf', 'x'], repo: 'empty' },
+  { name: 'scrub-clean', args: ['maintain', 'scrub'] },
   { name: 'card-store-problem', args: ['maintain', 'card'], setup: (r) => { const d = path.join(r, '.plangraph/nodes/ticket/ab'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'x~00000000.pg'), 'id "x"\n<<<<<<< HEAD\nowner "a"\n=======\nowner "b"\n>>>>>>> t\n'); } },
   { name: 'check-store-problem', args: ['check'], setup: (r) => { const d = path.join(r, '.plangraph/nodes/ticket/ab'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'x~00000000.pg'), 'id "x"\n<<<<<<< HEAD\nowner "a"\n=======\nowner "b"\n>>>>>>> t\n'); } },
   { name: 'err-newer-format', args: ['ticket', 'T-5'], setup: (r) => put(r, '.plangraph/format.json', '{"format_version":99,"min_reader":99}\n') },

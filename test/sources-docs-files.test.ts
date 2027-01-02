@@ -31,6 +31,12 @@ test('extra files: a checklist becomes a doc row with its ticket keys, the rest 
   assert.deepEqual(sink.rows('edge').map((e) => e.id).sort(), [`documents|local/files:${list}|jira:ST-5152`, `documents|local/files:${list}|jira:ST-5461`, `documents|local/files:${note}|jira:ST-1`].sort());
 });
 
+test('extra files: a text cut to the byte limit is a limit item of that file', async () => {
+  const long = w('long.md', `# L\n\n${'word '.repeat(2000)}`), s = createDocsSource({ roots: [], files: [long], maxTextBytes: 2048 }), ctx = makeCtx();
+  const run = await s.load((await s.plan(ctx))[0] as never, memorySink(), ctx);
+  assert.deepEqual(run.openItems.map((o) => [o.class, o.subject]), [['limit', `docs-text:local/files:${long}`]]);
+});
+
 test('extra files: a file removed between runs is marked gone, and no files configured plans no unit', async () => {
   const a = w('a.md', '# A\n'), b = w('b.md', '# B\n'), sink = memorySink();
   const run = async (files: string[]): Promise<void> => { const s = createDocsSource({ roots: [], files }), ctx = makeCtx(); for (const u of await s.plan(ctx)) await s.load(u, sink, ctx); };

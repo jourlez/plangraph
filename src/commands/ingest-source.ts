@@ -1,4 +1,4 @@
-// plangraph ingest source SRC [--unit ID]... [--full] [--dry-run] [--no-wait] [--root PATH]...: read a configured source (jira, git, docs, openapi, catalog, symbols, confluence, sharepoint, ado, azure, entra, or all of them) read-only into the history
+// plangraph ingest source SRC [--unit ID]... [--full] [--dry-run] [--no-wait] [--root PATH]...: read a configured source (jira, git, docs, settings, openapi, sql, catalog, symbols, confluence, sharepoint, ado, azure, entra, or all of them) read-only into the history
 // tier (docs/sources/INGEST.md). Settings are the `sources` and `identity` keys of config.json (docs/sources/CONFIG.md); a service is read only for a target `plangraph setup connect`
 // trusted (the Jira site, `ado:ORG`, `azure:GUID`, `entra:GUID`), with the user's own credentials; git and docs read clones from disk. The orchestration is lib/sources/run.ts: per source
 // a `source_run` row, the merged `open_item` register, the identity pass (people, and renamed person ids in the rows), `coverage.md`, and a rebuilt index.
@@ -43,7 +43,7 @@ import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
 type Opts = { unit?: string[]; full?: boolean; 'dry-run'?: boolean; 'no-wait'?: boolean; root?: string[]; saved?: string[]; verbose?: boolean }; // verbose: the global option
-const USAGE = 'usage: plangraph ingest source jira|git|docs|openapi|catalog|symbols|confluence|sharepoint|ado|github|azure|entra|all [--unit ID]... [--full] [--dry-run] [--no-wait] [--root PATH]... [--saved FILE]...';
+const USAGE = 'usage: plangraph ingest source jira|git|docs|settings|openapi|sql|catalog|symbols|confluence|sharepoint|ado|github|azure|entra|all [--unit ID]... [--full] [--dry-run] [--no-wait] [--root PATH]... [--saved FILE]...';
 const MARKS = 'source-watermarks.json', IDENTITIES = 'source-identities.json';
 const UNIT = /^[\x20-\x7e]{1,300}$/;
 const MAX_CACHE = 256 * 1024 * 1024;
@@ -53,7 +53,7 @@ const HELD = /^could not take lock [\w.-]+: locked(?: by pid (\d+))?$/;
 
 /** The run lock (one `ingest source` writes a graph at a time), taken before the caches are read and released when the command returns or throws. While another run holds it this one
  *  waits, saying so once (and once more when the owner turns out to be gone: its lock is taken over when it is 30 seconds old), or with `wait` false refuses. The wait never blocks the process: the lock is tried, then the timer runs. */
-async function takeRunLock(ctx: Ctx, wait: boolean): Promise<Disposable> {
+export async function takeRunLock(ctx: Ctx, wait: boolean): Promise<Disposable> {
   const base = path.join(ctx.dir, '.txn'), file = path.join(base, RUN_LOCK);
   fs.mkdirSync(base, { recursive: true });
   // a lock whose pid was given to another program looks held for good: the wait has an end
@@ -115,7 +115,7 @@ async function ingestSource(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const [src] = args.positionals, { full = false, 'dry-run': dry = false } = args.values, rootArgs = args.values.root ?? [], units = [...new Set(args.values.unit ?? [])];
   if (src === undefined || !(src === 'all' || (SOURCE_IDS as readonly string[]).includes(src))) throw usage(USAGE);
   if (units.some((u) => !UNIT.test(u))) throw usage('--unit: a unit id of printable characters (at most 300)');
-  if (rootArgs.length > 0 && !(src === 'git' || src === 'docs' || src === 'all')) throw usage('--root goes with git, docs or all: they read clones on disk');
+  if (rootArgs.length > 0 && !(src === 'git' || src === 'docs' || src === 'settings' || src === 'all')) throw usage('--root goes with git, docs, settings or all: they read clones on disk');
   const savedFiles = args.values.saved ?? [];
   if (savedFiles.length > 0 && src !== 'jira') throw usage('--saved goes with jira: a saved Jira result (the answer of the Atlassian connector, or of a REST search, written to a file)');
   if (savedFiles.length > 0 && full) throw usage('--saved is never a full read: leave --full out');
@@ -205,7 +205,7 @@ async function ingestSource(ctx: Ctx, args: Args<Opts>): Promise<number> {
 }
 
 /** Rebuilds the index under the store lock, waiting out a session hook that is rebuilding it: everything was already saved, so only this step is retried. */
-async function rebuild(ctx: Ctx): Promise<void> {
+export async function rebuild(ctx: Ctx): Promise<void> {
   await retryLocked(() => { withLock(path.join(ctx.dir, '.txn', 'lock'), () => { buildIndex({ dir: ctx.dir }, { swapBackoff: LOCKED_INDEX_BACKOFF_MS }); }, { retries: 1500, waitMs: 20 }); });
 }
 
@@ -224,6 +224,6 @@ export const commands: CommandMap = {
   'ingest source': {
     run: ingestSource as never, positionals: [1, 1], writes: 'text', guard: 'strict',
     options: { unit: { type: 'string', multiple: true }, full: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, 'no-wait': { type: 'boolean' }, root: { type: 'string', multiple: true }, saved: { type: 'string', multiple: true } },
-    summary: 'SRC [--unit ID]... [--full] [--dry-run] [--no-wait] [--root PATH]...: read a configured source (jira|git|docs|openapi|catalog|symbols|confluence|sharepoint|ado|github|azure|entra|all; settings under "sources" in config.json) read-only into the history tier: rows, a source_run row per source, open items, people (identity.store_identifiers in config.json decides whether emails and logins are stored), coverage.md and a fresh index; a service is read only for a target `setup connect` trusted; git and docs read the clones under the workspace root or --root; --unit ID loads one unit and is repeatable (several repositories in one run); --full ignores the watermarks; --dry-run lists the units and writes nothing; one run writes a graph at a time: a second run waits for the first, or stops with exit 4 under --no-wait; --saved FILE (jira only, repeatable) loads a saved connector or REST result through the same loader with no request, and lists what the file could not say as gaps; running it twice changes nothing',
+    summary: 'SRC [--unit ID]... [--full] [--dry-run] [--no-wait] [--root PATH]...: read a configured source (jira|git|docs|settings|openapi|sql|catalog|symbols|confluence|sharepoint|ado|github|azure|entra|all; settings under "sources" in config.json) read-only into the history tier: rows, a source_run row per source, open items, people (identity.store_identifiers in config.json decides whether emails and logins are stored), coverage.md and a fresh index; a service is read only for a target `setup connect` trusted; git and docs read the clones under the workspace root or --root; --unit ID loads one unit and is repeatable (several repositories in one run); --full ignores the watermarks; --dry-run lists the units and writes nothing; one run writes a graph at a time: a second run waits for the first, or stops with exit 4 under --no-wait; --saved FILE (jira only, repeatable) loads a saved connector or REST result through the same loader with no request, and lists what the file could not say as gaps; running it twice changes nothing',
   },
 };

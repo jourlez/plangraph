@@ -1,7 +1,8 @@
 // The openapi source's pure parsers: a spec to operations, path folding, literal matches in client code, Kiota locks.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { kiotaOps, literalMatches, normalizePath, parseKiotaLock, parseSpec, specificEnough } from '../lib/sources/openapi/parse.ts';
+import { routeMatcher } from '../lib/sources/openapi/match.ts';
+import { kiotaOps, normalizePath, parseKiotaLock, parseSpec, specificEnough } from '../lib/sources/openapi/parse.ts';
 
 const SPEC = JSON.stringify({ openapi: '3.1.0', info: { title: 'Orders', version: '2.3' }, servers: [{ url: 'https://api.acme.test' }], paths: {
   '/api/orders': { get: { operationId: 'listOrders', summary: 'List', tags: ['orders'] }, post: { operationId: 'createOrder' } },
@@ -37,14 +38,14 @@ test('specificEnough: a bare root or a lone parameter is too generic to match', 
   assert.equal(specificEnough('/api/orders'), true); assert.equal(specificEnough('/health'), true);
 });
 
-test('literalMatches: a literal under a base URL or prefix matches, an interpolated id matches, an unrelated string does not', () => {
+test('routeMatcher: a literal under a base URL or prefix matches, an interpolated id matches, an unrelated string does not', () => {
   const r = parseSpec(SPEC); if (!r.ok) return assert.fail('spec');
-  const ops = r.spec.ops;
+  const ops = r.spec.ops, literalMatches = routeMatcher(ops);
   const cs = 'var a = client.GetAsync("api/orders"); var b = $"/api/orders/{id}"; var c = "https://x.test/v1/api/orders/" + id; var n = "/api/other";';
-  assert.deepEqual(literalMatches(cs, ops).map((i) => `${ops[i]?.method} ${ops[i]?.path}`), ['get /api/orders', 'post /api/orders', 'get /api/orders/{id}', 'delete /api/orders/{id}']);
+  assert.deepEqual(literalMatches(cs).map((i) => `${ops[i]?.method} ${ops[i]?.path}`), ['get /api/orders', 'post /api/orders', 'get /api/orders/{id}', 'delete /api/orders/{id}']);
   const ts = "fetch(`${base}/api/orders/${id}`); fetch('/api/orders'); const h = '/health';";
-  assert.deepEqual(literalMatches(ts, ops).length, 5);
-  assert.deepEqual(literalMatches('const s = "just text"; const u = "/nothing/here"', ops), []);
+  assert.deepEqual(literalMatches(ts).length, 4);
+  assert.deepEqual(literalMatches('const s = "just text"; const u = "/nothing/here"'), []);
 });
 
 test('parseKiotaLock and kiotaOps: include and exclude patterns pick the operations', () => {

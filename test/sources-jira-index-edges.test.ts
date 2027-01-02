@@ -199,12 +199,61 @@ test('text attachments and unknown rich text become open items', async () => {
   assert.deepEqual(subjects, ['jira-adf:ACME', 'jira-attachments:ACME']);
 });
 
+const WF_PATH = '/rest/api/3/workflows/search';
+const WF_STATUSES = [{ id: '1', name: 'Open', statusReference: 'r1', statusCategory: 'TODO' }, { id: '2', name: 'Review', statusReference: 'r2', statusCategory: 'IN_PROGRESS' }];
+const wf = (id: string, over: O = {}): O => ({ id, name: id, scope: { type: 'GLOBAL' }, statuses: [{ statusReference: 'r1' }, { statusReference: 'r2' }], transitions: [{ id: '5', name: 'go', links: [{ fromStatusReference: 'r1' }], toStatusReference: 'r2' }], ...over });
+
 test('a catalog load writes fields and workflows, skipping entries that lack ids or names', async () => {
-  const { r, sink } = await run(make({ get: (p) => (p === '/rest/api/3/workflow/search' ? { values: [{ id: { entityId: 'e1', name: 'WF' } }, {}], isLast: true } : undefined) }), 'catalog');
+  const { r, sink } = await run(make({ get: (p) => (p === WF_PATH ? { values: [wf('e1'), {}], statuses: WF_STATUSES, isLast: true } : undefined) }), 'catalog');
   assert.deepEqual(r.errors, []);
+  assert.deepEqual(r.openItems, []);
   assert.equal(r.fetched, 6);
   assert.equal(sink.rows('field').length, 2);
   assert.equal(sink.rows('workflow').length, 1);
+});
+
+test('workflows are read from the search endpoint page by page, with the statuses and the project of each page', async () => {
+  const seen: O[] = [];
+  const get = (p: string, q: O | undefined): unknown => {
+    if (p === '/rest/api/3/project/search') return { values: [{ id: '10001', key: 'ACME', name: 'Acme' }], isLast: true };
+    if (p !== WF_PATH) return undefined;
+    seen.push(q as O);
+    return q?.startAt === '0'
+      ? { values: [wf('e1')], statuses: [WF_STATUSES[0]], isLast: false }
+      : { values: [wf('e2', { scope: { type: 'PROJECT', project: { id: '10001' } } })], statuses: WF_STATUSES, isLast: true };
+  };
+  const { r, sink } = await run(make({ get }), 'catalog');
+  assert.deepEqual([r.errors, r.openItems], [[], []]);
+  assert.deepEqual(seen.map((q) => [q.startAt, q.expand]), [['0', 'values.transitions'], ['1', 'values.transitions']]);
+  const [one, two] = sink.rows('workflow') as O[];
+  assert.deepEqual(one!.statuses, [{ id: '1', name: 'Open', category: 'new' }, { id: '2', name: 'Review', category: 'indeterminate' }]);
+  assert.deepEqual(one!.transitions, [{ id: '5', name: 'go', from: ['1'], to: '2' }]);
+  assert.deepEqual([one!.project, two!.project], [undefined, 'ACME']);
+});
+
+for (const [cause, status] of [['forbidden', 403], ['auth', 401]] as const) {
+  test(`a refused workflow list (${status}) is a gap open item, not a failed run`, async () => {
+    const { r, sink } = await run(make({ get: (p) => (p === WF_PATH ? new JiraError(cause, 'no', { status }) : undefined) }), 'catalog');
+    assert.deepEqual(r.errors, []);
+    assert.deepEqual(r.openItems.map((o) => [o.class, o.subject]), [['gap', 'jira-workflows:tn']]);
+    assert.match(r.openItems[0]!.text, new RegExp(String(status)));
+    assert.equal(sink.rows('field').length, 2);
+    assert.equal(r.fetched, 4);
+  });
+}
+
+test('a network error on the workflow list stays an error', async () => {
+  const { r } = await run(make({ get: (p) => (p === WF_PATH ? new JiraError('network', 'down') : undefined) }), 'catalog');
+  assert.equal(r.errors.length, 1);
+  assert.deepEqual(r.openItems, []);
+});
+
+test('an empty workflow list and a status the answer does not list are reported, not dropped in silence', async () => {
+  const empty = await run(make(), 'catalog');
+  assert.deepEqual(empty.r.openItems.map((o) => [o.class, o.subject]), [['gap', 'jira-workflows:tn']]);
+  const lost = await run(make({ get: (p) => (p === WF_PATH ? { values: [wf('e1')], statuses: [WF_STATUSES[0]], isLast: true } : undefined) }), 'catalog');
+  assert.deepEqual(lost.r.openItems.map((o) => [o.class, o.subject]), [['gap', 'jira-workflows:tn']]);
+  assert.match(lost.r.openItems[0]!.text, /1 status/);
 });
 
 test('a full load marks gone only the keys Jira says were moved or deleted, and reports the rest', async () => {

@@ -1,5 +1,5 @@
-// Pure parsers for the openapi source: an OpenAPI document (JSON) to its operations, a Kiota lock file to its include patterns, and the match of a string literal
-// in client code to an operation path. No I/O. Untrusted input: every field is type-checked and capped, nothing is evaluated.
+// Pure parsers for the openapi source: an OpenAPI document (JSON) to its operations, a Kiota lock file to its include patterns, and the folding of an operation path
+// (match.ts matches client code against it). No I/O. Untrusted input: every field is type-checked and capped, nothing is evaluated.
 const METHODS = ['get', 'put', 'post', 'delete', 'patch', 'head', 'options', 'trace'] as const;
 type Method = (typeof METHODS)[number];
 /** The methods of the other contract formats (lib/sources/openapi/contracts.ts): protobuf rpc, AsyncAPI send and receive, GraphQL root fields. */
@@ -57,15 +57,6 @@ export function normalizePath(p: string): string {
 export function specificEnough(opPath: string): boolean {
   const n = normalizePath(opPath), segs = n.split('/').filter(Boolean);
   return (segs.length >= 2 || n.length >= 7) && segs.some((s) => s !== '{}');
-}
-
-const LITERAL = /(["'`])((?:\\.|(?!\1)[^\n\\]){2,300}?)\1/g;
-/** The operations (by index into `ops`) whose path some string literal of `source` ends with, after parameter folding. A literal under a base URL or route prefix still matches. */
-export function literalMatches(source: string, ops: readonly { path: string }[], norm: readonly string[] = ops.map((o) => normalizePath(o.path)), usable: readonly boolean[] = ops.map((o) => specificEnough(o.path))): number[] {
-  const hit = new Set<number>(), lits = new Set<string>();
-  for (const m of source.matchAll(LITERAL)) { const s = m[2] as string; if (s.includes('/')) { const n = normalizePath(s); lits.add(n.startsWith('/') ? n : `/${n}`); } if (lits.size >= 2000) break; }
-  for (const l of lits) for (let i = 0; i < ops.length; i++) if (usable[i] && (l === norm[i] || l.endsWith(norm[i] as string))) hit.add(i);
-  return [...hit].sort((a, b) => a - b);
 }
 
 export interface KiotaLock { descriptionLocation?: string; clientClassName?: string; includePatterns: string[]; excludePatterns: string[] }

@@ -15,7 +15,10 @@ import path from 'node:path';
 import { execFileSync, spawnSync as spawnRaw } from 'node:child_process';
 import type { SpawnSyncOptionsWithStringEncoding } from 'node:child_process';
 // the card carries a fence nonce that is random per process: two runs differ in that text only
-const spawnSync = (cmd: string, args: readonly string[], opts: SpawnSyncOptionsWithStringEncoding) => { const r = spawnRaw(cmd, args, opts); r.stdout = r.stdout.replace(/ n="[0-9a-f]{8}"/g, ' n=""'); return r; };
+// A process that collects coverage keeps no compile cache, and Node hands NODE_V8_COVERAGE to a child even when the env given to it omits it: under the coverage run every
+// "entries were written" check failed and every "nothing was written" check passed for nothing. So the observed run has the variable empty, and under coverage the same
+// command runs once more before it, only so that the lines of src/entry.js it reaches are counted.
+const spawnSync = (cmd: string, args: readonly string[], given: SpawnSyncOptionsWithStringEncoding) => { const coverage = process.env.NODE_V8_COVERAGE; if (coverage) spawnRaw(cmd, args, { ...given, env: { ...given.env, NODE_V8_COVERAGE: coverage } }); const opts = { ...given, env: { ...given.env, NODE_V8_COVERAGE: '' } }; const r = spawnRaw(cmd, args, opts); r.stdout = r.stdout.replace(/ n="[0-9a-f]{8}"/g, ' n=""'); return r; };
 import { genPlan } from './fixtures/gen.ts';
 import { adoptPlanDir } from './helpers/plan-dir.ts';
 import { assertMode } from './helpers/posix-mode.ts';

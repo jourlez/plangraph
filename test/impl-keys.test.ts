@@ -10,7 +10,7 @@ const ONE_TO_ONE = [
   'record link person', 'record link plan', 'record learning', 'record fingerprints',
   'ingest', 'ingest plan', 'ingest jira pull', 'ingest jira import', 'ingest jira text', 'ingest fetch', 'ingest saved',
   'setup init', 'setup takeover', 'setup trust', 'setup githooks', 'setup uninstall',
-  'maintain build', 'maintain export', 'maintain refresh', 'maintain compact', 'maintain fmt', 'maintain resolve', 'maintain schedule', 'maintain card', 'maintain hook',
+  'maintain build', 'maintain export', 'maintain refresh', 'maintain compact', 'maintain fmt', 'maintain scrub', 'maintain resolve', 'maintain schedule', 'maintain card', 'maintain hook',
 ];
 
 test('IMPL holds none of the removed hyphenated command names', () => {

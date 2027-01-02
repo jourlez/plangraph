@@ -17,7 +17,7 @@ interface RequirementIn { id: string; text?: string; title?: string; [k: string]
 interface DecisionIn { id: string; title?: string; text?: string; affects?: readonly string[]; [k: string]: unknown }
 /** The task's own plan content. Without it, `steps`, `consumes`, `produces` and `files` are empty. */
 interface TaskSpec { title?: string; steps?: readonly string[]; consumes?: readonly string[]; produces?: readonly string[]; files?: readonly string[] }
-export interface BriefExtras { requirements?: readonly RequirementIn[]; decisions?: readonly DecisionIn[]; repos?: readonly Repo[]; links?: readonly FlowLink[]; task?: TaskSpec }
+export interface BriefExtras { requirements?: readonly RequirementIn[]; decisions?: readonly DecisionIn[]; repos?: readonly Repo[]; links?: readonly FlowLink[]; task?: TaskSpec; /** the watch-outs section, already fenced: what a small token bound drops first; printed after the task, before the output limit of a long answer */ watchouts?: readonly string[] }
 export interface Brief {
   key: string; title: string; steps: string[]; consumes: string[]; produces: string[]; files: string[]; owner: string;
   repos: { id: string; test: string; build: string }[]; requirements: { id: string; text: string }[]; decisions: { id: string; title: string }[]; ask: string[];
@@ -48,17 +48,18 @@ export function buildBrief(model: Model, key: string, { maxTokens = BRIEF_TOKENS
     decisions: decs.map((d) => ({ id: one(d.id, 80), title: one(d.title ?? d.text ?? '', 200) })),
     ask, text: '', omitted: 0,
   };
-  const r = render(b, maxTokens);
+  const r = render(b, maxTokens, extras.watchouts ?? []);
   b.text = r.text; b.omitted = r.omitted;
   return b;
 }
 
 /** Lines in priority order, then cut from the tail until the text fits; one `omitted N` line states the count. */
-function render(b: Brief, maxTokens: number): { text: string; omitted: number } {
+function render(b: Brief, maxTokens: number, last: readonly string[]): { text: string; omitted: number } {
   let omitted = 0;
   const cap = <T>(l: readonly T[], n: number): T[] => { omitted += Math.max(0, l.length - n); return l.slice(0, n); };
   const lines: string[] = [`brief ${b.key}${b.owner ? ` owner ${b.owner}` : ''}`];
   lines.push(...fenceBlock('task', [b.title, ...cap(b.steps, MAX_STEPS).map((s, i) => `${i + 1}. ${s}`)].filter(Boolean)));
+  const head = lines.length;
   if (b.consumes.length) lines.push(`consumes: ${cap(b.consumes, MAX_ITEMS).join('; ')}`);
   if (b.produces.length) lines.push(`produces: ${cap(b.produces, MAX_ITEMS).join('; ')}`);
   if (b.files.length) lines.push('files:', ...cap(b.files, MAX_FILES).map((f) => `  ${f}`));
@@ -68,6 +69,7 @@ function render(b: Brief, maxTokens: number): { text: string; omitted: number } 
   if (b.requirements.length) lines.push('requirements:', ...fenceBlock('requirement', cap(b.requirements, MAX_ITEMS).map((r) => `${r.id}: ${r.text}`)));
   if (b.decisions.length) lines.push('decisions:', ...fenceBlock('decision', cap(b.decisions, MAX_ITEMS).map((d) => `${d.id}: ${d.title}`)));
   if (b.ask.length) lines.push(`ask: ${b.ask.join(', ')}`);
+  lines.push(...last);
   const out = (): string => (omitted ? [...lines, `omitted ${omitted}`] : lines).join('\n');
   // Over the bound: drop whole lines from the end. A fence is never cut open: its closing tag goes with its body, so drop back to before the fence opener.
   while (estTokens(`${out()}\n`) > maxTokens && lines.length > 1) {
@@ -75,5 +77,7 @@ function render(b: Brief, maxTokens: number): { text: string; omitted: number } 
     if (lines[last] === '</untrusted>') { while (last > 0 && !(lines[last] as string).startsWith('<untrusted ')) last--; if (last > 1 && (lines[last - 1] as string).endsWith(':')) last--; }
     omitted += lines.length - last; lines.length = last;
   }
+  // the watch-outs that fit (they are dropped whole) move up behind the task: a long brief is cut at the output limit
+  if (last.length && lines.at(-1) === last.at(-1)) lines.splice(head, 0, ...lines.splice(-last.length));
   return { text: out(), omitted };
 }

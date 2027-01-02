@@ -14,7 +14,7 @@ test('no keys at all: nothing configured, the most private identity policy, no p
     assert.deepEqual(p.identity.config, {});
     assert.deepEqual(p.identity.overrides, {});
   }
-  assert.deepEqual([...SOURCE_IDS], ['jira', 'git', 'docs', 'openapi', 'catalog', 'symbols', 'confluence', 'sharepoint', 'ado', 'github', 'azure', 'entra']);
+  assert.deepEqual([...SOURCE_IDS], ['jira', 'git', 'docs', 'settings', 'openapi', 'sql', 'catalog', 'symbols', 'confluence', 'sharepoint', 'ado', 'github', 'azure', 'entra']);
 });
 
 test('a complete configuration: snake_case keys become the settings the adapters take', () => {
@@ -138,4 +138,14 @@ test('an environment rule must be an object and must say what it matches and whi
   const roles = parseSourcesConfig({ sources: { entra: { tenants: [{ tenant: G3, roles: 'spa' }] } } });
   assert.deepEqual(roles.problems, ['sources.entra.tenants[0].roles: must be an object of client id to role']);
   assert.deepEqual(p.sources.entra?.tenants, [{ tenant: G3 }], 'the valid tenant is kept');
+});
+
+test('openapi: a spec entry may name its provider and a prefix clients leave out; aspnet_routes names providers to read', () => {
+  const ok = parseSourcesConfig({ sources: { openapi: { specs: ['a.json', { path: 'b.json', provider: 'orders-api', strip_prefix: '/api' }], aspnet_routes: [{ provider: 'billing-api', strip_prefix: 'api/' }, { provider: 'x' }] } } });
+  assert.deepEqual(ok.problems, []);
+  assert.deepEqual(ok.sources.openapi, { specs: ['a.json', { path: 'b.json', provider: 'orders-api', stripPrefix: '/api' }], aspnetRoutes: [{ provider: 'billing-api', stripPrefix: '/api' }, { provider: 'x' }] });
+  const bad = parseSourcesConfig({ sources: { openapi: { specs: [{ provider: 'x', extra: 1 }, 5, { path: 'a.json', strip_prefix: 'SECRET VALUE?' }], aspnet_routes: [{ strip_prefix: '/api' }, 'billing-api'] } } });
+  const msg = bad.problems.join('\n');
+  for (const at of ['specs[0].path', 'specs[0].extra', 'specs[1]', 'specs[2].strip_prefix', 'aspnet_routes[0].provider', 'aspnet_routes[1]']) assert.ok(msg.includes(`sources.openapi.${at}`), at);
+  assert.equal(msg.includes('SECRET'), false);
 });

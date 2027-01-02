@@ -42,17 +42,21 @@ export const DEFAULT_BOT_PATTERNS: readonly string[] = ['\\[bot\\]$', '^dependab
 export const DEFAULT_GENERIC_LOCAL_PARTS: readonly string[] = ['admin', 'info', 'support', 'noreply', 'no-reply', 'donotreply', 'root', 'team', 'hello', 'git', 'github'];
 const JUNK_NAMES = new Set(['', 'undefined', 'null', 'unknown', 'n/a', 'none']);
 const BUCKET_CAP = 50;
+/** Words that name a role, not a family: never read as the surname after an initial. */
+const ROLE_WORDS: ReadonlySet<string> = new Set(['admin', 'agent', 'ai', 'architect', 'bot', 'build', 'dev', 'developer', 'lane', 'qa', 'service', 'team', 'test', 'user']);
 
 // ------------------------------------------------------------------------------------------------ names
-interface NameForm { full: string[]; initials: string[] }
+/** `initials`: the single letters written before the only full word. `label`: a word is a number (`Developer 6`), so the name says a role or a seat, not who. */
+interface NameForm { full: string[]; initials: string[]; label: boolean }
 function nameForm(raw: string, nick: Readonly<Record<string, string>>): NameForm {
   let s = raw.replace(/\([^)]*\)/g, ' ').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
   const comma = s.indexOf(',');
   if (comma > 0) s = `${s.slice(comma + 1)} ${s.slice(0, comma)}`;
   const tokens = s.replace(/[^\p{L}\p{N}]+/gu, ' ').split(' ').filter(Boolean);
   const full: string[] = [], initials: string[] = [];
-  for (const t of tokens) { if (t.length === 1) initials.push(t); else full.push(nick[t] ?? t); }
-  return { full: full.sort(), initials };
+  let before = 0; // how many initials were read when the last full word came
+  for (const t of tokens) { if (/^\p{L}$/u.test(t)) initials.push(t); else { full.push(nick[t] ?? t); before = initials.length; } }
+  return { full: full.sort(), initials: initials.slice(0, before), label: tokens.some((t) => /^\p{N}+$/u.test(t)) };
 }
 /** The element at an index that must exist (every caller indexes inside the list it just built). */
 const at = <T>(a: readonly T[], i: number): T => a[i] as T;
@@ -65,17 +69,19 @@ function slot<K, V>(m: Map<K, V>, k: K, init: () => V): V {
 const sameList = (a: string[], b: string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 
 function formsAgree(x: NameForm, y: NameForm): boolean {
+  if (x.label || y.label) return false;
   if (x.full.length >= 2 && y.full.length >= 2) return sameList(x.full, y.full);
   const [a, b] = x.full.length === 1 ? [x, y] : [y, x];
   if (a.full.length !== 1 || a.initials.length === 0 || b.full.length !== 2) return false;
   const i = b.full.indexOf(at(a.full, 0));
-  if (i < 0) return false;
+  if (i < 0 || ROLE_WORDS.has(at(a.full, 0))) return false;
   return a.initials.includes(at(b.full, 1 - i).charAt(0));
 }
 /**
  * True when two names can be the same person by name alone: equal after lower case, removing accents and parenthesized text, reading "Last, First",
- * ignoring word order and middle initials, and mapping nicknames; or "A. Torres" against "Ana Torres" (an initial agrees with every name that starts with it).
- * A single word never agrees (too many people are called Ana). The nickname table defaults to DEFAULT_NICKNAMES.
+ * ignoring word order and middle initials, and mapping nicknames; or "A. Torres" against "Ana Torres" (an initial that comes before the surname agrees with
+ * every name that starts with it; a role word such as "Dev" is never a surname). A single word never agrees (too many people are called Ana), nor does a name
+ * with a number in it ("Developer 6"). The nickname table defaults to DEFAULT_NICKNAMES.
  */
 export function namesAgree(a: string, b: string, nicknames: Readonly<Record<string, string>> = DEFAULT_NICKNAMES): boolean {
   return formsAgree(nameForm(a, nicknames), nameForm(b, nicknames));
@@ -88,12 +94,36 @@ function nameBucketKeys(f: NameForm): string[] {
   return keys;
 }
 
+// ------------------------------------------------------------------------------------------------ the names of one identity
+/** True when every word of the shorter name is, or begins (3 letters or more), a word of its own in the longer one. */
+function wordsWithin(x: NameForm, y: NameForm): boolean {
+  const [a, b] = x.full.length <= y.full.length ? [x, y] : [y, x];
+  const left = [...b.full];
+  return a.full.length >= 2 && a.full.every((t) => {
+    const i = left.findIndex((u) => u === t || (Math.min(t.length, u.length) >= 3 && (u.startsWith(t) || t.startsWith(u))));
+    if (i >= 0) left.splice(i, 1);
+    return i >= 0;
+  });
+}
+/** What the names of one identity say. `mixed`: two of the person names are not variants of one name, so the names link it to nobody. `match`: the names that may link it. */
+function readNames(names: readonly string[], nick: Readonly<Record<string, string>>): { forms: NameForm[]; match: NameForm[]; mixed: string[] } {
+  const all = names.map((raw) => ({ raw, form: nameForm(raw, nick) }));
+  // a handle (one written word) and an address are not how a person writes their name
+  const written = all.filter(({ raw, form }) => !form.label && !/[@\\]/.test(raw)
+    && (form.full.length >= 2 ? /[\s,]/.test(raw.trim()) : form.full.length === 1 && form.initials.length > 0 && !ROLE_WORDS.has(at(form.full, 0))));
+  const differ = written.some((x, i) => written.slice(i + 1).some((y) => !formsAgree(x.form, y.form) && !wordsWithin(x.form, y.form)));
+  const forms = all.map((x) => x.form);
+  return { forms, match: differ ? [] : written.length ? written.map((x) => x.form) : forms, mixed: differ ? written.map((x) => x.raw) : [] };
+}
+
 // ------------------------------------------------------------------------------------------------ observations
 interface Obs {
   key: string; systems: Set<IdentitySystem>; names: Set<string>; emails: Set<string>; logins: Set<string>; ids: Set<string>;
   commits: number; bot: boolean; external: boolean; tracker: boolean;
   /** Per system: the (system, kind, value) identifiers. */
-  idents: Identifier[]; forms: NameForm[];
+  idents: Identifier[];
+  /** From readNames: every name, the names that may link this identity, and the ones that show it is more than one person. */
+  forms: NameForm[]; match: NameForm[]; mixed: string[];
 }
 const lc = (s: string): string => s.trim().toLowerCase();
 const validEmail = (s: string | undefined): string | null => { const e = s === undefined ? '' : lc(s); return /^[^@\s]+@[^@\s]+$/.test(e) ? e : null; };
@@ -149,7 +179,7 @@ export function resolveIdentities(observations: readonly IdentityObservation[], 
       continue;
     }
     const key = `${o.system}:${anchor}`;
-    const x = map.get(key) ?? { key, systems: new Set(), names: new Set(), emails: new Set(), logins: new Set(), ids: new Set(), commits: 0, bot: false, external: false, tracker: false, idents: [], forms: [] };
+    const x = map.get(key) ?? { key, systems: new Set(), names: new Set(), emails: new Set(), logins: new Set(), ids: new Set(), commits: 0, bot: false, external: false, tracker: false, idents: [], forms: [], match: [], mixed: [] };
     x.systems.add(o.system);
     if (name !== '') x.names.add(name);
     if (email) x.emails.add(email);
@@ -169,7 +199,7 @@ export function resolveIdentities(observations: readonly IdentityObservation[], 
     for (const e of [...x.emails].sort()) x.idents.push({ system: sys, id_kind: 'email', value: e });
     for (const l of [...x.logins].sort()) x.idents.push({ system: sys, id_kind: 'login', value: l });
     for (const i of [...x.ids].sort()) x.idents.push({ system: sys, id_kind: 'id', value: i });
-    x.forms = [...x.names].sort().map((n) => nameForm(n, nick));
+    Object.assign(x, readNames([...x.names].sort(), nick));
     if ([...x.names, ...x.logins, ...[...x.emails].map(localPart)].some((s) => botRes.some((re) => re.test(s)))) x.bot = true;
   }
 
@@ -187,6 +217,12 @@ export function resolveIdentities(observations: readonly IdentityObservation[], 
   const apart = new Set<string>(); // "i|j" with i < j
   const pairKey = (i: number, j: number): string => (i < j ? `${i}|${j}` : `${j}|${i}`);
   for (const [a, b] of overrides.keepSeparate ?? []) for (const i of resolveRef('keepSeparate', a)) for (const j of resolveRef('keepSeparate', b)) if (i !== j) apart.add(pairKey(i, j));
+
+  const ruled = new Set([...(overrides.merge ?? []).flat(), ...(overrides.keepSeparate ?? []).flat(), ...(overrides.external ?? []), ...(overrides.bot ?? [])].flatMap((r) => [...(refIndex.get(lc(r)) ?? [])]));
+  obs.forEach((x, i) => {
+    if (x.mixed.length === 0 || x.bot || ruled.has(i)) return;
+    items.push({ class: 'unverified', subject: `identity-mixed:${x.key}`, text: `${x.key} carries names of what looks like more than one person (${x.mixed.slice(0, 6).join('; ')}), so its names did not link it to anyone`, needs: 'an override: merge it with its owner, keep it apart, or mark it as a bot' });
+  });
 
   // 3. candidates, strongest class first
   interface Cand { i: number; j: number; class: MergeClass; evidence: Merge['evidence'] }
@@ -223,9 +259,9 @@ export function resolveIdentities(observations: readonly IdentityObservation[], 
   bucketPairs(bucket((x) => [...x.logins].map((l) => `l:${l}`)), 'deterministic', 'same_login', ok);
   bucketPairs(bucket((x) => [...x.emails].filter((e) => domains.has(domainOf(e)) && usableLocal(e)).map((e) => `p:${localPart(e)}`)), 'deterministic', 'email_local_part', ok);
   const inferredOk = (i: number, j: number): boolean => ok(i, j) && !at(obs, i).external;
-  bucketPairs(bucket((x) => x.forms.flatMap(nameBucketKeys)), 'inferred', 'name_match', (i, j) => inferredOk(i, j) && at(obs, i).forms.some((f) => at(obs, j).forms.some((g) => formsAgree(f, g))));
+  bucketPairs(bucket((x) => x.match.flatMap(nameBucketKeys)), 'inferred', 'name_match', (i, j) => inferredOk(i, j) && at(obs, i).match.some((f) => at(obs, j).match.some((g) => formsAgree(f, g))));
   // an email that is first initial + surname, for an identity with no full name of its own
-  const surnameKeys = (x: Obs): string[] => x.forms.flatMap((f) => f.full.length >= 2 ? f.full.flatMap((s, a) => f.full.flatMap((t, b) => (a === b ? [] : [`${s[0]}${t}`]))) : []);
+  const surnameKeys = (x: Obs): string[] => x.match.flatMap((f) => f.full.length >= 2 && !f.label ? f.full.flatMap((s, a) => f.full.flatMap((t, b) => (a === b ? [] : [`${s[0]}${t}`]))) : []);
   const initialSurname = new Map<string, number[]>();
   obs.forEach((x, i) => { for (const k of new Set(surnameKeys(x))) slot(initialSurname, k, () => [] as number[]).push(i); });
   const shapeCands: [number, number][] = [];

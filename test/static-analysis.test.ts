@@ -1,6 +1,6 @@
 // Tests for scripts/lint-sh.ts (`npm run lint:sh`): which files shellcheck reads, the accepted codes, and the skip-or-fail rule when shellcheck is absent.
 // Covered: shebang detection, the tracked shell scripts, every excluded code carries a reason, a missing shellcheck skips (exit 0) or fails (exit 1) by PLANGRAPH_REQUIRE_TOOLS.
-// NOT covered: shellcheck's own findings (CI runs the pinned 0.11.0 in the static job).
+// NOT covered: shellcheck's own findings (CI runs the pinned 0.12.0 in the static job).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

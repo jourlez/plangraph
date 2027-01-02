@@ -577,9 +577,10 @@ async function main(argv: string[]) {
       const direct = (await greenOnly(tiers.direct)).sort((x, y) => ms(x) - ms(y) || (x < y ? -1 : 1));
       const quick = direct.filter((f: string, k) => k === 0 || ms(f) <= o.tier1Budget), slow = direct.filter((f: string) => !quick.includes(f));
       for (const [tier, mapped] of ([[1, quick], [2, [...slow, ...tiers.extended]]] as Array<[number, string[]]>)) { // as Array: the literal pairs a tier number with a file list
-        // baselines are computed lazily (tier 2 only for mutants tier 1 left alive); the fastest files run first
+        // baselines are computed lazily (tier 2 only for mutants tier 1 left alive, and never past --max-tier); the fastest files run first
+        if (tier > o.maxTier) continue;
         const list = (tier === 1 ? mapped : await greenOnly(mapped)).sort((x, y) => ms(x) - ms(y) || (x < y ? -1 : 1));
-        if (!list.length || tier > o.maxTier) continue;
+        if (!list.length) continue;
         const conc = Math.min(list.length, tier === 1 ? 1 : 2); // one test process per job in tier 1: --jobs J uses about J cores
         const sum = list.reduce((acc: number, f: string) => acc + ms(f), 0), longest = Math.max(...list.map(ms));
         const timeout = 10000 + o.timeoutFactor * Math.max(longest, sum / conc);

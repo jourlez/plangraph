@@ -21,6 +21,7 @@ import { aggregate, insightDraft, openItemRow, personRow, readOpenItems, reconci
 import type { Aggregate, Origin, UnitRun } from './insight-rows.ts';
 import { applyRenames, namedPeople } from './rewrite.ts';
 import { unplanned } from './unplanned.ts';
+import { linkMentions } from './mentions.ts';
 
 /** A source ready to run: built from config and trust by the caller. */
 export interface Prepared {
@@ -193,6 +194,9 @@ export async function runIngest(input: IngestInput): Promise<IngestResult> {
 
   // ---- the identity pass: people, and the person ids that changed
   const at = now().toISOString();
+  // documents name repositories and resources, whichever source ran last brought them
+  const linked = await linkMentions(ctx, replace, at);
+  if (linked.added + linked.changed + linked.gone > 0) dataChanged = true;
   const before = new Set(await replace.existingIds('person', 'person:'));
   const pass = input.identity.pass(input.policy, before), state = input.identity.state();
   const scrub = scrubber(state.observations);

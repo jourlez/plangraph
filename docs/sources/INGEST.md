@@ -9,7 +9,7 @@ The one command that runs the six source adapters (`docs/sources/JIRA.md`, `GIT.
 
 | Option | Meaning |
 |---|---|
-| `SRC` | one source, or `all` (in the order jira, git, docs, openapi, catalog, symbols, confluence, sharepoint, ado, azure, entra: git and docs come first so Azure DevOps, Azure and Entra can tie their rows to repositories already there) |
+| `SRC` | one source, or `all` (in the order jira, git, docs, settings, openapi, sql, catalog, symbols, confluence, sharepoint, ado, azure, entra: git and docs come first so Azure DevOps, Azure and Entra can tie their rows to repositories already there) |
 | `--unit ID` | load only the unit with this id (`catalog`, `project:ACME`, a repository id, `prs:project/repo`, a subscription or tenant GUID); repeatable, so several repositories load in one run (`--unit prs:platform/acme-api --unit prs:platform/acme-web`). When no source has any of the units named the run is exit 2 and writes nothing. A source that could not look a unit up (refused, or no answer) reports that error with exit 1; its units are not called missing; a unit named that no other source has is listed as not found while a source did not answer. When some are found they load, each of the others is named in a line (`missing_units` in `--json`) and the run is exit 1 |
 | `--full` | ignore the watermarks: read everything and store the new watermarks |
 | `--dry-run` | list the units each source would load and write nothing, not even the cache. Planning reads the source's catalogue (the project list, the repositories), never a row of data |

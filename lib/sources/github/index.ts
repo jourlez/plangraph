@@ -1,13 +1,14 @@
 // The GitHub pull request source (docs/INTEGRATIONS.md): the pull requests of the configured repositories as `pull_request` rows with `references` edges to the tracker keys they
 // name (title, head branch, body: upper-case keys only, found by the same function the git source uses on commit messages), so a merged pull request that names a key is code
 // evidence for the delivered layer. Read-only through an injected GET (lib/sources/github/api.ts); nothing here starts a process, reads a file or holds a secret.
-// One unit per repository. A watermark makes a load read only what was updated since (the list is newest-update first and paging stops at the first older one); the rate limit is
+// Two units per repository: its pull requests here, its environments and deployments in ./deployments.ts. For pull requests a watermark makes a load read only what was updated since (the list is newest-update first and paging stops at the first older one); the rate limit is
 // read from the answer headers and a load stops cleanly, naming the reset time, when it is used up: it never waits and never retries.
 import { validateRow } from '../../history/validate.ts';
 import { oneLine, sanitizeText } from '../../sanitize.ts';
 import { ticketKeys } from '../git/parse.ts';
 import type { HistoryRowDraft, HistorySink, OpenItemDraft, PutResult, Source, SourceContext, SourceRun, SourceUnit } from '../port.ts';
-import { GhError, nextLink } from './api.ts';
+import { GhError, nextPage, rateLimited, resetNote } from './api.ts';
+import { loadDeployments } from './deployments.ts';
 import type { GhGet, GhReply } from './api.ts';
 
 const SYSTEM = 'github';
@@ -36,6 +37,10 @@ export interface GithubOptions {
   projects?: ReadonlySet<string>;
   maxPages?: number;
   descriptionChars?: number;
+  /** Also read environments, deployments, their statuses and the workflow runs they name (a unit of its own per repository). */
+  deployments?: boolean;
+  /** The newest deployments of a repository that are read. Default 500. */
+  maxDeployments?: number;
 }
 export interface GithubRun extends SourceRun { complete: boolean; mode: 'full' | 'delta'; watermark?: string }
 export interface GithubSource extends Source { load(unit: SourceUnit, sink: HistorySink, ctx: SourceContext): Promise<GithubRun> }
@@ -86,14 +91,6 @@ function repoRow(repo: string): HistoryRowDraft {
 }
 
 type Stop = { kind: 'limit'; text: string } | { kind: 'access'; status: number } | { kind: 'error'; text: string };
-const limited = (r: GhReply): boolean => (r.status === 403 || r.status === 429) && (r.headers['x-ratelimit-remaining'] === '0' || r.headers['retry-after'] !== undefined);
-const resetNote = (r: GhReply): string => {
-  const reset = Number(r.headers['x-ratelimit-reset']), after = Number(r.headers['retry-after']);
-  if (Number.isFinite(reset) && reset > 0) return `resets at ${new Date(reset * 1000).toISOString()}`;
-  if (Number.isFinite(after) && after >= 0) return `retry after ${Math.round(after)} seconds`;
-  return 'reset time unknown';
-};
-
 export function githubSource(o: GithubOptions): GithubSource {
   const tracker = o.tracker ?? 'jira', descriptionChars = o.descriptionChars ?? 100_000, maxPages = o.maxPages ?? 100, overlap = o.overlapMs ?? 3_600_000;
   const accept = (kind: string, rows: readonly (HistoryRowDraft | undefined)[], excluded: string[]): HistoryRowDraft[] => {
@@ -119,7 +116,7 @@ export function githubSource(o: GithubOptions): GithubSource {
       let r: GhReply;
       try { r = await get(path); } catch (e) { stop = { kind: 'error', text: e instanceof GhError ? e.message : `the request failed: ${oneLine((e as Error)?.message, 160)}` }; break; }
       pages++;
-      if (limited(r)) { stop = { kind: 'limit', text: `GitHub rate limit used up while reading ${repo} (${resetNote(r)}); stopped, nothing was retried` }; break; }
+      if (rateLimited(r)) { stop = { kind: 'limit', text: `GitHub rate limit used up while reading ${repo} (${resetNote(r)}); stopped, nothing was retried` }; break; }
       if (r.status === 401 || r.status === 403 || r.status === 404) { stop = { kind: 'access', status: r.status }; break; }
       if (r.status !== 200 || !Array.isArray(r.body)) { stop = { kind: 'error', text: `GitHub answered ${r.status} for the pull request list` }; break; }
       for (const item of r.body) {
@@ -128,9 +125,10 @@ export function githubSource(o: GithubOptions): GithubSource {
         if (bound !== undefined && u !== undefined && u < bound) { reachedBound = true; break; } // newest update first: everything after is older
         listed.push(item);
       }
-      const next = nextLink(r.headers.link);
-      if (next !== undefined && r.headers['x-ratelimit-remaining'] === '0' && !reachedBound) { stop = { kind: 'limit', text: `GitHub rate limit used up after ${pages} page${pages === 1 ? '' : 's'} of ${repo} (${resetNote(r)}); stopped, the rest is read by the next run` }; break; }
-      path = reachedBound ? undefined : next !== undefined && next.startsWith(`/repos/${repo}/pulls?`) ? next : undefined;
+      const next = nextPage(r.headers.link, repo, 'pulls');
+      if (next === null && !reachedBound) { stop = { kind: 'error', text: `the address of the next page of ${repo} was not understood; the older pull requests are not read` }; break; }
+      if (next && r.headers['x-ratelimit-remaining'] === '0' && !reachedBound) { stop = { kind: 'limit', text: `GitHub rate limit used up after ${pages} page${pages === 1 ? '' : 's'} of ${repo} (${resetNote(r)}); stopped, the rest is read by the next run` }; break; }
+      path = reachedBound || !next ? undefined : next;
     }
     let partial = false;
     if (stop?.kind === 'limit') { partial = true; errors.push(`${unit.id}: ${oneLine(stop.text, 280)}`); openItems.push({ class: 'limit', subject: repoId, text: oneLine(stop.text, 280) }); }
@@ -164,12 +162,12 @@ export function githubSource(o: GithubOptions): GithubSource {
 
   return {
     id: 'github',
-    kinds: Object.freeze(['repo', 'pull_request', 'edge']),
-    async plan(): Promise<SourceUnit[]> { return [...new Set(o.repos)].sort().map((r) => ({ id: `prs:${r}`, label: `${r} pull requests` })); },
+    kinds: Object.freeze(['repo', 'pull_request', 'edge', 'resource', 'deployment', 'pipeline', 'pipeline_run']),
+    async plan(): Promise<SourceUnit[]> { const repos = [...new Set(o.repos)].sort(), dep = o.deployments === true ? repos.map((r) => ({ id: `deployments:${r}`, label: `${r} deployments` })) : []; return [...dep, ...repos.map((r) => ({ id: `prs:${r}`, label: `${r} pull requests` }))]; },
     async load(unit, sink, ctx): Promise<GithubRun> {
-      const repo = unit.id.startsWith('prs:') ? unit.id.slice(4) : '';
+      const dep = o.deployments === true && unit.id.startsWith('deployments:'), repo = dep ? unit.id.slice('deployments:'.length) : unit.id.startsWith('prs:') ? unit.id.slice(4) : '';
       if (repo === '' || !o.repos.includes(repo)) return { source: SYSTEM, unit: unit.id, fetched: 0, written: ZERO, excluded: [], openItems: [], errors: [`${oneLine(unit.id, 100)}: not a unit of this source`], complete: false, mode: 'full' };
-      return loadRepo(unit, repo, sink, ctx);
+      return dep ? loadDeployments(unit, repo, sink, ctx, { get: o.get(repo), full: o.full === true, max: o.maxDeployments ?? 500, repoRow: repoRow(repo) }) : loadRepo(unit, repo, sink, ctx);
     },
   };
 }

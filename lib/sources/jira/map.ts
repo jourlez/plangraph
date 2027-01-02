@@ -86,15 +86,21 @@ export function mapSprint(s: Rec, env: MapEnv): HistoryRowDraft | null {
   }) as HistoryRowDraft;
 }
 
-export function mapWorkflow(w: Rec, statusCats: ReadonlyMap<string, string>, env: MapEnv): HistoryRowDraft | null {
-  const wid = rec(w.id), entity = str(wid.entityId) ?? idStr(w.id), name = str(wid.name) ?? str(w.name);
+/** What the workflows of the search answer refer to: the status objects by `statusReference` (listed once, beside the workflows) and the project keys by project id. */
+export interface WorkflowRefs { statuses: ReadonlyMap<string, Rec>; projects: ReadonlyMap<string, string> }
+const STATUS_CATEGORY: Record<string, string> = { TODO: 'new', IN_PROGRESS: 'indeterminate', DONE: 'done' };
+
+/** A workflow of `GET /rest/api/3/workflows/search`. A reference the answer does not list is left out here and counted by the caller (index.ts). */
+export function mapWorkflow(w: Rec, statusCats: ReadonlyMap<string, string>, env: MapEnv, refs: WorkflowRefs): HistoryRowDraft | null {
+  const entity = str(w.id), name = str(w.name);
   if (!entity || !name) return null;
-  const statuses = recs(w.statuses).flatMap((s) => { const n = str(s.name); return n ? [compact({ id: idStr(s.id), name: n, category: statusCats.get(n) })] : []; });
+  const status = (r: unknown): Rec => rec(refs.statuses.get(str(r) ?? ''));
+  const statuses = recs(w.statuses).flatMap((ws) => { const s = status(ws.statusReference), n = str(s.name); return n ? [compact({ id: idStr(s.id), name: n, category: STATUS_CATEGORY[str(s.statusCategory) ?? ''] ?? statusCats.get(n) })] : []; });
   const transitions = recs(w.transitions).flatMap((t) => {
-    const to = idStr(t.to);
-    return to ? [compact({ id: idStr(t.id), name: str(t.name), from: arr(t.from).map(idStr).filter((x): x is string => !!x), to })] : [];
+    const to = idStr(status(t.toStatusReference).id);
+    return to ? [compact({ id: idStr(t.id), name: str(t.name), from: recs(t.links).map((l) => idStr(status(l.fromStatusReference).id)).filter((x): x is string => !!x), to })] : [];
   });
-  return compact({ v: HISTORY_VERSION, kind: 'workflow', id: `${SYSTEM}:${entity}`, src: src(env, entity), name, project: str(rec(rec(w.scope).project).key), statuses, transitions }) as HistoryRowDraft;
+  return compact({ v: HISTORY_VERSION, kind: 'workflow', id: `${SYSTEM}:${entity}`, src: src(env, entity), name, project: refs.projects.get(idStr(rec(rec(w.scope).project).id) ?? ''), statuses, transitions }) as HistoryRowDraft;
 }
 
 // ---------------------------------------------------------------- attachments

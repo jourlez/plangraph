@@ -206,3 +206,21 @@ test('tailLines and redReport keep the last lines and name the file', () => {
   assert.deepEqual(redReport([['test/x.test.ts', 'not ok 1\n  boom']]), ['RED BASELINE test/x.test.ts: fails on the unmutated copy, left out of the mapping', '  | not ok 1', '  |   boom']);
   assert.match(redReport([['test/y.test.ts', undefined]])[1], /no output kept/);
 });
+
+test('with --max-tier 1 no tier-2 test runs, not even unmutated: a survivor must not pay for a tier that is never used', { skip: MAINTAINER_TOOL }, () => {
+  // weak.test.ts imports the library (tier 1) and kills nothing; far.test.ts reaches it through a helper only (tier 2) and leaves a mark when it runs
+  const dir = fixtureRepo({ 'weak.test.ts': `${head}test('weak', () => assert.equal(typeof f, 'function'));\n` });
+  try {
+    const mark = path.join(dir, '.ran');
+    fs.writeFileSync(path.join(dir, 'lib/b.ts'), "export { f } from './a.ts';\n");
+    fs.writeFileSync(path.join(dir, 'test/far.test.ts'), `import { test } from 'node:test';\nimport fs from 'node:fs';\nimport '../lib/b.ts';\ntest('far', () => fs.appendFileSync(${JSON.stringify(mark)}, 'x'));\n`);
+    run(dir, ['add', '-A'], 'git');
+    const args = ['scripts/mutate-all.ts', '--files', 'lib/a.ts', '--fresh', '--informational', '--state', path.join(dir, '.state'), '--max-tier'];
+    const one = run(dir, [...args, '1']);
+    assert.equal(one.status, 0, one.stdout + one.stderr);
+    assert.match(one.stdout, /SURVIVED lib\/a\.ts/, 'a mutant survived tier 1, the case that used to start the tier-2 baselines');
+    assert.equal(fs.existsSync(mark), false);
+    run(dir, [...args, '2']);
+    assert.equal(fs.existsSync(mark), true, 'the fixture is not vacuous: tier 2 does run the far test');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

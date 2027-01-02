@@ -204,4 +204,5 @@ export async function main(argv: string[], { registry = defaultRegistry, makeCon
   return code;
 }
 
-if (import.meta.main) process.exitCode = await main(process.argv.slice(2));
+// Not a top-level await: a command may load a module that imports this one (the consent tools), and a module that is still awaiting cannot be imported (exit 13).
+if (import.meta.main) void main(process.argv.slice(2)).then((code) => { process.exitCode = code; });

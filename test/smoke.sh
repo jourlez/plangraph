@@ -16,6 +16,8 @@ git add -A && git commit -qm base
 
 PF() { node "$HERE/test/helpers/planfile.ts" "$@"; } # the plan kinds under their old file names
 fail() { echo "FAIL: $1"; exit 1; }
+# `cmd | grep -q` under pipefail: grep leaves at the first match and cmd may die on the closed pipe. This one reads everything first.
+has() { grep -q "$@" <<<"$(cat)"; }
 
 "$BRAIN" setup init >/dev/null
 [ ! -e .gitattributes ] || fail "init wrote a .gitattributes"
@@ -34,43 +36,43 @@ printf '%s\n' \
 printf '{"key":"T-1","plans":[{"plan":"docs/plan.md","task":"1","fp":""}],"files":{},"fp_files":"","jira_updated":"","audited_at":"base"}\n' | PF write .plangraph refs.jsonl
 "$BRAIN" record fingerprints --ref HEAD >/dev/null
 
-"$BRAIN" maintain build | grep -q "3 tickets, 2 links" || fail build
-"$BRAIN" check | grep -q "strict-rule violations 0" || fail check
-"$BRAIN" ticket T-3 --depth 2 | grep -q "T-1" || fail neighbors
-"$BRAIN" ticket T-3 | grep -q "2 hops" || fail chain
-"$BRAIN" status --sprint 2 | grep -q "Ben: 5 SP" || fail sprint
-"$BRAIN" status --blockers | grep -q "T-3: verdict BLOCKED" || fail blockers
-"$BRAIN" status --rules | grep -q "solver" || fail rules
+"$BRAIN" maintain build | has "3 tickets, 2 links" || fail build
+"$BRAIN" check | has "strict-rule violations 0" || fail check
+"$BRAIN" ticket T-3 --depth 2 | has "T-1" || fail neighbors
+"$BRAIN" ticket T-3 | has "2 hops" || fail chain
+"$BRAIN" status --sprint 2 | has "Ben: 5 SP" || fail sprint
+"$BRAIN" status --blockers | has "T-3: verdict BLOCKED" || fail blockers
+"$BRAIN" status --rules | has "solver" || fail rules
 "$BRAIN" maintain card --write >/dev/null && grep -q "3 tickets" .plangraph/CARD.md || fail card
 # the injected card is on under `auto` (INJECT_VALIDATED true): the default prints it, `off` and the CI kill switch print nothing; CI is unset for the first three
-env -u CI PLANGRAPH_CARD=on "$BRAIN" maintain card --if-present | grep -q "3 tickets" || fail "session-start hook command"
-env -u CI PLANGRAPH_CARD=auto "$BRAIN" maintain card --if-present | grep -q "3 tickets" || fail "the card prints under auto"
-env -u PLANGRAPH_CARD -u CLAUDE_PLUGIN_OPTION_CARD -u CI "$BRAIN" maintain card --if-present | grep -q "3 tickets" || fail "the card prints by default"
+env -u CI PLANGRAPH_CARD=on "$BRAIN" maintain card --if-present | has "3 tickets" || fail "session-start hook command"
+env -u CI PLANGRAPH_CARD=auto "$BRAIN" maintain card --if-present | has "3 tickets" || fail "the card prints under auto"
+env -u PLANGRAPH_CARD -u CLAUDE_PLUGIN_OPTION_CARD -u CI "$BRAIN" maintain card --if-present | has "3 tickets" || fail "the card prints by default"
 [ -z "$(env -u CI PLANGRAPH_CARD=off "$BRAIN" maintain card --if-present)" ] || fail "card off prints nothing"
 [ -z "$(env CI=true PLANGRAPH_CARD=auto "$BRAIN" maintain card --if-present)" ] || fail "CI is a kill switch"
-"$BRAIN" check --stale --ref HEAD | grep -q ": 0 of " || fail stale-clean
+"$BRAIN" check --stale --ref HEAD | has ": 0 of " || fail stale-clean
 printf '\n### Task 3: third\n' >> docs/plan.md && sed -i.bak 's/build a$/build a differently/' docs/plan.md && git add -A && git commit -qm change
-"$BRAIN" check --stale --ref HEAD | grep -qE ": [123] of " || fail stale-detects-change
+"$BRAIN" check --stale --ref HEAD | has -E ": [123] of " || fail stale-detects-change
 # audit preparation: bundle, units, jira-text
-"$BRAIN" maintain units --bundle T-1 --ref HEAD | grep -q "build a" || fail bundle-plan-text
-"$BRAIN" maintain units --bundle T-2 --ref HEAD | grep -q "T-1 S1/Ana" || fail bundle-needs-positions
-"$BRAIN" maintain units --keys T-1,T-2,T-3 --size 2 --ref HEAD --out units | grep -q "2 units" || fail units
+"$BRAIN" maintain units --bundle T-1 --ref HEAD | has "build a" || fail bundle-plan-text
+"$BRAIN" maintain units --bundle T-2 --ref HEAD | has "T-1 S1/Ana" || fail bundle-needs-positions
+"$BRAIN" maintain units --keys T-1,T-2,T-3 --size 2 --ref HEAD --out units | has "2 units" || fail units
 [ -f units/u001.md ] && [ -f units/u002.in.json ] && [ -f units/units.json ] || fail units-files
 printf '{"fields":{"summary":"s","status":{"name":"To Do"},"updated":"2026-01-01","description":{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Do the thing"}]},{"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"item one"}]}]}]}]},"comment":{"comments":[{"author":{"displayName":"Ana"},"created":"2026-01-02","body":{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"blocked until T-1"}]}]}}]}}}' > issue.json
 "$BRAIN" ingest jira text T-9 --from-json issue.json --out texts >/dev/null && grep -q "Do the thing" texts/T-9.txt && grep -q "item one" texts/T-9.txt && grep -q "blocked until T-1" texts/T-9.txt || fail jira-text
 # definition of ready
-"$BRAIN" ticket T-1 | grep -q "READY TO START T-1" || fail ready-yes
-"$BRAIN" ticket T-2 | grep -q "^NOT READY T-2" || fail ready-should-say-not-ready-while-producer-open
-{ "$BRAIN" ticket T-2 || true; } | grep -q "waits for T-1" || fail ready-reason
-{ "$BRAIN" ticket T-3 || true; } | grep -q "verdict is BLOCKED" || fail ready-verdict
+"$BRAIN" ticket T-1 | has "READY TO START T-1" || fail ready-yes
+"$BRAIN" ticket T-2 | has "^NOT READY T-2" || fail ready-should-say-not-ready-while-producer-open
+{ "$BRAIN" ticket T-2 || true; } | has "waits for T-1" || fail ready-reason
+{ "$BRAIN" ticket T-3 || true; } | has "verdict is BLOCKED" || fail ready-verdict
 # new commands on the valid plan
-"$BRAIN" check --independent | grep -q "OK plan valid (3 tickets" || fail verify-ok
-{ "$BRAIN" try T-2 --sprint 1 || true; } | grep -q "^NO:" || fail whatif-rejects-too-early
-"$BRAIN" try T-3 --sprint 4 | grep -q "^OK:" || fail whatif-accepts-later
-"$BRAIN" status --open | grep -q "open items" || fail open-items
+"$BRAIN" check --independent | has "OK plan valid (3 tickets" || fail verify-ok
+{ "$BRAIN" try T-2 --sprint 1 || true; } | has "^NO:" || fail whatif-rejects-too-early
+"$BRAIN" try T-3 --sprint 4 | has "^OK:" || fail whatif-accepts-later
+"$BRAIN" status --open | has "open items" || fail open-items
 # findings come from a file (no command execution): ingest, report bad lines with file:line, and a hostile config.checks is never run
 printf '%s\n' '{"key":"T-1","kind":"export_clash","text":"two exports"}' 'not json' > f.jsonl
-{ "$BRAIN" record open-item --findings f.jsonl 2>err.txt || true; } | grep -q "export_clash" || fail open-items-findings-file
+{ "$BRAIN" record open-item --findings f.jsonl 2>err.txt || true; } | has "export_clash" || fail open-items-findings-file
 grep -q "f.jsonl:2" err.txt || fail open-items-findings-error-line
 # bad --findings arguments and oversized input are refused cleanly (exit 2, short message, no stack trace)
 chk() { want="$1"; shift; set +e; out="$("$BRAIN" record open-item "$@" 2>&1 </dev/null)"; rc=$?; set -e; [ "$rc" = "2" ] || fail "open-items $* exit $rc"; [ "$out" = "$want" ] || fail "open-items $*: got: $out"; }
@@ -85,7 +87,7 @@ set +e; out="$("$BRAIN" record open-item --findings big.jsonl 2>&1)"; rc=$?; set
 [ "$(printf '%s' "$out" | wc -l)" -le 1 ] || fail "oversized findings message not short"
 set +e; out="$("$BRAIN" record open-item --findings - 2>&1 <big.jsonl)"; rc=$?; set -e
 [ "$rc" = "2" ] || fail "oversized stdin exit $rc"; case "$out" in *"too large"*) ;; *) fail "oversized stdin message: $out";; esac
-printf '%s\n' '{"key":"T-1","kind":"export_clash","text":"two exports"}' | "$BRAIN" record open-item --findings - 2>/dev/null | grep -q export_clash || fail stdin-findings
+printf '%s\n' '{"key":"T-1","kind":"export_clash","text":"two exports"}' | "$BRAIN" record open-item --findings - 2>/dev/null | has export_clash || fail stdin-findings
 # a device is refused as "not a regular file" and returns promptly (the old stat-then-read hung while allocating)
 if [ "${OS:-}" = "Windows_NT" ]; then TMO=""; echo "skipped /dev/zero check (Windows has no device files at /dev)"; elif command -v timeout >/dev/null 2>&1; then TMO="timeout 10"; elif command -v perl >/dev/null 2>&1; then TMO="perl -e 'alarm 10; exec @ARGV' --"; else TMO=""; echo "skipped /dev/zero check (no timeout or perl)"; fi
 if [ -n "$TMO" ]; then
@@ -97,10 +99,10 @@ rm -f big.jsonl
 node -e 'const fs=require("fs");const c=JSON.parse(fs.readFileSync(".plangraph/config.json","utf8"));c.checks=[{name:"x",command:"touch SHOULD_NOT_EXIST"}];fs.writeFileSync(".plangraph/config.json",JSON.stringify(c))'
 "$BRAIN" status --open >/dev/null 2>&1 || true
 [ ! -e SHOULD_NOT_EXIST ] || fail "config.checks was executed"
-"$BRAIN" setup doctor | grep -q "data format v6; tool supports v6" || fail doctor
+"$BRAIN" setup doctor | has "data format v6; tool supports v6" || fail doctor
 fc=0; fo="$("$BRAIN" forecast)" || fc=$?
-[ "$fc" = 4 ] && printf %s "$fo" | grep -q "REFUSED" || fail forecast-refuses-without-history
-"$BRAIN" status --sprint 2 --json | grep -q '"v":2' || fail json-envelope
+[ "$fc" = 4 ] && printf %s "$fo" | has "REFUSED" || fail forecast-refuses-without-history
+"$BRAIN" status --sprint 2 --json | has '"v":2' || fail json-envelope
 # a schedule with an owner who is not a plan person must be refused
 printf '[{"item":"T-1","owner":"Ghost","sprint":1}]' > bad.json
 if "$BRAIN" maintain schedule bad.json x >/dev/null 2>&1; then fail "ghost owner accepted"; fi
@@ -108,15 +110,15 @@ if "$BRAIN" maintain schedule bad.json x >/dev/null 2>&1; then fail "ghost owner
 printf '[{"item":"T-1","owner":"Ana","sprint":2},{"item":"T-2","owner":"Ben","sprint":2},{"item":"T-3","owner":"Ana","sprint":3}]' > viol.json
 # the independent check names the broken rule, and loading such a schedule is refused with exit 4 (nothing is written)
 if "$BRAIN" check --independent viol.json >/dev/null 2>&1; then fail "check --independent must exit 1 on a violation"; fi
-{ "$BRAIN" check --independent viol.json || true; } | grep -q "HANDOFF" || fail violation-detected
+{ "$BRAIN" check --independent viol.json || true; } | has "HANDOFF" || fail violation-detected
 vc=0; vo="$("$BRAIN" maintain schedule viol.json v-old 2>&1)" || vc=$?
-[ "$vc" = 4 ] && printf %s "$vo" | grep -q "refusing to load" || fail "a schedule that breaks a rule must be refused"
+[ "$vc" = 4 ] && printf %s "$vo" | has "refusing to load" || fail "a schedule that breaks a rule must be refused"
 # a corrupt line is reported as file:line and the old index survives a failed build
 cp .plangraph/plangraph.sqlite keep.sqlite
 printf '%s\n' '{"k":"a"' >> .plangraph/meta.jsonl
-{ "$BRAIN" maintain build 2>&1 || true; } | grep -q "meta.jsonl:1:" || fail build-error-has-line
+{ "$BRAIN" maintain build 2>&1 || true; } | has "meta.jsonl:1:" || fail build-error-has-line
 cmp -s .plangraph/plangraph.sqlite keep.sqlite || fail "failed build must keep the old index"
-ls .plangraph | grep -q "tmp-" && fail "failed build left a temp file"
+[ -z "$(find .plangraph -maxdepth 1 -name '*tmp-*')" ] || fail "failed build left a temp file"
 : > .plangraph/meta.jsonl
 "$BRAIN" maintain build >/dev/null || fail rebuild-after-fix
 # solver repairs it (needs uv or a python with ortools; the launcher exits 3 when neither exists)
@@ -132,8 +134,8 @@ if [ "$rc" = "124" ] || [ "$rc" = "142" ] || [ "$rc" = "137" ]; then fail "solve
 elif [ "$rc" = "3" ]; then echo "skipped solver test (no uv and no python with ortools)"
 else
   [ "$rc" = "0" ] || fail "solver exit code $rc"
-  "$BRAIN" check --independent solved.json | grep -q "OK plan valid" || fail solver-output-verifies
-  "$BRAIN" maintain schedule solved.json v-solved >/dev/null && "$BRAIN" check | grep -q "strict-rule violations 0" || fail solver
+  "$BRAIN" check --independent solved.json | has "OK plan valid" || fail solver-output-verifies
+  "$BRAIN" maintain schedule solved.json v-solved >/dev/null && "$BRAIN" check | has "strict-rule violations 0" || fail solver
 fi
 # integrations: exits 0 with a fake HOME that has no plugins, and reports every tool as absent
 FAKEHOME="$(mktemp -d)"
@@ -145,7 +147,7 @@ FX="$HERE/test/fixtures/superpowers"; SPP=docs/superpowers/plans/2026-11-20-widg
 mkdir -p docs/superpowers/plans docs/superpowers/specs .superpowers/sdd/2026-11-20-widget-export
 cp "$FX/plans/2026-11-20-widget-export.md" docs/superpowers/plans/ && cp "$FX/specs/2026-11-20-widget-export-design.md" docs/superpowers/specs/
 cp "$FX/ledger-7x/progress.md" "$FX/ledger-7x/plan-path" .superpowers/sdd/2026-11-20-widget-export/
-"$BRAIN" ingest plan "$SPP" | grep -qx "ingested sp:2026-11-20-widget-export: 3 tasks, 2 edges, 6 findings, 3 statuses from ledger" || fail sp-ingest
+"$BRAIN" ingest plan "$SPP" | has -x "ingested sp:2026-11-20-widget-export: 3 tasks, 2 edges, 6 findings, 3 statuses from ledger" || fail sp-ingest
 for f in tickets edges findings refs; do PF read .plangraph $f.jsonl; done > sp1.txt
 "$BRAIN" ingest plan "$SPP" >/dev/null || fail sp-ingest-again
 for f in tickets edges findings refs; do PF read .plangraph $f.jsonl; done | cmp -s - sp1.txt || fail sp-ingest-idempotent
@@ -153,22 +155,22 @@ cp "$FX/negative/1-unclosed-fence.md" docs/superpowers/plans/neg.md
 set +e; out="$("$BRAIN" ingest plan docs/superpowers/plans/neg.md --ledger none 2>&1)"; rc=$?; set -e
 [ "$rc" = "2" ] || fail "sp-ingest unclosed fence exit $rc"; case "$out" in "error: "*"unclosed fence"*) ;; *) fail "sp-ingest unclosed fence message: $out";; esac
 for f in tickets edges findings refs; do PF read .plangraph $f.jsonl; done | cmp -s - sp1.txt || fail sp-ingest-loud-failure-wrote
-"$BRAIN" record link plan T-1 "$SPP" --tasks 1 | grep -q "^linked T-1 to $SPP: 1 task$" || fail sp-link
-"$BRAIN" maintain build | grep -q "tickets" || fail sp-build
+"$BRAIN" record link plan T-1 "$SPP" --tasks 1 | has "^linked T-1 to $SPP: 1 task$" || fail sp-link
+"$BRAIN" maintain build | has "tickets" || fail sp-build
 # sp: keys are implementation tasks: unplaced ones do not fail verify, and ready reads impl_status from the ledger
-"$BRAIN" check --independent | grep -q "^OK plan valid" || fail sp-verify-unplaced-ok
-"$BRAIN" ticket sp:2026-11-20-widget-export/3 | grep -qx "READY TO START sp:2026-11-20-widget-export/3" || fail sp-ready-impl-status
+"$BRAIN" check --independent | has "^OK plan valid" || fail sp-verify-unplaced-ok
+"$BRAIN" ticket sp:2026-11-20-widget-export/3 | has -x "READY TO START sp:2026-11-20-widget-export/3" || fail sp-ready-impl-status
 # a task hidden in an HTML comment is never silent (shown without -v)
 mkdir -p docs/superpowers/plans
 printf '# Hidden Demo Implementation Plan\n\n### Task 1: a\nbody\n\n<!--\n### Task 2: hidden\nbody\n-->\n\n### Task 3: c\nbody\n' > docs/superpowers/plans/2026-11-22-hidden-demo.md
-"$BRAIN" ingest plan docs/superpowers/plans/2026-11-22-hidden-demo.md --ledger none | grep -q "swallows a task heading" || fail sp-hidden-task-warning-visible
+"$BRAIN" ingest plan docs/superpowers/plans/2026-11-22-hidden-demo.md --ledger none | has "swallows a task heading" || fail sp-hidden-task-warning-visible
 # unknown record fields survive build then export (kept in the index extra column), and a SQL-looking key is only data
 PF read .plangraph tickets.jsonl > keep-tickets.jsonl
 printf '%s\n' '{"key":"X-9","summary":"x","zz_unknown":{"b":1,"a":[2]},"summary_VALUES-DROP_TABLE-ticket":"v"}' | PF append .plangraph tickets.jsonl
-"$BRAIN" maintain build | grep -q "tickets" || fail build-unknown-fields
+"$BRAIN" maintain build | has "tickets" || fail build-unknown-fields
 "$BRAIN" maintain export >/dev/null
-PF read .plangraph tickets.jsonl | grep -q '"zz_unknown":{"a":\[2\],"b":1}' || fail unknown-field-roundtrip
-PF read .plangraph tickets.jsonl | grep -q '"summary_VALUES-DROP_TABLE-ticket":"v"' || fail sql-key-roundtrip
+PF read .plangraph tickets.jsonl | has '"zz_unknown":{"a":\[2\],"b":1}' || fail unknown-field-roundtrip
+PF read .plangraph tickets.jsonl | has '"summary_VALUES-DROP_TABLE-ticket":"v"' || fail sql-key-roundtrip
 PF write .plangraph tickets.jsonl < keep-tickets.jsonl && "$BRAIN" maintain build >/dev/null && "$BRAIN" maintain export >/dev/null
 
 # OpenWolf read-through on the synthetic fixtures: rules --repo shows stable handles and is fenced, card --line is one line, learn refuses a bare number

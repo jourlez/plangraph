@@ -79,7 +79,9 @@ test('adding 10 tickets moves at most the tickets that must move', { skip: SKIP,
 
 test('two runs on the same input reach the same objective values; --deterministic gives the same bytes', { skip: SKIP, timeout: 900000 }, () => {
   const { base } = solvedPlan(), more = addTickets(base, 10, 3);
-  const a = solve(more), b = solve(more);
+  // 120 s, not 30: the limit is a ceiling (the solver stops once it has the proof). `npm test` starts the long files first, so this runs beside the heaviest ones and 30 s
+  // ended with FEASIBLE in two full runs out of two.
+  const a = solve(more, [], 120), b = solve(more, [], 120);
   assert.equal(a.meta.status, 'OPTIMAL'); assert.equal(b.meta.status, 'OPTIMAL');
   assert.deepEqual(a.meta.objective, b.meta.objective);
   const c = solve(more, ['--deterministic']), d = solve(more, ['--deterministic']);

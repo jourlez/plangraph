@@ -15,7 +15,7 @@ const SHORT = 15, LONG = 100, DAY_MS = 86_400_000;
 const more = (n: number, what: string, long: boolean, hint = ''): string => `... ${n} more ${what}: ${long ? `the newest ${LONG} are shown` : `use -v for the newest ${LONG}`}${hint}`;
 
 /** The `refreshed:` line of an answer and its data: the last run of each source (lib/history/query-changes.ts lastRuns). The source names are plangraph's own. */
-async function refreshed(ctx: Ctx, sources: readonly string[]): Promise<{ line: string; data: SourceFreshness[] }> {
+export async function refreshed(ctx: Ctx, sources: readonly string[]): Promise<{ line: string; data: SourceFreshness[] }> {
   const runs = (await import('../../lib/history/query-changes.ts')).lastRuns(ctx.db(), sources);
   const one = (r: SourceFreshness): string => (r.finished === null ? `${r.source} never refreshed` : `${r.source} ${s(r.finished, 40).slice(0, 16)}Z (${r.mode === null ? 'run' : `${s(r.mode, 10)} run`}${r.errors > 0 ? `, ${r.errors} error${r.errors === 1 ? '' : 's'}` : ''})`);
   return { line: `refreshed: ${runs.map(one).join('; ')}`, data: runs.map((r) => ({ ...r, finished: r.finished === null ? null : s(r.finished, 40), mode: r.mode === null ? null : s(r.mode, 10) })) };
@@ -23,14 +23,17 @@ async function refreshed(ctx: Ctx, sources: readonly string[]): Promise<{ line: 
 
 /** `trace ID --deployments`: the deployments of one app (a resource id, or a name that one resource has), newest first. Exit 0 for an app (also one with none recorded), 1 when there is no such app. */
 export async function deploymentsAnswer(ctx: Ctx, id: string, long: boolean): Promise<number> {
-  const dep = await (await import('./history-deploy.ts')).deploymentLines(ctx, id, long);
-  const fresh = await refreshed(ctx, ['azure', 'ado']); // the records are read by the Azure source; the runs they are matched against by the Azure DevOps source
+  const view = await import('./history-deploy.ts'), dep = await view.deploymentLines(ctx, id, long), q = await import('../../lib/history/query-deploy.ts');
+  // the records and runs of a GitHub environment come from the GitHub source; those of an Azure app from the Azure source, its runs from the Azure DevOps source
+  const gaps = dep === null ? q.githubGaps(ctx.db(), id) : [], github = gaps.length > 0 || String((dep?.data as { resource?: string } | undefined)?.resource ?? '').startsWith('github:');
+  const fresh = await refreshed(ctx, github ? ['github'] : ['azure', 'ado']);
   if (dep === null) {
-    const d = (await import('../../lib/history/query-deploy.ts')).deployments(ctx.db(), id, { limit: 1 });
+    const d = q.deployments(ctx.db(), id, { limit: 1 });
     ctx.io.out(d.candidates.length > 0 ? `${d.candidates.length} resources are named ${s(id, 80)}: ${d.candidates.map((c) => s(c, 160)).join(', ')}: give one id`
       : d.found ? `${s(d.name ?? id, 80)} is not an app: deployments are recorded for an App Service app, a Function app and their slots` : `no app found for ${s(id, 80)}`);
+    for (const u of gaps) ctx.io.out(view.gapLine(u));
     ctx.io.out(fresh.line);
-    ctx.io.data?.({ found: false, candidates: d.candidates.map((c) => s(c, 200)), refreshed: fresh.data }, { next: [] });
+    ctx.io.data?.({ found: false, candidates: d.candidates.map((c) => s(c, 200)), ...(gaps.length > 0 ? { unreadable: gaps.map((u) => ({ class: s(u.class, 12), text: s(u.text, 300), needs: u.needs === null ? null : s(u.needs, 300) })) } : {}), refreshed: fresh.data }, { next: [] });
     return 1;
   }
   const data = dep.data as { total: number; items: unknown[] }, left = data.total - data.items.length;

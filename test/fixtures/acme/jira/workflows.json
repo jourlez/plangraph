@@ -1,137 +1,177 @@
 {
   "isLast": true,
+  "statuses": [
+    {
+      "id": "10000",
+      "name": "To Do",
+      "statusReference": "d42b3429-74f2-4889-a6bd-2425084ddf29",
+      "statusCategory": "TODO"
+    },
+    {
+      "id": "10001",
+      "name": "In Progress",
+      "statusReference": "7cae26e0-1a8e-46e2-a61a-c4ab1a55a677",
+      "statusCategory": "IN_PROGRESS"
+    },
+    {
+      "id": "10002",
+      "name": "In Review",
+      "statusReference": "bdcc558d-8044-4f86-aba6-265723b7d667",
+      "statusCategory": "IN_PROGRESS"
+    },
+    {
+      "id": "10003",
+      "name": "Done",
+      "statusReference": "148bcbe6-c693-4214-abff-5550beab1676",
+      "statusCategory": "DONE"
+    }
+  ],
   "values": [
     {
-      "id": {
-        "name": "ACME workflow",
-        "entityId": "be2c6af0-e17d-4d34-a4db-aaffc69f1711"
-      },
+      "id": "be2c6af0-e17d-4d34-a4db-aaffc69f1711",
+      "name": "ACME workflow",
       "description": "",
+      "scope": {
+        "type": "GLOBAL"
+      },
       "statuses": [
         {
-          "id": "10000",
-          "name": "To Do"
+          "statusReference": "d42b3429-74f2-4889-a6bd-2425084ddf29"
         },
         {
-          "id": "10001",
-          "name": "In Progress"
+          "statusReference": "7cae26e0-1a8e-46e2-a61a-c4ab1a55a677"
         },
         {
-          "id": "10002",
-          "name": "In Review"
+          "statusReference": "bdcc558d-8044-4f86-aba6-265723b7d667"
         },
         {
-          "id": "10003",
-          "name": "Done"
+          "statusReference": "148bcbe6-c693-4214-abff-5550beab1676"
         }
       ],
       "transitions": [
         {
           "id": "11",
           "name": "Start",
-          "from": [
-            "10000"
+          "links": [
+            {
+              "fromStatusReference": "d42b3429-74f2-4889-a6bd-2425084ddf29"
+            }
           ],
-          "to": "10001"
+          "toStatusReference": "7cae26e0-1a8e-46e2-a61a-c4ab1a55a677"
         },
         {
           "id": "12",
           "name": "Send to review",
-          "from": [
-            "10001"
+          "links": [
+            {
+              "fromStatusReference": "7cae26e0-1a8e-46e2-a61a-c4ab1a55a677"
+            }
           ],
-          "to": "10002"
+          "toStatusReference": "bdcc558d-8044-4f86-aba6-265723b7d667"
         },
         {
           "id": "13",
           "name": "Finish",
-          "from": [
-            "10002"
+          "links": [
+            {
+              "fromStatusReference": "bdcc558d-8044-4f86-aba6-265723b7d667"
+            }
           ],
-          "to": "10003"
+          "toStatusReference": "148bcbe6-c693-4214-abff-5550beab1676"
         },
         {
           "id": "14",
           "name": "Reopen",
-          "from": [
-            "10003"
+          "links": [
+            {
+              "fromStatusReference": "148bcbe6-c693-4214-abff-5550beab1676"
+            }
           ],
-          "to": "10000"
+          "toStatusReference": "d42b3429-74f2-4889-a6bd-2425084ddf29"
         },
         {
           "id": "15",
           "name": "Back to progress",
-          "from": [
-            "10002"
+          "links": [
+            {
+              "fromStatusReference": "bdcc558d-8044-4f86-aba6-265723b7d667"
+            }
           ],
-          "to": "10001"
+          "toStatusReference": "7cae26e0-1a8e-46e2-a61a-c4ab1a55a677"
         }
       ]
     },
     {
-      "id": {
-        "name": "WEB workflow",
-        "entityId": "4862d325-2bca-454b-ae3b-7447b0e01086"
-      },
+      "id": "4862d325-2bca-454b-ae3b-7447b0e01086",
+      "name": "WEB workflow",
       "description": "",
+      "scope": {
+        "type": "GLOBAL"
+      },
       "statuses": [
         {
-          "id": "10000",
-          "name": "To Do"
+          "statusReference": "d42b3429-74f2-4889-a6bd-2425084ddf29"
         },
         {
-          "id": "10001",
-          "name": "In Progress"
+          "statusReference": "7cae26e0-1a8e-46e2-a61a-c4ab1a55a677"
         },
         {
-          "id": "10002",
-          "name": "In Review"
+          "statusReference": "bdcc558d-8044-4f86-aba6-265723b7d667"
         },
         {
-          "id": "10003",
-          "name": "Done"
+          "statusReference": "148bcbe6-c693-4214-abff-5550beab1676"
         }
       ],
       "transitions": [
         {
           "id": "11",
           "name": "Start",
-          "from": [
-            "10000"
+          "links": [
+            {
+              "fromStatusReference": "d42b3429-74f2-4889-a6bd-2425084ddf29"
+            }
           ],
-          "to": "10001"
+          "toStatusReference": "7cae26e0-1a8e-46e2-a61a-c4ab1a55a677"
         },
         {
           "id": "12",
           "name": "Send to review",
-          "from": [
-            "10001"
+          "links": [
+            {
+              "fromStatusReference": "7cae26e0-1a8e-46e2-a61a-c4ab1a55a677"
+            }
           ],
-          "to": "10002"
+          "toStatusReference": "bdcc558d-8044-4f86-aba6-265723b7d667"
         },
         {
           "id": "13",
           "name": "Finish",
-          "from": [
-            "10002"
+          "links": [
+            {
+              "fromStatusReference": "bdcc558d-8044-4f86-aba6-265723b7d667"
+            }
           ],
-          "to": "10003"
+          "toStatusReference": "148bcbe6-c693-4214-abff-5550beab1676"
         },
         {
           "id": "14",
           "name": "Reopen",
-          "from": [
-            "10003"
+          "links": [
+            {
+              "fromStatusReference": "148bcbe6-c693-4214-abff-5550beab1676"
+            }
           ],
-          "to": "10000"
+          "toStatusReference": "d42b3429-74f2-4889-a6bd-2425084ddf29"
         },
         {
           "id": "15",
           "name": "Back to progress",
-          "from": [
-            "10002"
+          "links": [
+            {
+              "fromStatusReference": "bdcc558d-8044-4f86-aba6-265723b7d667"
+            }
           ],
-          "to": "10001"
+          "toStatusReference": "7cae26e0-1a8e-46e2-a61a-c4ab1a55a677"
         }
       ]
     }

@@ -117,3 +117,67 @@ test('audit: a workspace whose root is no repository, a clone with no commit, ev
   const all = run(d, 'check', 'audit', '--run');
   assert.match(all.stdout, /0 of 2 criteria are named by no test file/, all.stdout);
 });
+
+test('audit: no repository anywhere, a clone git cannot log, and -v over uncovered criteria and wrong blockers', () => {
+  const bare = tmp();
+  assert.equal(run(bare, 'setup', 'init').status, 0);
+  put(bare, 'docs/p.md', '# P Plan\n\n### Task 1: one\n\n**Interfaces:**\n- Produces: `f()`\n\n### Task 2: two\n\n**Interfaces:**\n- Consumes: Task 1\n');
+  assert.equal(run(bare, 'ingest', 'plan', 'docs/p.md').status, 0);
+  assert.equal(run(bare, 'record', 'link', 'plan', 'sp:p/1', '--track', 'PRJ-5').status, 0);
+  assert.equal(run(bare, 'record', 'link', 'plan', 'sp:p/2', '--track', 'PRJ-6').status, 0);
+  put(bare, '.plangraph/cache/jira.jsonl', jl([obs('PRJ-5', { status: 'To Do' }), obs('PRJ-6', { status: 'Done' })]));
+  put(bare, 'docs/r.md', '# R\n\n## Acceptance criteria\n\n- CA1: a\n');
+  assert.equal(run(bare, 'ingest', 'requirements', 'docs/r.md').status, 0);
+  assert.equal(run(bare, 'maintain', 'build').status, 0);
+  const none = run(bare, 'check', 'audit', '--run', '-v');
+  assert.equal(none.status, 0, none.stdout + none.stderr);
+  assert.match(none.stdout, /done, blocked by open/);
+  fs.mkdirSync(path.join(bare, 'app')); git(path.join(bare, 'app'), 'init', '-q'); // no commit: its log cannot be read
+  const cut = run(bare, 'check', 'audit', '--run');
+  assert.equal(cut.status, 0, cut.stdout + cut.stderr);
+  assert.match(cut.stdout, /every listed file present; git log failed/);
+});
+
+test('infra: a folder git cannot list, a name without a slug, hosts and images, a log that cannot be read, and more files than are read', () => {
+  const d = tmp();
+  assert.equal(run(d, 'setup', 'init').status, 0);
+  fs.mkdirSync(path.join(d, 'broken/.git'), { recursive: true });
+  const app = path.join(d, '___'); fs.mkdirSync(app); git(app, 'init', '-q');
+  put(d, '___/k8s/app.yaml', 'apiVersion: v1\nkind: Ingress\nmetadata:\n  name: web\nspec:\n  rules:\n    - host: app.example.test\n');
+  put(d, '___/docker-compose.yml', 'services:\n  db:\n    image: postgres:17\n');
+  git(app, 'add', '-A');
+  writePlanFile(path.join(d, '.plangraph'), 'xrefs.jsonl', '{"type":"ticket","id":"sp:x/1","sys":"jira","xid":"PRJ-8"}\n');
+  const w = run(d, 'ingest', 'infra');
+  assert.equal(w.status, 0, w.stdout + w.stderr);
+  assert.match(w.stdout, /broken: its files cannot be listed/);
+  assert.match(w.stdout, /app\.example\.test/);
+  assert.match(w.stdout, /git log failed/);
+  for (let i = 0; i < 5001; i++) put(d, `___/tf/f${i}.tf`, '');
+  git(app, 'add', '-A');
+  assert.match(run(d, 'ingest', 'infra', '--dry-run').stdout, /file\(s\) not read/);
+});
+
+test('adopt --criteria: a section without items, a requirement of another document, two trackers naming one person, odd blocker rows', async () => {
+  const { writeHistoryRows } = await import('../lib/history/shards.ts');
+  const d = repo(), p = path.join(d, '.plangraph'), seen = { seen: '2026-12-01T00:00:00.000Z' };
+  put(d, 'docs/r.md', '# R\n\n## Acceptance criteria\n\n- CA1: a\n');
+  assert.equal(run(d, 'ingest', 'requirements', 'docs/r.md').status, 0);
+  put(d, '.plangraph/cache/jira.jsonl', jl([
+    obs('PRJ-1', { title: '', summary: 'The epic', issue_type: 'Epic', status: 'To Do' }),
+    obs('PRJ-2', { title: 'two', parent: 'PRJ-1', status: 'To Do', assignee: 'Sam Lee' }),
+    obs('PRJ-3', { title: 'three', parent: 'PRJ-1', status: 'To Do', assignee: 'Sam Lee' }, [], 'jira:other'),
+    obs('PRJ-4', { title: 'four', parent: 'PRJ-1', status: 'To Do' }),
+  ]));
+  const detail = (key: string, description?: string) => ({ v: 1, kind: 'work_item_detail', id: `jira:${key}`, src: { system: 'jira', tenant: 'eco' }, ...(description === undefined ? {} : { description }), comments: [], changelog: [], attachments: [], worklogs: [], remote_links: [] });
+  writeHistoryRows(p, 'work_item_detail', [detail('PRJ-2', '## Acceptance criteria\n\n- the api answers\n'), detail('PRJ-3', '## Acceptance criteria\n\nprose only\n'), detail('PRJ-4')] as never, seen);
+  const edge = (type: string, from: string, to: string) => ({ v: 1, kind: 'edge', id: `${type}|${from}|${to}`, src: { system: 'jira', tenant: 'eco' }, type, from, to, evidence: [{ kind: 'declared', ref: 'x' }], confidence: 'declared', confidence_history: [] });
+  writeHistoryRows(p, 'edge', [edge('relates', 'jira:PRJ-2', 'jira:PRJ-3'), edge('blocks', 'jira:PRJ-2', 'jira:PRJ-2'), edge('blocks', 'jira:PRJ-2', 'jira:OUT-9')] as never, seen);
+  const pre = run(d, 'ingest', 'adopt', '--all-open', '--criteria');
+  assert.match(pre.stdout, /1 section\(s\) hold no bullet/, pre.stdout + pre.stderr);
+  assert.match(pre.stdout, /0 blocker edge/);
+  const w = run(d, 'ingest', 'adopt', '--all-open', '--criteria', '--write');
+  assert.equal(w.status, 0, w.stdout + w.stderr);
+  assert.match(w.stdout, /criteria: 1 loaded from 1 issue/);
+  assert.deepEqual(rows(d, 'people.jsonl').map((x) => x.id), ['sam-lee']);
+  assert.ok(rows(d, 'tickets.jsonl').some((t) => t.key === 'sp:adopt-prj-1' && t.summary === 'The epic'));
+});

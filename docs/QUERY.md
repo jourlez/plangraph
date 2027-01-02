@@ -55,7 +55,7 @@ The walk is cycle-safe: an edge back to a known node is recorded as an edge, nev
 
 #### Deployments of an app
 
-When the id is a `resource` row of an App Service or Function app, or of one of its slots, `plangraph trace ID` prints the app's deployment history after the edges, newest first (10 records, 100 with `-v`), and `--json` carries it as `deployments` (`deployments(db, idOrName, { limit })` in `lib/history/query-deploy.ts`):
+When the id is a `resource` row of an App Service or Function app, of one of its slots, or of a GitHub environment (`repo/Environment`), `plangraph trace ID` prints the app's deployment history after the edges, newest first (10 records, 100 with `-v`), and `--json` carries it as `deployments` (`deployments(db, idOrName, { limit })` in `lib/history/query-deploy.ts`):
 
 ```
 deployments of prod-app: 5 recorded: 3 pipeline, 1 manual, 1 unknown
@@ -69,6 +69,8 @@ Each line says when, by which tool and by whom: the author the record names, els
 1. The record names a build (a pipeline task wrote its build id and organization into it): `pipeline` when a stored run has that build id in that organization and did not start more than 5 minutes after the deployment. There is no upper limit in time: a release may deploy a build days after it finished. When no stored run has it the record is `unknown`, not `manual`: the run is older than the stored runs (a first load reads 90 days) or its project is not loaded; so it is when the stored run started later, and the reason then says that.
 2. Else the record names a commit: `pipeline` when a stored run built that commit and the deployment lies between 5 minutes before the run started and 24 hours after it finished; else `manual`.
 3. Else: `pipeline` when a run of a pipeline of the app was running at that time, from 5 minutes before it started to 5 minutes after it finished; else `manual`. A pipeline is of the app when its repository has a `deployed_as` edge to the app that is not marked gone (for a slot: to the slot or to its app), when its `deploys_to` lists it, or when its stored definition text names the app (the whole name, in any letter case).
+
+A GitHub environment follows the same rules with the rows of the GitHub source: rule 1 for a deployment that names an Actions run. One that names none says so itself: `manual` (`names no workflow run`) when a person made it, `unknown` (`made by ...`) when an app or bot did; rule 2 asks only runs of other systems for it, and rule 3 does not apply.
 
 `manual` therefore means: nothing in the graph says a pipeline did it. A deployment made by a pipeline that the graph cannot connect to the app (a script that calls the command line, in a pipeline whose text does not name the app) reads as `manual` until the app carries a repository tag or a deployment source.
 
@@ -97,6 +99,8 @@ Where a change to one id reaches (`downstream`) and what feeds it (`upstream`); 
 Organizational edges (sprint, parent ticket, relates, blocks, owns, documents) are not flow; `trace` shows them. Each node of the result has `side`, `depth`, `path` (the hops from the start, each with its `via` and `confidence`) and `confidence`, the weakest class on the path (a field hop counts as `declared`). `inferred` on a node means some hop on the way to it is a guess. `summary` counts nodes per kind and side.
 
 Reading it: the upstream side of a resource is its repo, that repo's pull requests and most recent commits, and the tickets those reference. The downstream side of a package is the repos that pin it and the apps those repos are deployed as.
+
+`impact NAME` or `impact ID` of a database object (`data_object`, docs/sources/SQL.md), without `--depth` and `--side`, answers instead with its users: totals, repositories, and the objects that write, call, sit on, reference or read it (40 names per group, all with `-v`).
 
 ### ticket
 
@@ -166,6 +170,14 @@ refreshed: git 2026-06-10T04:05Z (full run); ado 2026-06-09T03:20Z (full run)
 
 The counts of the first line are exact. The second line names the people with the most commits (at most 10). Then the newest 15 commits and the 15 pull requests with the newest activity (100 each with `-v`), each with its author as a person id and the tracker keys it names (at most 3). Commits come from the git source and pull requests from the source of the repository's host, so `refreshed:` names `git` and `ado` or `github`. A repository with no change in the period is an answer (exit 0); an unknown one is exit 1. A commit that is no longer reachable is still listed, marked `[gone ...]`. What the answer cannot say: which lines changed (no diff is stored), and anything about a branch that was never pushed to the remote the git source reads.
 
+## 3a. Watch-outs and settings
+
+**Watch-outs.** `ticket`, `flow brief` and `impact` show at most five watch-outs, before the long lists (the output limit cuts the end of an answer; in `flow brief` a small token bound drops them first), inside one `<untrusted>` fence, with the total: `watch-outs (5 of 23):`. A watch-out is a list item, paragraph or table row under a heading that warns (gotcha, landmine, pitfall, caveat, warning, trap, hazard, known issue or limitation, never, do not, hard rule, must-know, watch out), with its subsections, or a line marked `**Gotcha...**`, `**Warning...**` or with a warning sign. They are split from the stored text when asked, from instruction files (CLAUDE.md, AGENTS.md, GEMINI.md, copilot-instructions.md), READMEs, runbooks and the extra files of `sources.docs.files`; plans, specs, whatever a `skills` folder holds and other documents are not read. A repository shows all warnings of its own documents; a document elsewhere shows only the warnings that name the repository or resource, found through its `mentions` edge. The repositories of an answer are those a plan task `touches`, those the ticket's commits and pull requests are in, and for `impact` the root and what it reaches (at most 8). A warning that names a file of the task comes first, then those under a heading or mark that names a danger, then plain prohibitions (a heading that only says never or do not).
+
+`mentions` edges are `inferred` and are rebuilt at the end of every `ingest source` run. A name with a separator, digit or inner capital matches in prose; a plain word (`web`) only inside code marks; a name two repositories share links nothing; a resource is linked only by a distinctive name and only when it is an app, slot, database, server, workflow, job, vault, storage or database account, or bus namespace.
+
+**Settings.** `ingest source settings` (`sources.settings`) stores setting names, never values, with `declares` and `reads` edges from the repository. `find`, `trace` and `impact` take a name (`trace Smtp:Host`). The trace of a repository leaves these edges out unless asked (`trace <repo> --type declares`). Declared by: `appsettings*.json`, `local.settings.json`, `launchSettings.json`, `.env.example` (`.sample`, `.template`), compose `environment:` blocks, Dockerfile `ENV`, Bicep `appSettings`, container `env` and `appsettings` configs. Read by: C#, JavaScript, TypeScript, Python, Go, Java, Rust and PowerShell calls that name the setting in a literal. Every answer about a setting says what is not covered: live app and slot settings, Key Vault, App Configuration, settings kept in a database, pipeline variables and `.env` files. "Declared and never read" or "read and never declared" is a candidate, not a fact: a section bound to a class, a name built at run time and another language are not seen.
+
 ## 4. Cost
 
 Measured on the generated acceptance dataset (8,000 tickets with 10 KB detail rows, 130,000 commits, 10,000 edges, 171 repos, 250 resources: about 156,000 rows, a 283 MB index), worst of four calls including the first, on a laptop with a local SSD:
@@ -190,8 +202,8 @@ A query answers from what the sources recorded. These facts are not in the histo
 
 - The versions a package has on branches other than a repo's default branch (the git source reads the default branch).
 - Execution counts for more than 30 days of a function app (the monitor keeps about 31 days), and whether a function app hosts in-process or isolated.
-- The value of an application setting, and its recorded changes: setting values are never read.
-- Which directories or apps a service uses when only its settings file says so: a settings file is recorded by path, never by content.
+- The value of an application setting, and its recorded changes: setting values are never stored or returned.
+- Which directories or apps a service uses when only its settings file says so: of a settings file only the setting names are read (`ingest source settings`), never a value.
 - A person's display name when no `person` row exists: assignees are person ids until the identity pass has run.
 - A deployment's pipeline file when the pipeline's definition was not served to the adapter.
 

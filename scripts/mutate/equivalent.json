@@ -1534,5 +1534,11 @@
   "line": "return process.platform === 'win32' || (typeof process.getuid === 'function' && st.uid === process.getuid() && (st.mode & forbidden) === 0);",
   "mutated": "return process.platform === '' || (typeof process.getuid === 'function' && st.uid === process.getuid() && (st.mode & forbidden) === 0);",
   "why": "a win32-only fallback (CI runs on Linux and macOS), so no test there can see the mutant"
+ },
+ {
+  "file": "lib/gitsafe.ts",
+  "line": "const child = execFile('git', ['-C', root, ...GIT_SAFE_FLAGS, ...args], { maxBuffer, encoding: 'buffer', ...(timeoutMs ? { timeout: timeoutMs } : {}), env: gitEnv(process.env, env) }, (error, stdout, stderr) => {",
+  "mutated": "const child = execFile('git', ['-C', root, ...GIT_SAFE_FLAGS, ...args], { maxBuffer, encoding: '', ...(timeoutMs ? { timeout: timeoutMs } : {}), env: gitEnv(process.env, env) }, (error, stdout, stderr) => {",
+  "why": "execFile decodes only when encoding is not 'buffer' and Buffer.isEncoding(encoding); isEncoding('') is false, so stdout and stderr are Buffers either way"
  }
 ]

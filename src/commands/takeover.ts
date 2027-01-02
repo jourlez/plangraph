@@ -122,7 +122,7 @@ function stepCtx(ctx: Ctx, lines: string[], errs: string[], data: unknown[]): Ct
 const isRepoDir = (p: string): boolean => { try { return !fs.lstatSync(p).isSymbolicLink() && fs.lstatSync(path.join(p, '.git')).isDirectory(); } catch { return false; } };
 const mdIn = (dir: string, re: RegExp): string[] => { try { return fs.readdirSync(dir).filter((n) => re.test(n)).sort().map((n) => path.join(dir, n)); } catch { return []; } };
 const relOf = (ctx: Ctx, abs: string): string => path.relative(ctx.root, abs).split(path.sep).join('/');
-const repoId = (ctx: Ctx): string => `repo:${slugOf(path.basename(ctx.root)) ?? 'self'}`;
+const repoId = (ctx: Ctx): string => `repo:${slugOf(path.basename(ctx.root)) || 'self'}`;
 const CODEOWNERS = ['CODEOWNERS', '.github/CODEOWNERS', 'docs/CODEOWNERS'];
 const hasCodeowners = (ctx: Ctx): boolean => CODEOWNERS.some((f) => { try { return fs.statSync(path.join(ctx.root, f)).isFile(); } catch { return false; } });
 

@@ -1,0 +1,5 @@
+$ plangraph maintain scrub
+exit: 0
+--- stdout
+scrub: no secret in the history tier or the caches
+--- stderr

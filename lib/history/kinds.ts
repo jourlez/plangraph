@@ -45,7 +45,7 @@ const EVIDENCE = objs(f('kind', 'string', R), f('ref', 'text'), f('weight', 'num
 const CONFIDENCE = en('declared', 'deterministic', 'inferred');
 
 /** The edge types, in the order docs/HISTORY.md lists them (the one source of the list: the edge kind's enum and the queries read it). */
-export const EDGE_TYPES = Object.freeze(['relates', 'blocks', 'duplicates', 'parent_of', 'touches', 'implements', 'deployed_as', 'pins', 'owns', 'in_sprint', 'fixed_in', 'decided_by', 'supersedes', 'documents', 'references', 'in', 'attached_to', 'uses'] as const);
+export const EDGE_TYPES = Object.freeze(['relates', 'blocks', 'duplicates', 'parent_of', 'touches', 'implements', 'deployed_as', 'pins', 'owns', 'in_sprint', 'fixed_in', 'decided_by', 'supersedes', 'documents', 'references', 'in', 'attached_to', 'uses', 'mentions', 'declares', 'reads'] as const);
 const DOC_KINDS = Object.freeze(['plan', 'spec', 'adr', 'readme', 'agent_instructions', 'runbook', 'register', 'other'] as const);
 const S = 'string';
 
@@ -261,6 +261,12 @@ const KINDS_LIST: readonly KindDef[] = [
     columns: [col('index'), col('name'), col('symbol_kind'), col('file'), col('repo'), col('language')], indexes: [['index'], ['name'], ['repo']],
   }),
   def({
+    name: 'data_object', idRule: '`<database project>#<schema>.<name>` in lower case, where the database project is `<repo id>:<path of the .sqlproj>`, for example `local/shop:db/Shop.sqlproj#dbo.orders`',
+    fields: [f('database', S, R), f('schema', S, R), f('name', S, R), f('full_name', S, R), f('object_kind', en('table', 'view', 'procedure', 'function', 'trigger', 'type', 'sequence', 'synonym'), R), f('repo', 'id'), f('file', S)],
+    checkId: eq((r) => `${str(r.database)}#${`${str(r.schema)}.${str(r.name)}`.toLowerCase()}`, '"<database>#<schema>.<name>"'), shard: (r) => `${slugOf(str(r.database))}/${hex1(str(r.id))}`,
+    columns: [col('database'), col('name'), col('full_name'), col('object_kind'), col('repo')], indexes: [['name'], ['database']],
+  }),
+  def({
     name: 'deployment', idRule: '`<resource id>@<native deployment id>`, for example `azure:0000aaaa/prod-app@5f2c9d0e`',
     fields: [f('resource', 'id', R), f('at', 'time', R), f('finished', 'time'), f('tool', S), f('author', 'person'), f('state', S), f('active', 'boolean'), f('commit', S), f('branch', S),
       f('build', obj(f('system', S, R), f('org', S), f('project', S), f('id', S, R), f('number', S), f('release', S))), f('message', 'text')],
@@ -273,6 +279,11 @@ const KINDS_LIST: readonly KindDef[] = [
     fields: [f('pipeline', 'id', R), f('project', S, R), f('org', S), f('build', S, R), f('number', S), f('result', S), f('started', 'time'), f('finished', 'time', R), f('commit', S), f('branch', S), f('reason', S), f('requested_for', 'person')],
     checkId: sysId('a pipeline run'), shard: (r) => `${slugOf(str(r.project))}/${month(r.finished)}-${hex1(str(r.id))}`,
     columns: [col('pipeline'), col('org'), col('build'), col('finished'), col('commit'), col('result')], indexes: [['pipeline', 'finished'], ['build'], ['commit']],
+  }),
+  def({
+    name: 'setting', idRule: '`setting:<name>`, for example `setting:Smtp:Host`',
+    fields: [f('name', S, R)], // the name only: a value is never read into a row
+    checkId: eq((r) => `setting:${str(r.name)}`, '"setting:<name>"'), shard: (r) => hex1(str(r.id)), columns: [col('name')], indexes: [['name']],
   }),
 ];
 

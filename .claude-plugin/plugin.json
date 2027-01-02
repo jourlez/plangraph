@@ -1,6 +1,6 @@
 {
   "name": "plangraph",
-  "version": "4.7.1",
+  "version": "4.8.0",
   "description": "A small knowledge graph for planning with Claude Code: tickets, dependency links, readiness verdicts with evidence fingerprints, schedules, and learnings. Text in git, a cheap query CLI, no model calls.",
   "author": { "name": "jourlez" },
   "keywords": ["planning", "jira", "knowledge-graph", "memory", "scheduling"],
@@ -22,7 +22,7 @@
     "mcp": {
       "type": "string",
       "title": "Plan graph MCP server",
-      "description": "Opt-in. Set to on to start the read-only plangraph MCP server (ticket, status, graph, check, forecast, try, flow, deployments, changes). Default off; the plangraph command and skills work either way.",
+      "description": "Opt-in. Set to on to start the read-only plangraph MCP server (ticket, status, graph, check, forecast, try, flow, deployments, changes, impact). Default off; the plangraph command and skills work either way.",
       "options": ["on", "off"],
       "default": "off"
     },
