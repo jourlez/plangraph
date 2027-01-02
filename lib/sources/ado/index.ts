@@ -180,7 +180,8 @@ export function adoSource(o: AdoOptions): AdoSource {
     await put('pipeline', pRows, complete);
     await put('pipeline_run', runRows, false);
     if (complete) {
-      await reconcileGone(sink, 'repo', `${SYSTEM}/${org}/${project}/`, new Set(rRows.map((r) => r.id)), at);
+      const keepRepos = new Set(rRows.map((r) => r.id)), spelled = `${SYSTEM}/${org}/${project}/`;
+      for (const prefix of new Set([spelled.toLowerCase(), spelled])) await reconcileGone(sink, 'repo', prefix, keepRepos, at); // the second: rows of an earlier version, which kept the capitals
       await reconcileGone(sink, 'pipeline', `${SYSTEM}:${org}/${project}/pipeline/`, new Set(pRows.map((r) => r.id)), at);
     }
     return { source: SYSTEM, unit: unit.id, fetched, written, expected, excluded, openItems: t.openItems, errors: t.errors, complete, mode: 'full', ...(complete ? { watermark: at } : {}) };
@@ -194,7 +195,9 @@ export function adoSource(o: AdoOptions): AdoSource {
     if (rs.ok) repo = rs.repos.find((r) => str(r.name) === repoName); else await t.guard(repoId, 'the repository list', 'Read access to the code of the project', () => Promise.reject(rs.err));
     const guid = str(repo?.id);
     if (rs.ok && (repo === undefined || guid === undefined)) { t.errors.push(`${unit.id}: the repository is not in the project's list`); t.st.partial = true; }
-    const since = o.full === true ? undefined : o.watermark?.(unit.id);
+    // rows of an earlier version kept the organization's capitals in their ids: while any is live the repository is read whole, which replaces them
+    const spelled = `${SYSTEM}/${org}/${project}/${repoName}`, old = spelled !== repoId && (await sink.existingIds('pull_request', `${spelled}#`)).length > 0;
+    const since = o.full === true || old ? undefined : o.watermark?.(unit.id);
     const mode: 'full' | 'delta' = since === undefined ? 'full' : 'delta';
     let listed: J[] = [];
     if (guid !== undefined && repo?.isDisabled !== true) {
@@ -245,6 +248,7 @@ export function adoSource(o: AdoOptions): AdoSource {
     if (complete) {
       await reconcileGone(sink, 'pull_request', `${repoId}#`, goodIds, at);
       await reconcileGone(sink, 'edge', `references|${repoId}#`, new Set(keepEdges.map((e) => e.id)), at);
+      if (old) { await reconcileGone(sink, 'pull_request', `${spelled}#`, new Set(), at); await reconcileGone(sink, 'edge', `references|${spelled}#`, new Set(), at); }
     }
     const overlap = o.overlapMs ?? 3_600_000;
     return { source: SYSTEM, unit: unit.id, fetched: rows.length, written, expected: byId.size, excluded, openItems: t.openItems, errors: t.errors, complete: clean && !t.st.truncated, mode, ...(clean && !listCut ? { watermark: new Date(now.getTime() - overlap).toISOString() } : {}) };
@@ -302,6 +306,8 @@ export function adoSource(o: AdoOptions): AdoSource {
       const key = `denied:${org}`;
       let list: J[];
       try { list = await api.projects(); } catch (e) {
+        // only a refusal is an access item; anything else (the network, a server error, a bad answer) is said as itself and the run fails
+        if (!isAccess(e) && !(e instanceof AzError && e.code === 'not_found')) throw new Error(`the project list: ${failText(e)}`);
         denied.set(key, { status: e instanceof AzError ? e.status : undefined, what: 'the project list' });
         return [{ id: key, label: `${org} (not readable)` }];
       }

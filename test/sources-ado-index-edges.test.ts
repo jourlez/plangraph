@@ -45,7 +45,7 @@ const load = async (r: ReturnType<typeof rig>, unit: string, sink = memorySink()
 const auth = (status = 401) => new AzError(status === 403 ? 'forbidden' : 'auth', 'denied', status);
 
 test('an unreadable organization plans one denied unit whose load says what was refused', async () => {
-  for (const [err, shown] of [[auth(), '401'], [new Error('offline'), 'an access error']] as const) {
+  for (const [err, shown] of [[auth(), '401'], [new AzError('auth', 'no status'), 'an access error']] as const) {
     const r = rig((p) => (p === '/o/_apis/projects' ? err : undefined));
     assert.deepEqual(await r.src.plan(ctx()), [{ id: 'denied:o', label: 'o (not readable)' }]);
     const { run } = await load(r, 'denied:o');

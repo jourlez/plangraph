@@ -123,10 +123,24 @@ export const PR_ID = /^(.+)#(\d+)$/;
 export const SETTING_TYPES: readonly string[] = Object.freeze(['declares', 'reads']);
 export const WALKED: readonly string[] = Object.freeze(EDGE_LIST.filter((t) => !SETTING_TYPES.includes(t)));
 
-/** The edge rows of one end of an id, ordered by id, at most `limit` (the caller asks for one more than it keeps to learn whether it was clipped). */
+/** The files whose setting names .NET and Windows compare without case (configuration files, Bicep app settings, C# and PowerShell code). */
+const FOLDS = /\.(cs|razor|ps1|psm1|bicep)$|(^|\/)(appsettings(\.[\w-]+)*|local\.settings|launchsettings)\.json$/i;
+/**
+ * The setting ids that are one setting with `id`, each spelled as its repositories write it: those that differ only in letter case, when a file that .NET or Windows reads
+ * names one of them. Elsewhere case tells two names apart, and the id stands alone.
+ */
+export function settingTwins(db: Db, id: string): string[] {
+  const ids = (db.all(`SELECT id FROM ${tableOf('setting')} WHERE name = ? COLLATE NOCASE ORDER BY id`, id.slice('setting:'.length)) as Array<{ id: string }>).map((r) => r.id);
+  if (ids.length === 0 || (ids.length === 1 && ids[0] === id)) return [id];
+  const rows = db.all(`SELECT json FROM ${tableOf('edge')} WHERE ${q('to')} IN (${ids.map(() => '?').join(',')})`, ...ids) as Array<{ json: unknown }>;
+  return rows.some((r) => edgeOf(r.json).evidence.some((e) => FOLDS.test(e.ref ?? ''))) ? ids : [id];
+}
+
+/** The edge rows of one end of an id (the target end of a setting: of every spelling of it), ordered by id, at most `limit` (the caller asks for one more than it keeps to learn whether it was clipped). */
 export function edgesAt(db: Db, end: 'from' | 'to', id: string, types: readonly string[] | undefined, limit: number): EdgeInfo[] {
   const typeSql = types && types.length ? ` AND type IN (${types.map(() => '?').join(',')})` : '';
-  const rows = db.all(`SELECT json FROM ${tableOf('edge')} WHERE ${q(end)} = ?${typeSql} ORDER BY id LIMIT ?`, id, ...(types ?? []), limit) as Array<{ json: unknown }>;
+  const ids = end === 'to' && id.startsWith('setting:') ? settingTwins(db, id) : [id];
+  const rows = db.all(`SELECT json FROM ${tableOf('edge')} WHERE ${q(end)} IN (${ids.map(() => '?').join(',')})${typeSql} ORDER BY id LIMIT ?`, ...ids, ...(types ?? []), limit) as Array<{ json: unknown }>;
   return rows.map((r) => edgeOf(r.json));
 }
 /** Refuses an edge type that the registry does not declare. */

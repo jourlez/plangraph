@@ -6,7 +6,7 @@
 // that comes from data or a document name is printed inside a fence.
 import fs from 'node:fs';
 import path from 'node:path';
-import { readCapped, parseJsonl } from '../../lib/jsonl.ts';
+import { readCapped, readCacheRows } from '../../lib/jsonl.ts';
 import { openStore } from '../../lib/planstore.ts';
 import { oneLine } from '../../lib/sanitize.ts';
 import { specSourced } from '../../lib/spec/source.ts';
@@ -83,9 +83,8 @@ async function links(ctx: Ctx, args: Args<Opts>): Promise<number> {
   for (const src of sources) for (const c of await readLinkCommits({ root: src.dir }, { since })) commits.push({ ...c, repo: src.id });
   const prs: Array<{ number: number; repo?: string; branch?: string; title?: string; body?: string; merged?: boolean }> = [];
   const gh = path.join(ctx.dir, 'cache', 'github.jsonl');
-  let ghText = ''; try { ghText = readCapped(gh, 64 * 1024 * 1024, { follow: false }); } catch { /* no cache yet */ }
   const prRepo = new Map<number, string>();
-  for (const r of parseJsonl(ghText, 'cache/github.jsonl', { validate: obsProblem })) {
+  for (const r of readCacheRows(gh, 'cache/github.jsonl', { validate: obsProblem })) {
     if (r.type !== 'x-github.pr') continue;
     const m = /^([^#]+)#(\d+)$/.exec(str(r.xid)), f = (r.fields ?? {}) as Record<string, unknown>;
     if (!m) continue;

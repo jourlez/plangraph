@@ -1,6 +1,7 @@
 // What a source run remembers between runs, kept by the caller in the git-ignored cache (never committed): the watermarks of the adapters that read only what is new
 // (Jira `updated`, Azure DevOps pull requests, the refs of a clone) and the identity state (lib/sources/identity-store.ts). Both are derived: deleting the file costs a full read, nothing else.
 // A watermark store hands the adapters `get` and `set` (lib/sources/git/watermark.ts) and tells the caller which keys were read, so a run can say whether it was a delta read.
+import { createHash } from 'node:crypto';
 import type { Watermarks } from './git/index.ts';
 import { MARK_MAX } from './git/watermark.ts';
 
@@ -14,6 +15,29 @@ export interface WatermarkStore extends Watermarks {
 }
 
 const KEY = /^[^\x00-\x1f\x7f]{1,400}$/;
+
+/**
+ * A view of the store for one source whose marks depend on its settings: each mark carries the stamp of the settings it was written under (a second entry), and a mark of other
+ * settings is not answered, so that source reads whole again. A mark written before there were stamps is answered and stamped (`strict`: not answered, for a source that reads
+ * only local files). Only keys that start with `prefix` are stamped.
+ */
+export function settingsMarks(inner: WatermarkStore, prefix: string, settings: unknown, { strict = false }: { strict?: boolean } = {}): WatermarkStore {
+  const hash = (s: string): string => createHash('sha256').update(s).digest('hex');
+  const stamp = hash(JSON.stringify(settings)).slice(0, 16), at = (key: string): string => `settings-of:${hash(key).slice(0, 32)}`;
+  const same = (key: string): boolean => {
+    if (!key.startsWith(prefix) || inner.peek(key) === undefined) return true;
+    const had = inner.peek(at(key));
+    if (had === undefined && !strict) { inner.set(at(key), stamp); return true; }
+    return had === stamp;
+  };
+  return {
+    get: (key) => (same(key) ? inner.get(key) : undefined),
+    peek: (key) => (same(key) ? inner.peek(key) : undefined),
+    set(key, value) { inner.set(key, value); if (key.startsWith(prefix)) inner.set(at(key), stamp); },
+    hit: (key) => inner.hit(key),
+    changed: () => inner.changed(),
+  };
+}
 
 /** `raw` is the parsed cache file (anything: a file that is not ours reads as empty). With `full` every read answers undefined, so the adapters read everything, and the new marks still replace the old ones. */
 export function watermarkStore(raw: unknown, { full }: { full: boolean }): WatermarkStore {

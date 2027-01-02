@@ -56,7 +56,7 @@ The signed-in Azure CLI account needs read access to the projects: code (reposit
 |---|---|
 | `project:NAME` | the `project` row, every `repo` row of the project (with branch statistics, branch policies and pipeline ids), every `pipeline` row (with YAML text and run summaries), one `pipeline_run` row per finished build of the last 90 days |
 | `prs:NAME/REPO` | every `pull_request` row of the repository and the `edge` rows of those pull requests |
-| `denied:ORG` | no rows: `plan` returns it when the project list could not be read (401 or 403, and also any other failure such as a network error), and its load is one `access` open item |
+| `denied:ORG` | no rows: `plan` returns it when the project list could not be read (401, 403 or 404), and its load is one `access` open item. Any other failure (the network, a server error) fails the source with its message |
 
 A disabled repository has no `prs:` unit (its pull request endpoints answer 404); its `repo` row carries `disabled: true`.
 
@@ -75,7 +75,7 @@ A repository without a branch (the list gives it no `defaultBranch`: nobody has 
 | pull_request | `<repo id>#<number>` |
 | edge | `<type>\|<from>\|<to>` |
 
-The ids keep the spelling of `ado.org` and of the project and repository names. The git source writes repository ids in lower case, so for a repository whose names have capitals the rows of the two sources have different ids.
+Repository ids (and so pull request ids) are lower case, as the git source writes them, so the two sources have one row per repository. The ids of projects and pipelines keep the spelling of `ado.org` and of the project. Before 4.8.2 the repository ids kept it too: a load marks those rows gone (a repository with any of them is read whole once).
 
 ## What is read (api-version 7.1, all GET)
 
@@ -122,7 +122,7 @@ Secrets found in pipeline YAML, comments and descriptions are removed before the
 |---|---|
 | `plangraph setup connect ado --org ...` in a refused step | the organization is not trusted: run that command |
 | `access` open item (`Read access to ... of the project`) | give the signed-in account that access, or list only the projects it can read in `ado.projects` |
-| `denied:ORG` with an access item | check `az login`, the account's tenant and the spelling of `ado.org`; for a network failure run again |
+| `denied:ORG` with an access item | check `az login`, the account's tenant and the spelling of `ado.org` |
 | an `errors` line `<unit>: <what>: <code> <status>: ...` | that part failed; the run keeps the old rows and watermark, so run again |
 | `gap` open item "has no branch" | push a first branch or remove the repository |
 

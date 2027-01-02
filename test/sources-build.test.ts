@@ -245,7 +245,9 @@ test('ado: a trusted organization is read through the client of its proof, limit
   p.after?.({ id: 'prs:platform/acme-api', label: 'x' }, done());
   assert.equal(marks.changed(), null, 'no watermark: nothing stored');
   p.after?.({ id: 'prs:platform/acme-api', label: 'x' }, done('2026-06-15T00:00:00.000Z'));
-  assert.deepEqual(marks.changed()?.marks, { 'ado:acme:prs:platform/acme-api': '2026-06-15T00:00:00.000Z' });
+  const [stamps, kept] = [true, false].map((s) => Object.fromEntries(Object.entries(marks.changed()?.marks ?? {}).filter(([k]) => k.startsWith('settings-of:') === s)));
+  assert.deepEqual(kept, { 'ado:acme:prs:platform/acme-api': '2026-06-15T00:00:00.000Z' });
+  assert.equal(Object.keys(stamps ?? {}).length, 1, 'and the stamp of the settings it was read under');
   // a second load of the same unit hands the stored watermark to the adapter
   const again = await ready(rig({ ado: { org: 'acme' } }, { marks }, { az: () => ({ get: w.get, request: unusedClient.request }) }, ['ado:acme']).steps.ado);
   w.clear();

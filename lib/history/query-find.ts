@@ -4,7 +4,7 @@
 //   label  the text is inside the row's title (a ticket summary, a name, a commit subject, a pull request title)
 //   text   the text is inside the body (a ticket description or comment, a document, a pull request description, a decision)
 // Matching is case-insensitive for ASCII (SQLite LIKE). A ticket's detail row is folded into the ticket: one hit, `where` says which parts matched.
-import { DEFAULTS, HARD, QueryError, clamp, columnsOf, labelSql, parseRow, q, stateSql, tableOf } from './query-core.ts';
+import { DEFAULTS, HARD, QueryError, clamp, columnsOf, labelSql, parseRow, q, settingTwins, stateSql, tableOf } from './query-core.ts';
 import type { Db } from './query-core.ts';
 import { KINDS, KIND_NAMES } from './kinds.ts';
 
@@ -20,7 +20,7 @@ export interface FindOptions {
   live?: boolean;
 }
 /** @public */
-export interface FindHit { id: string; kind: string; rank: Rank; label: string | null; state: string | null; gone: string | null; /** which parts matched: `id`, `key`, `label`, `summary`, `description`, `comment:<id>`, `text` */ where: string[]; /** for a text hit, the part (`description`, `comment:<id>`, a body field) to a window of its text around the first match */ excerpts?: Record<string, string> }
+export interface FindHit { id: string; kind: string; rank: Rank; label: string | null; state: string | null; gone: string | null; /** which parts matched: `id`, `key`, `label`, `summary`, `description`, `comment:<id>`, `text` */ where: string[]; /** for a text hit, the part (`description`, `comment:<id>`, a body field) to a window of its text around the first match */ excerpts?: Record<string, string>; /** a setting only: its other spellings, one setting to .NET and Windows (settingTwins) */ also?: string[] }
 export interface Found { text: string; hits: FindHit[]; /** true when more rows matched than `limit` */ truncated: boolean }
 
 /** What can be searched in each kind: a `key` column (exact and prefix), and the body fields (top-level fields of the row, read in code after a LIKE on the stored row narrowed the candidates). */
@@ -124,5 +124,16 @@ export function find(db: Db, text: string, opts: FindOptions = {}): Found {
   const order = (h: FindHit): [number, number, string] => [RANKS.indexOf(h.rank), KIND_NAMES.indexOf(h.kind), h.id];
   const all = [...got.values()].sort((a, b) => { const x = order(a), y = order(b); return x[0] - y[0] || x[1] - y[1] || (x[2] < y[2] ? -1 : 1); }); // ids of one kind are unique, so two hits never tie
   for (const h of all) h.where.sort();
-  return { text, hits: all.slice(0, limit), truncated: all.length > limit || scanClipped };
+  // the spellings of one setting are one hit: the best ranked, which names the others
+  const taken = new Set<string>(), folded: FindHit[] = [];
+  for (const h of all) {
+    if (h.kind === 'setting') {
+      if (taken.has(h.id)) continue;
+      const also = settingTwins(db, h.id).filter((i) => i !== h.id);
+      for (const i of also) taken.add(i);
+      if (also.length > 0) h.also = also;
+    }
+    folded.push(h);
+  }
+  return { text, hits: folded.slice(0, limit), truncated: folded.length > limit || scanClipped };
 }

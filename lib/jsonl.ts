@@ -1,4 +1,5 @@
 // JSONL reading shared by the CLI and the library modules. One record per line; every problem is reported as file:line.
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
@@ -27,13 +28,23 @@ export class IngestError extends AggregateError {
 // Error memory and CPU are bounded: the first 10 messages are kept, errors are counted, and the scan stops once a 1001st error is seen.
 // Peak memory on the VALID path is NOT small: at the 64 MiB file cap it is roughly 10x the file size (read chunks + their concat + the
 // decoded string + the parsed objects), so the cap bounds the input, not the process.
-export function parseJsonl(text: string, name: string = 'input', { maxLine = 1 << 20, validate }: { maxLine?: number | undefined; validate?: ((r: Rec) => string | null | undefined) | undefined } = {}): JsonlRecord[] {
-  const out: JsonlRecord[] = [], errs: string[] = []; let total = 0, stopped = false;
-  const src = String(text ?? '').replace(/^\uFEFF/, '');
-  const fail = (at: string, msg: string) => { if (total >= SCAN_LIMIT) { stopped = true; return true; } total++; if (errs.length < SHOWN) errs.push(`${at} ${msg}`); return false; };
-  for (let pos = 0, i = 0; pos <= src.length && !stopped; i++) {
+export function parseJsonl(text: string, name: string = 'input', opts: LineOptions = {}): JsonlRecord[] {
+  return parseLines(linesOf(String(text ?? '')), name, opts);
+}
+function* linesOf(src: string): Generator<string> {
+  for (let pos = 0; pos <= src.length;) {
     let end = src.indexOf('\n', pos); if (end < 0) end = src.length;
-    const line = src.slice(pos, end); pos = end + 1;
+    yield src.slice(pos, end); pos = end + 1;
+  }
+}
+export interface LineOptions { maxLine?: number | undefined; validate?: ((r: Rec) => string | null | undefined) | undefined }
+function parseLines(lines: Iterable<string>, name: string, { maxLine = 1 << 20, validate }: LineOptions): JsonlRecord[] {
+  const out: JsonlRecord[] = [], errs: string[] = []; let total = 0, stopped = false;
+  const fail = (at: string, msg: string) => { if (total >= SCAN_LIMIT) { stopped = true; return true; } total++; if (errs.length < SHOWN) errs.push(`${at} ${msg}`); return false; };
+  let i = -1;
+  for (const raw of lines) {
+    if (stopped) break;
+    const line = ++i === 0 ? raw.replace(/^\uFEFF/, '') : raw;
     if (!line.trim()) continue;
     const at = `${name}:${i + 1}:`;
     // length counts UTF-16 code units, not bytes: in UTF-8 one unit is up to 3 bytes, so a line may be up to ~3x maxLine bytes.
@@ -151,6 +162,23 @@ export function* dataLines(file: string): Generator<string> {
     }
     yield rest + dec.end();
   } finally { fs.closeSync(fd); }
+}
+/** The records of a cache file of any size (an observation cache grows with the tracker), read a line at a time and opened like readDataCapped; none when there is no file. */
+export function readCacheRows(file: string, name: string = path.basename(file), opts: LineOptions = {}): JsonlRecord[] {
+  try { return parseLines(dataLines(file), name, opts); }
+  catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return [];
+    if (DATA_REFUSALS.has(code as string)) throw new IngestError(`${name}: ${(e as Error).message}`);
+    throw e;
+  }
+}
+/** sha256 (hex) of a cache file's text, a line at a time: a cache has no size limit. */
+export function cacheSha(file: string): string {
+  const h = createHash('sha256');
+  let between = '';
+  for (const line of dataLines(file)) { h.update(between + line); between = '\n'; }
+  return h.digest('hex');
 }
 /** readCapped for plan data files: never follows a symlink and refuses a file swapped between the check and the open (see above). */
 export const readDataCapped = (file: string, maxBytes: number, opts: { fsImpl?: typeof fs } = {}): string => readCapped(file, maxBytes, { ...opts, follow: false });

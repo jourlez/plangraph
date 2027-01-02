@@ -32,6 +32,7 @@ import { createJiraSource } from './jira/index.ts';
 import type { SavedJira } from './jira/saved.ts';
 import type { Prepared, Skipped, Step } from './run.ts';
 import type { SourcesSettings } from './config.ts';
+import { settingsMarks } from './state.ts';
 import type { WatermarkStore } from './state.ts';
 
 interface JiraConnection { client: JiraClient; /** the tenant alias or host recorded in `src.tenant` */ tenant: string; /** the site address, when the connection knows it (else sources.jira.site_url) */ siteUrl?: string; /** the connected query, when there is one */ jql?: string; /** the client answers from a saved result (lib/sources/jira/saved.ts): no site is read */ saved?: SavedJira }
@@ -137,16 +138,17 @@ export function buildSteps(i: BuildInput): Step[] {
       const siteUrl = conn.siteUrl ?? s.jira?.siteUrl;
       if (siteUrl === undefined) return { skipped: 'the site address is not known: set sources.jira.site_url in config.json', kind: 'unavailable' };
       const mark = (unit: string): string => `jira:${conn.tenant}:${unit}`;
+      const own = settingsMarks(marks, 'jira:', [jql, projects, s.jira?.remoteLinks]);
       const source = createJiraSource({
         client: conn.client, siteUrl, tenant: conn.tenant,
         ...(projects !== undefined && projects.length ? { projects } : {}), ...(jql !== undefined ? { jql } : {}), ...(s.jira?.remoteLinks !== undefined ? { remoteLinks: s.jira?.remoteLinks } : {}), ...(s.jira?.reconcile !== undefined ? { reconcile: s.jira?.reconcile } : {}), ...(s.jira?.overlapMinutes !== undefined ? { overlapMinutes: s.jira?.overlapMinutes } : {}),
-        since: (unit) => marks.peek(mark(unit)), // the catalog unit is never asked: the adapter reads it whole and its watermark is never stored
+        since: (unit) => own.peek(mark(unit)), // the catalog unit is never asked: the adapter reads it whole and its watermark is never stored
       });
       return {
         id: 'jira', source, note,
         ...(jql !== undefined && narrows(jql, projects ?? []) ? { filter: `only the issues of ${s.jira?.jql !== undefined ? 'sources.jira.jql' : 'the connected Jira query'} are read` } : {}),
-        isDelta: (unit) => unit.id !== 'catalog' && marks.peek(mark(unit.id)) !== undefined,
-        after: (unit) => { const w = source.watermark(unit.id); if (w !== undefined) marks.set(mark(unit.id), w); },
+        isDelta: (unit) => unit.id !== 'catalog' && own.peek(mark(unit.id)) !== undefined,
+        after: (unit) => { const w = source.watermark(unit.id); if (w !== undefined) own.set(mark(unit.id), w); },
       };
     },
   };
@@ -208,18 +210,19 @@ export function buildSteps(i: BuildInput): Step[] {
       const siteUrl = conn.siteUrl ?? s.jira?.siteUrl;
       const mark = (unit: string): string => `confluence:${conn.tenant}:${unit}`, keysMark = (unit: string): string => `${mark(unit)}:keys`;
       const dueMs = (c.reconcileDays ?? 7) * 86400000;
+      const own = settingsMarks(marks, 'confluence:', [c.maxPages, c.bodyFormat, c.maxTextBytes, c.labels, keys, s.git?.tracker]);
       const source = createConfluenceSource({
         client: conn.client, tenant: conn.tenant, spaces: c.spaces, ...(siteUrl !== undefined ? { siteUrl } : {}),
         ...(c.maxPages !== undefined ? { maxPages: c.maxPages } : {}), ...(c.bodyFormat !== undefined ? { bodyFormat: c.bodyFormat } : {}), ...(c.maxTextBytes !== undefined ? { maxTextBytes: c.maxTextBytes } : {}),
         ...(c.labels !== undefined ? { labels: c.labels } : {}), ...(c.overlapMinutes !== undefined ? { overlapMinutes: c.overlapMinutes } : {}),
         ...(keys !== undefined ? { projects: keys } : {}), ...(s.git?.tracker !== undefined ? { tracker: s.git.tracker } : {}),
-        since: (unit) => marks.peek(mark(unit)),
-        reconcile: (unit) => { const t = Date.parse(marks.peek(keysMark(unit)) ?? ''); return !Number.isFinite(t) || Date.now() - t >= dueMs; }, // the periodic key pass that finds deleted and moved pages
+        since: (unit) => own.peek(mark(unit)),
+        reconcile: (unit) => { const t = Date.parse(own.peek(keysMark(unit)) ?? ''); return !Number.isFinite(t) || Date.now() - t >= dueMs; }, // the periodic key pass that finds deleted and moved pages
       });
       return {
         id: 'confluence', source,
-        isDelta: (unit) => marks.peek(mark(unit.id)) !== undefined,
-        after: (unit) => { const w = source.watermark(unit.id), k = source.keyPassAt(unit.id); if (w !== undefined) marks.set(mark(unit.id), w); if (k !== undefined) marks.set(keysMark(unit.id), k); },
+        isDelta: (unit) => own.peek(mark(unit.id)) !== undefined,
+        after: (unit) => { const w = source.watermark(unit.id), k = source.keyPassAt(unit.id); if (w !== undefined) own.set(mark(unit.id), w); if (k !== undefined) own.set(keysMark(unit.id), k); },
       };
     },
   };
@@ -253,8 +256,9 @@ export function buildSteps(i: BuildInput): Step[] {
     id: 'docs',
     async prepare(): Promise<Prepared | Skipped> {
       const d = s.docs;
+      const own = settingsMarks(marks, 'docs:', [d?.maxDocs, d?.maxTextBytes, d?.textKinds, d?.lastModified, keys, s.git?.tracker], { strict: true });
       const source = createDocsSource({
-        roots: roots(d?.roots ?? s.git?.roots), discover, watermarks: marks, full, ...(deps.gitExec !== undefined ? { exec: deps.gitExec } : {}),
+        roots: roots(d?.roots ?? s.git?.roots), discover, watermarks: own, full, ...(deps.gitExec !== undefined ? { exec: deps.gitExec } : {}),
         ...(keys !== undefined ? { projects: keys } : {}), ...(s.git?.tracker !== undefined ? { tracker: s.git.tracker } : {}),
         ...(d?.maxDocs !== undefined ? { maxDocs: d.maxDocs } : {}), ...(d?.maxTextBytes !== undefined ? { maxTextBytes: d.maxTextBytes } : {}), ...(d?.textKinds !== undefined ? { textKinds: d.textKinds as never } : {}), ...(d?.lastModified !== undefined ? { lastModified: d.lastModified } : {}),
         ...(d?.files?.length ? { files: d.files.map((f) => path.resolve(i.workspaceRoot, f)), aliases: new Map(Object.entries(d.aliases ?? {}).map(([f, as]) => [path.resolve(i.workspaceRoot, f), as])) } : {}),
@@ -281,15 +285,16 @@ export function buildSteps(i: BuildInput): Step[] {
       const target = `ado:${a.org}`, t = trusted(deps, [target]), proof = t.proofs.get(target);
       if (proof === undefined) return { skipped: `the organization ${oneLine(a.org, 60)} is not trusted on this machine`, kind: 'refused', lines: [connectLine(target)] };
       const mark = (unit: string): string => `ado:${a.org}:${unit}`;
+      const own = settingsMarks(marks, 'ado:', [a.caps, a.keys]);
       const source = adoSource({
-        org: a.org, get: deps.az(proof).get, full, watermark: (unit) => marks.peek(mark(unit)),
+        org: a.org, get: deps.az(proof).get, full, watermark: (unit) => own.peek(mark(unit)),
         ...(a.projects !== undefined ? { projects: a.projects } : {}), ...(a.branchStats !== undefined ? { branchStats: a.branchStats } : {}), ...(a.definitions !== undefined ? { definitions: a.definitions } : {}),
         ...(a.caps !== undefined ? { caps: a.caps } : {}), ...(a.keys !== undefined ? { keys: keyRules(a.keys) } : {}),
       });
       return {
         id: 'ado', source,
         isDelta: (_unit, run) => (run as AdoRun | null)?.mode === 'delta',
-        after: (unit, run) => { const w = (run as AdoRun).watermark; if (w !== undefined) marks.set(mark(unit.id), w); },
+        after: (unit, run) => { const w = (run as AdoRun).watermark; if (w !== undefined) own.set(mark(unit.id), w); },
       };
     },
   };
@@ -305,8 +310,9 @@ export function buildSteps(i: BuildInput): Step[] {
       if (repos.length === 0) return { skipped: 'no repository of sources.github is trusted on this machine', kind: 'refused', lines: t.refusals.map((l) => l.replace(/^.*run: /, '')) };
       const make = deps.github;
       const mark = (unit: string): string => `github:${unit}`;
+      const own = settingsMarks(marks, 'github:', [g.since, g.tracker ?? s.git?.tracker, keys]);
       const source = githubSource({
-        repos, get: (r) => make(t.proofs.get(`github:${r}`) as SiteProof, g.tokenEnv), full, watermark: (unit) => marks.peek(mark(unit)),
+        repos, get: (r) => make(t.proofs.get(`github:${r}`) as SiteProof, g.tokenEnv), full, watermark: (unit) => own.peek(mark(unit)),
         ...(g.since !== undefined ? { since: g.since } : {}), ...(g.tracker !== undefined ? { tracker: g.tracker } : s.git?.tracker !== undefined ? { tracker: s.git.tracker } : {}),
         ...(keys !== undefined ? { projects: new Set(keys) } : {}),
         deployments: g.deployments !== false, ...(g.maxDeployments !== undefined ? { maxDeployments: g.maxDeployments } : {}),
@@ -314,7 +320,7 @@ export function buildSteps(i: BuildInput): Step[] {
       return {
         id: 'github', source, refusals: t.refusals, ...(g.since !== undefined ? { filter: 'only the pull requests updated since sources.github.since are read' } : {}),
         isDelta: (_unit, run) => (run as GithubRun | null)?.mode === 'delta',
-        after: (unit, run) => { const w = (run as GithubRun).watermark; if (w !== undefined) marks.set(mark(unit.id), w); },
+        after: (unit, run) => { const w = (run as GithubRun).watermark; if (w !== undefined) own.set(mark(unit.id), w); },
       };
     },
   };
@@ -359,15 +365,16 @@ export function buildSteps(i: BuildInput): Step[] {
       if (p === undefined) return unconfigured('sources.sharepoint');
       const target = `sharepoint:${p.tenant}`, t = trusted(deps, [target]), proof = t.proofs.get(target);
       if (proof === undefined) return { skipped: `the tenant ${oneLine(p.tenant, 60)} is not trusted for SharePoint on this machine`, kind: 'refused', lines: [connectLine(target)] };
+      const own = settingsMarks(marks, 'sharepoint', [p.maxFiles, p.maxTextBytes, s.git?.tracker, keys]);
       const source = sharepointSource({
-        tenant: p.tenant, sites: p.sites, client: deps.az(proof), full, watermark: (key) => marks.peek(key),
+        tenant: p.tenant, sites: p.sites, client: deps.az(proof), full, watermark: (key) => own.peek(key),
         ...(p.maxFiles !== undefined ? { maxFiles: p.maxFiles } : {}), ...(p.maxTextBytes !== undefined ? { maxTextBytes: p.maxTextBytes } : {}),
         ...(s.git?.tracker !== undefined ? { tracker: s.git.tracker } : {}), ...(keys !== undefined ? { projects: keys } : {}),
       });
       return {
         id: 'sharepoint', source,
         isDelta: (_unit, run) => (run as SharepointRun | null)?.mode === 'delta',
-        after: (_unit, run) => { for (const [k, v] of Object.entries((run as SharepointRun).watermarks)) marks.set(k, v); },
+        after: (_unit, run) => { for (const [k, v] of Object.entries((run as SharepointRun).watermarks)) own.set(k, v); },
       };
     },
   };

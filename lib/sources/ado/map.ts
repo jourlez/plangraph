@@ -31,7 +31,8 @@ const branchName = (ref: unknown): string | undefined => str(typeof ref === 'str
 const capText = (s: string, max: number): { text: string; cut: boolean } => { const clear = redactText(s, RUN).text; return { text: clear.slice(0, max), cut: clear.length > max }; };
 
 // ---------------------------------------------------------------- ids
-export const repoIdOf = (org: string, project: string, repo: string): string => `${SYSTEM}/${org}/${project}/${repo}`;
+// lower case, as the id the git source reads off a clone's remote: Azure DevOps names are case-insensitive, and one repository must be one row
+export const repoIdOf = (org: string, project: string, repo: string): string => `${SYSTEM}/${org}/${project}/${repo}`.toLowerCase();
 export const projectIdOf = (org: string, project: string): string => `${SYSTEM}:${org}/${project}`;
 export const pipelineIdOf = (org: string, project: string, id: number | string): string => `${SYSTEM}:${org}/${project}/pipeline/${id}`;
 export const prIdOf = (repoId: string, n: number): string => `${repoId}#${n}`;

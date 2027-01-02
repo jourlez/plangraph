@@ -70,3 +70,5 @@ down 2 pipeline github:acme/orders-api/workflow/55 Deploy [declared]
 | git cannot list or read | an error in the unit; nothing is marked gone |
 
 An unchanged clone is not read again; `--full` reads every clone.
+
+Names that differ only in letter case keep one row each, with its spelling. `find`, `trace` and `impact` answer them as one setting when a configuration file, Bicep file, C# or PowerShell code names one of them, because .NET and Windows ignore case; other platforms tell them apart.

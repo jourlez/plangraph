@@ -25,7 +25,7 @@ async function find(ctx: Ctx, args: Args<{ kind?: string[]; limit?: number }>): 
   const r = await wrap(() => run(db, text, { ...(args.values.kind?.length ? { kinds: args.values.kind } : {}), ...(limit === undefined ? {} : { limit }) }));
   if (r.hits.length === 0) { ctx.io.out(`nothing found for ${s(text, 80)}`); ctx.io.data?.({ text: s(text, 200), hits: [], truncated: false }, { next: [] }); return 1; }
   for (const h of r.hits) {
-    ctx.io.out(`${h.rank.padEnd(5)} ${h.kind} ${s(h.id)}${h.label ? ` ${s(h.label, 80)}` : ''}${h.state ? ` (${s(h.state, 30)})` : ''}${tag(h.gone)} [${h.where.map((w) => s(w, 30)).join(',')}]`);
+    ctx.io.out(`${h.rank.padEnd(5)} ${h.kind} ${s(h.id)}${h.label ? ` ${s(h.label, 80)}` : ''}${h.state ? ` (${s(h.state, 30)})` : ''}${tag(h.gone)} [${h.where.map((w) => s(w, 30)).join(',')}]${h.also ? ` also spelled ${h.also.map((i) => s(i)).join(', ')}` : ''}`);
     for (const [part, x] of Object.entries(h.excerpts ?? {})) ctx.io.out(`  ${s(part, 30)}: ${s(x, 300)}`);
   }
   if (r.truncated) ctx.io.out('... more matched: raise --limit');
@@ -45,7 +45,8 @@ async function historyIdOf(ctx: Ctx, raw: string): Promise<string | null> {
   const objects = (await import('../../lib/history/query-data.ts')).dataTargets(d, raw); // a table or procedure by name, when only one has it
   if (objects.length === 1) return objects[0] as string;
   const setting = `setting:${raw.replaceAll('__', ':')}`; // a setting is asked for by its name
-  return d.get(`SELECT id FROM ${tableOf('setting')} WHERE id = ?`, setting) ? setting : null;
+  const { settingTwins } = await import('../../lib/history/query-core.ts');
+  return settingTwins(d, setting).find((id) => d.get(`SELECT id FROM ${tableOf('setting')} WHERE id = ?`, id) !== undefined) ?? null; // .NET and Windows take any case
 }
 /** Runs a history query on the id as typed; when nothing is found, on the history id the key resolves to, saying so with one line. */
 async function resolved<T extends { found: boolean }>(ctx: Ctx, id: string, run: (id: string) => T): Promise<{ r: T; id: string; from: string | null }> {

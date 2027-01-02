@@ -4,6 +4,17 @@ This plangraph reads and writes data format 6 only (3.1.5 to 3.10 wrote 5, 3.0 t
 
 A graph written by a newer format than the tool supports is refused with `TOO_NEW` and one line, `this plangraph (X) is older than the graph (written by Y): update the plugin`. 3.1.5 raised the format to 5 because 3.1.0 had changed the history shard layout without raising it: plangraph 3.0 to 3.1.4 refuse a graph that 3.1.5 has migrated, instead of printing `WRONG_SHARD` for it. A graph that no 3.1.5 command has touched still reads wrongly in 3.0 (that binary cannot be changed); run any command with 3.1.5 first.
 
+## 4.8.2
+
+The data format stays 6; nothing is migrated.
+
+Run once after updating:
+
+1. With Azure DevOps repositories whose organization, project or repository name has capitals: `plangraph ingest source ado`. The lower-case rows are written and the rows with capitals are marked gone. Then `plangraph ingest source jira --full` if Jira issues link pull requests. A disabled repository is not read, so its pull requests keep their old ids.
+2. `plangraph ingest source docs` once. It reads every clone again, so a `docs` setting changed before the update is applied.
+
+For `jira`, `confluence`, `ado`, `github` and `sharepoint`, a setting changed *before* this update is not noticed: run `plangraph ingest source SRC --full` once if you did.
+
 ## 4.8.0
 
 The data format stays 6; nothing is migrated.
