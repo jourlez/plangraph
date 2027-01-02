@@ -137,6 +137,11 @@ const sleepMs = (ms: number): string => Atomics.wait(new Int32Array(new SharedAr
 // it is older than staleMs and its pid is dead (the only remaining unguarded window, and only after a crash mid-steal).
 // Every loop iteration counts against `retries`. `onStealDecision` is TEST ONLY: called after the dead-owner decision and before the
 // rename, to interleave a competing owner.
+/**
+ * Windows: a file that was just deleted stays "delete pending" until the last handle closes, and creating it again then fails with EPERM (or EACCES, EBUSY), not EEXIST.
+ * That is contention, not a verdict: both exclusive creates (the lock and the steal guard) retry it, and throw it unchanged when the retries run out.
+ */
+const createRefusedOnWindows = (code: string | undefined, platform: string): boolean => platform === 'win32' && (code === 'EPERM' || code === 'EACCES' || code === 'EBUSY');
 const pidAlive = (pid: unknown): boolean => {
   if (!Number.isInteger(pid) || (pid as number) <= 0) return false; // Number.isInteger is the check
   try { process.kill(pid as number, 0); return true; } catch (e) { return (e as Coded).code === 'EPERM'; } // whatever was thrown: its fields are read as before
@@ -152,11 +157,13 @@ const readLock = (lockPath: string): RawLock | null => {
 export function lockHeld(lockPath: string): boolean {
   try { return fs.lstatSync(lockPath).isFile() && pidAlive(readLock(lockPath)?.pid); } catch { return false; }
 }
-// Returns true when the stale lock was removed (retry the create now), false when the caller should wait and retry.
-function stealStale(lockPath: string, staleMs: number, onStealDecision?: () => void): boolean {
+// Returns true when the stale lock was removed (retry the create now), false when the caller should wait and retry, and the error itself when Windows refused the guard
+// create: the caller waits and retries too, and throws that error, not "locked", once its retries are spent.
+function stealStale(lockPath: string, staleMs: number, open: typeof fs.openSync, platform: string, onStealDecision?: () => void): boolean | Coded {
   const guard = `${lockPath}.steal`; let gfd: number;
-  try { gfd = fs.openSync(guard, 'wx'); fs.writeSync(gfd, JSON.stringify({ pid: process.pid })); }
+  try { gfd = open(guard, 'wx'); fs.writeSync(gfd, JSON.stringify({ pid: process.pid })); }
   catch (e) {
+    if (createRefusedOnWindows((e as Coded).code, platform)) return e as Coded;
     if ((e as Coded).code !== 'EEXIST') throw e; // whatever was thrown: its fields are read as before
     try { const gst = fs.lstatSync(guard); if (Date.now() - gst.mtimeMs > staleMs && !pidAlive(readLock(guard)?.pid)) fs.rmSync(guard, { force: true }); } catch { /* gone */ }
     return false;
@@ -199,19 +206,20 @@ export function acquireLock(lockPath: string, { retries = 100, waitMs = 20, stal
     try { const fd = open(lockPath, 'wx'); fs.writeSync(fd, JSON.stringify({ pid: process.pid, token })); fs.closeSync(fd); break; }
     catch (e) {
       const code = (e as Coded).code;
-      // Windows: a lock file the previous owner has just deleted stays "delete pending" until the last handle closes, and creating it then fails with EPERM (or EACCES, EBUSY), not EEXIST.
-      // That is contention, so it is retried like a held lock; when the budget runs out the original error is thrown, so a real permission problem is still reported as itself.
-      if (platform === 'win32' && (code === 'EPERM' || code === 'EACCES' || code === 'EBUSY')) { if (i >= retries) throw e; sleepMs(waitMs); continue; }
+      if (createRefusedOnWindows(code, platform)) { if (i >= retries) throw e; sleepMs(waitMs); continue; }
       if (code !== 'EEXIST') throw e; // whatever was thrown: its fields are read as before
       let st: fs.Stats | null; try { st = fs.lstatSync(lockPath); } catch (e2) { if ((e2 as Coded).code !== 'ENOENT') throw e2; st = null; } // whatever was thrown: its fields are read as before
       if (st?.isSymbolicLink()) throw Object.assign(new Error(`lock path is a symlink: ${path.basename(lockPath)}`), { code: 'SYMLINK' });
       const owner = st ? readLock(lockPath) : null;
       const locked = () => new Error(`could not take lock ${path.basename(lockPath)}: locked${owner && owner.pid ? ` by pid ${owner.pid}` : ''}`); // the file name only, never a path
       if (!st) { if (i >= retries) throw locked(); continue; } // vanished: try again, but never forever
+      let refused: Coded | undefined;
       if (Date.now() - st.mtimeMs > staleMs && !(owner && pidAlive(owner.pid))) {
-        if (stealStale(lockPath, staleMs, onStealDecision)) continue;
+        const stolen = stealStale(lockPath, staleMs, open, platform, onStealDecision);
+        if (stolen === true) continue;
+        if (stolen !== false) refused = stolen;
       }
-      if (i >= retries) throw locked();
+      if (i >= retries) throw refused ?? locked();
       sleepMs(waitMs);
     }
   }

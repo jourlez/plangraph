@@ -14,6 +14,7 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 - `impact` on a database object counts one as one: "1 database object", "1 repository", "1 more repository reaches it".
 - The pages of the git, Azure DevOps, Azure, Entra, Jira, SharePoint, catalog and symbols sources were checked against the code: settings, permissions, limits and errors are listed, and wrong statements are corrected (among them: the git and docs sources read nothing when the refs and options did not change; a changed `docs` setting needs `--full`; the history source uses the Jira query of the connected alias; a symbol id is at most 1,000 characters).
+- Windows: taking over a stale lock no longer fails with `EPERM` when another process is deleting the guard file at the same moment. The guard create is retried like the lock itself, and a permission problem that stays is still reported as itself.
 
 ## [4.8.0] - 2027-01-01
 

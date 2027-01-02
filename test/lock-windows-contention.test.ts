@@ -46,3 +46,41 @@ test('a held lock is still reported as held, and released locks can be taken aga
   a[Symbol.dispose]();
   acquireLock(p)[Symbol.dispose]();
 });
+
+// A stale lock is taken over under a guard file, `<lock>.steal`. Another contender may be deleting the guard at the moment it is created, which is the same
+// "delete pending" refusal as for the lock itself.
+const DEAD_PID = 2 ** 22 + 12345; // a pid that does not exist
+const staleLock = (): string => {
+  const p = lockPath();
+  fs.writeFileSync(p, JSON.stringify({ pid: DEAD_PID, token: 'dead' }));
+  fs.utimesSync(p, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+  return p;
+};
+/** An open that refuses the guard create `times` times with `code`; every other create goes through. */
+const guardRefused = (code: string, times: number, calls: { guard: number }): typeof fs.openSync =>
+  ((file: string, flags: string) => { if (file.endsWith('.steal') && ++calls.guard <= times) return denied(code)(); return fs.openSync(file, flags); }) as typeof fs.openSync;
+const opts = { retries: 5, waitMs: 1, staleMs: 10 };
+
+for (const code of ['EPERM', 'EACCES', 'EBUSY']) {
+  test(`on Windows a ${code} while creating the steal guard is retried and the stale lock is taken over`, () => {
+    const p = staleLock(), calls = { guard: 0 };
+    const held = acquireLock(p, { ...opts, open: guardRefused(code, 1, calls), platform: 'win32' });
+    assert.equal(calls.guard, 2);
+    assert.equal(JSON.parse(fs.readFileSync(p, 'utf8')).pid, process.pid);
+    held[Symbol.dispose]();
+    assert.deepEqual(fs.readdirSync(path.dirname(p)), []);
+  });
+}
+
+test('on Windows a permission error on the steal guard that never clears is thrown as itself after the retries', () => {
+  const p = staleLock(), calls = { guard: 0 };
+  assert.throws(() => acquireLock(p, { ...opts, open: guardRefused('EPERM', Infinity, calls), platform: 'win32' }), (e: NodeJS.ErrnoException) => e.code === 'EPERM');
+  assert.equal(calls.guard, 6, 'one try and five retries');
+  assert.equal(JSON.parse(fs.readFileSync(p, 'utf8')).token, 'dead', 'the lock is left alone');
+});
+
+test('on other platforms EPERM on the steal guard is thrown at once', () => {
+  const p = staleLock(), calls = { guard: 0 };
+  assert.throws(() => acquireLock(p, { ...opts, open: guardRefused('EPERM', Infinity, calls), platform: 'linux' }), (e: NodeJS.ErrnoException) => e.code === 'EPERM');
+  assert.equal(calls.guard, 1);
+});
