@@ -44,6 +44,41 @@ A password or key is removed before a row is stored: the value becomes `[secret 
 
 A value identified in one place is also removed where it is only repeated: within a load, later in the same run, and across the whole graph by `maintain scrub`. This is done for values that cannot be a word or a name (mixed case with digits, a symbol, a long token, or a word followed by digits). The removed values are held in memory only. When the source is read again, a removed value that stands without its context stays removed, because the stored marker is kept where only such a value differs. Ordinary words in that place are an edit and are stored; an edit that itself looks like a password keeps the marker, since nothing of the removed value is kept to tell them apart.
 
+The rule name in the marker and in `maintain scrub` output says what was found:
+
+| Rule | What it matches |
+|---|---|
+| `private key` | a PEM private key block |
+| `storage or bus key` | `AccountKey`, `SharedAccessKey`, `PrimaryKey`, `SecondaryKey` values |
+| `shared access signature` | the `sig=` value of a signed address |
+| `key in web address` | `code=`, `token=`, `key=` and similar parameters with a long random value |
+| `connection password` | `password=` or `pwd=` in a connection string or settings line |
+| `address password` | the password in `scheme://user:password@host` |
+| `authorization header` | a `Bearer`, `Basic` or `token` value of an `Authorization` header |
+| `json web token` | a three-part JWT |
+| `github token`, `gitlab token`, `slack token`, `atlassian token`, `azure devops token`, `entra client secret`, `cloud access key`, `google api key`, `payment key`, `mail api key`, `ai api key`, `package token` | the issuer's documented token format |
+| `password in a table` | a value under a password, key, secret or token column of a markdown table |
+| `password on a command line` | the value of `--password`, `--token`, `--secret`, `-p` with a user, and the like |
+| `password typed by a script` | what a test script types into a password field |
+| `password in a literal` | `password: "..."` in code |
+| `user and password pair` | a user and password written as two code spans with a slash |
+| `password or key` | a strong value after a word such as `password` or `api key` |
+
+Example: a stored document line `password=...` that was put there by an older version:
+
+```text
+$ plangraph check
+error: SECRET_IN_HISTORY history/doc/github_acme_orders-api~5f5219b8/1.jsonl:1: a row holds a password or key: run plangraph maintain scrub (then --write), and rotate the value
+$ plangraph maintain scrub
+scrub: 1 secret(s) in 1 file(s); nothing written (--write removes them)
+connection password: doc github/acme/orders-api:CLAUDE.md
+$ plangraph maintain scrub --write
+scrub: 1 secret(s) removed from 1 file(s); index rebuilt. Rotate the real ones: they are still readable at their source
+connection password: doc github/acme/orders-api:CLAUDE.md
+$ plangraph maintain scrub
+scrub: no secret in the history tier or the caches
+```
+
 Not caught: a password that is a plain word wherever nothing says so; one written in prose or as an unnamed argument of a function call; a value glued to other letters; a repeat that arrives in a later run than the words that identified it, or in text that also changed; an image or a file whose text is not read; ids and paths. Removing a value from the graph does not undo that it is readable at its source: rotate it there.
 
 `plangraph check` reports a row that still holds one (`SECRET_IN_HISTORY`). `plangraph maintain scrub` lists what it finds by rule and row, never the value; `--write` replaces it in the history tier and the caches (files of any size) and builds a new index; a pull request text that was cut stays listed as cut. When `check` has more to say than fits above its summary, it prints a count and `-v` lists all. The plan tier is only reported. Copies made earlier (archives, backups) keep the value: delete them.

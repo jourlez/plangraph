@@ -80,6 +80,8 @@ An app whose history could not be read, or that could not be read at all, is lis
 
 ### impact
 
+The id of an API operation (`<spec key>#<METHOD> <path>`) is matched exactly, including case (`impact` does not fold it): copy it from `find`, which matches its text without case.
+
 `impact --file PATH` (instead of an id) reads the history index only: the tickets whose commits changed that exact path (from the `paths` of `commit_ref` rows; the commit's `work_items`, else its `references` edges), most commits first, 20 lines (100 with `-v`), each with the weakest confidence class of its commit links, plus the plan tasks whose `files` list the path. `ticket` prints a `files:` line (distinct paths, most touched) from the commits already linked to it. Paths exist only after `ingest source git` recorded file lists; otherwise the lines say so. Each ticket line also carries its plan task, owner, status and the requirements it satisfies when a plan ticket tracks it. `trace` and `impact` take a plan key (`sp:SLUG/N`, through its tracked_by xref) or a bare tracker key too, and print `resolved X -> jira:KEY`. Nothing is stored and the index is unchanged.
 
 Where a change to one id reaches (`downstream`) and what feeds it (`upstream`); `side` defaults to both. A hop is an edge of a flow type, or a field that names a repo:
@@ -177,6 +179,31 @@ The counts of the first line are exact. The second line names the people with th
 `mentions` edges are `inferred` and are rebuilt at the end of every `ingest source` run. A name with a separator, digit or inner capital matches in prose; a plain word (`web`) only inside code marks; a name two repositories share links nothing; a resource is linked only by a distinctive name and only when it is an app, slot, database, server, workflow, job, vault, storage or database account, or bus namespace.
 
 **Settings.** `ingest source settings` (`sources.settings`) stores setting names, never values, with `declares` and `reads` edges from the repository. `find`, `trace` and `impact` take a name (`trace Smtp:Host`). The trace of a repository leaves these edges out unless asked (`trace <repo> --type declares`). Declared by: `appsettings*.json`, `local.settings.json`, `launchSettings.json`, `.env.example` (`.sample`, `.template`), compose `environment:` blocks, Dockerfile `ENV`, Bicep `appSettings`, container `env` and `appsettings` configs. Read by: C#, JavaScript, TypeScript, Python, Go, Java, Rust and PowerShell calls that name the setting in a literal. Every answer about a setting says what is not covered: live app and slot settings, Key Vault, App Configuration, settings kept in a database, pipeline variables and `.env` files. "Declared and never read" or "read and never declared" is a candidate, not a fact: a section bound to a class, a name built at run time and another language are not seen.
+
+### Examples
+
+A synthetic workspace: `shop-db` (a database project), `orders-api` (an ASP.NET service), `web-portal` and `reports-job`, ingested with `git`, `docs`, `settings`, `openapi`, `sql` and `github`.
+
+A repository, with its watch-outs first:
+
+```text
+$ plangraph impact github/acme/orders-api
+github/acme/orders-api: 6 nodes
+watch-outs (3 of 3):
+<untrusted src="watch-outs" n="2447ce9e" len="273">
+- orders-api CLAUDE.md [Known landmines]: Gotcha: closing an order twice sends two mails.
+- orders-api CLAUDE.md [Known landmines]: Never rename a procedure parameter: callers bind by name.
+- web-portal README.md [Warnings]: `orders-api` caches the order list for a minute.
+</untrusted>
+down 1 resource github:acme/orders-api/production orders-api/Production [deterministic]
+down 1 pipeline github:acme/orders-api/workflow/55 Deploy [declared]
+up   1 commit_ref github/acme/orders-api@187cc26e6c1c179fb515ebb1f649a136a3ee7b1d ACME-1 first version [declared]
+up   1 data_object github/acme/shop-db:Shop.sqlproj#dbo.orders dbo.Orders [inferred]
+up   1 data_object github/acme/shop-db:Shop.sqlproj#dbo.usp_closeorder dbo.usp_CloseOrder [inferred]
+up   2 ? jira:ACME-1 [declared]
+```
+
+More worked answers: a database object ([sources/SQL.md](sources/SQL.md#example)), who calls an endpoint ([sources/OPENAPI.md](sources/OPENAPI.md#example)), a setting name ([sources/SETTINGS.md](sources/SETTINGS.md#example)), deployments ([sources/GITHUB.md](sources/GITHUB.md#example)) and removed secrets ([HISTORY.md](HISTORY.md#secrets)).
 
 ## 4. Cost
 

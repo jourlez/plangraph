@@ -4,7 +4,7 @@
 
 plangraph is a Claude Code plugin that keeps a project's plan as a small graph in git: requirements, decisions, tasks and tickets, people, repositories and history, as one small text file per node. It takes over an existing repository (`plangraph setup takeover`) or starts from one plan document, answers plan questions with one local command that prints a few lines ("can this start?", "who owns this?", "what breaks if it moves to Ben?"), generates documents from the graph, and checks every answer against two exact rules (a handoff rule and a capacity rule). It never calls a model and never writes to Jira, GitHub or Confluence.
 
-Status: 4.8.0: nineteen commands, ten read-only MCP tools, five approval tools, five skills, spec traceability (`ingest trace`) and document reconciliation: registers, decisions-made lists, errata, rules, requirement history and reviewer verdicts (`ingest registers|errata|rules|history-reqs`, `record verdict`, `status --verdicts`). Evidence is a citation check, and verdicts come from reviewers outside the tool. What was verified, and what was not, is listed in [docs/LAUNCH.md](docs/LAUNCH.md) and in [Known limits](#known-limits-and-roadmap). No token or accuracy benefit has been measured (see [Measured results](#measured-results)); nothing here claims one.
+Status: 4.8.1: nineteen commands, ten read-only MCP tools, five approval tools, five skills, spec traceability (`ingest trace`) and document reconciliation: registers, decisions-made lists, errata, rules, requirement history and reviewer verdicts (`ingest registers|errata|rules|history-reqs`, `record verdict`, `status --verdicts`). Evidence is a citation check, and verdicts come from reviewers outside the tool. What was verified, and what was not, is listed in [docs/LAUNCH.md](docs/LAUNCH.md) and in [Known limits](#known-limits-and-roadmap). No token or accuracy benefit has been measured (see [Measured results](#measured-results)); nothing here claims one.
 
 ## Contents
 
@@ -409,6 +409,8 @@ What the session hook does when `card` is `auto`: if the project has a plangraph
 
 ## Commands
 
+Commands and options used less often are in [docs/COMMANDS.md](docs/COMMANDS.md).
+
 `plangraph` prints the smallest useful answer: counts first, lists capped (`-v` shows more), one line for a yes or no. `--json` prints one versioned envelope (`{"v":2,"cmd","ok","exit","data","fresh","next"}`) on any command. There are nineteen commands, each defined once in the registry; the CLI, the MCP server and the skills are adapters over it. `plangraph explain` lists them and `plangraph explain COMMAND` shows one (one to three words, for example `explain flow done`). Global options: `--json`, `-v`, `--dir DIR`, `--if-present`.
 
 "Writes" is the registry's class: **none** (read-only), **index** (`plangraph.sqlite` only; run `plangraph maintain export` to keep it), **text** (files in the graph directory), **file** (an output file you name, `CARD.md`, the cache or a hook script). The risk is `read`, `write` or `destructive`. Every row below is one registered command; modifiers are flags, not new commands.
@@ -583,6 +585,8 @@ Every skill pre-approves only read-only `plangraph` commands. The one exception 
 | `report` | a status for a client or sprint review, a per-owner update, the roadmap or decisions published, a mirror refreshed | `status`, `forecast`, `check`, `docs check`, `docs build`, `docs report`, `docs export`; proposes a Confluence, Google Docs, Notion, Claude Docs, Artifact or Slack-draft publication | nothing is sent or published without a yes; only generated files and `report.*` are written |
 
 ## Configuration
+
+All pages are listed in [docs/README.md](docs/README.md); every `config.json` key is in [docs/CONFIGURATION.md](docs/CONFIGURATION.md) and every check code in [docs/CHECK-CODES.md](docs/CHECK-CODES.md).
 
 ### `config.json` (in the graph directory, committed)
 
@@ -859,6 +863,8 @@ Node 26.0 or newer runs the TypeScript and JavaScript sources directly (type str
 | `npm run mutate` | Mutation run; every listed mutant must be killed |
 
 ## Contributing
+
+How to add a source, a history kind, an answer, a secret rule or a check code: [docs/EXTENDING.md](docs/EXTENDING.md).
 
 Issues and pull requests on GitHub. Start with [CONTRIBUTING.md](CONTRIBUTING.md) (setup, the checks a change must pass, and the rule that every behavior change starts with a failing test) and [docs/REUSE.md](docs/REUSE.md) (what is deliberately not built). Participation follows [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 

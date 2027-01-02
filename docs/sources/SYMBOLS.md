@@ -71,9 +71,28 @@ Questions this answers: `find OrderService` (by name, symbol text or documentati
 ## Limits
 
 - Index file: 256 MiB. Larger indexes are skipped with an open item (index one solution, not the monorepo). A 56 MiB TypeScript index reads in about 0.25 s here.
-- Per index: 1,000,000 documents, 200,000 symbol records per document, 64 relationships per symbol, 2,048 bytes per symbol string, 1 KiB of documentation per symbol. Records over a cap are dropped and counted in an open item.
+- Per index: 1,000,000 documents, 200,000 symbol records per document and 2,048 bytes per symbol string; what is over these is dropped and counted in an open item. Only the first 64 relationships of a symbol and the first 1 KiB of its documentation are read (300 characters are stored, 20 `implements` entries), without a count.
 - A damaged, truncated or non-SCIP file changes nothing: it is an open item (class `gap`) and the rows of the last good read stay.
-- Ids are at most 1,024 characters: a symbol whose id would be longer is dropped.
+- Ids are at most 1,000 characters: a symbol whose id would be longer is dropped (and counted).
+
+## Permissions, errors and an example
+
+Read access to the index files, and `git` to name the clone an index lies in; no network, no credential, no trust decision.
+
+| What you see | What to do |
+|---|---|
+| `gap` `The SCIP index file does not exist or cannot be read` | correct `sources.symbols.indexes` or run the indexer again |
+| `gap` `Not a readable SCIP index` or `holds no SCIP documents` | the file is truncated, empty or not SCIP: produce it again; the rows of the last good read stay |
+| `limit` over the size or symbol cap | index one project, or raise `max_symbols` |
+| `unverified` `symbol strings did not follow the SCIP symbol grammar` | those symbols were ignored; report it to the indexer |
+
+A row of a synthetic C# index (shortened):
+
+```json
+{"kind":"symbol","id":"local/orders:obj/index.scip#scip-dotnet nuget . . Acme/OrderService#","index":"local/orders:obj/index.scip","repo":"local/orders",
+ "symbol":"scip-dotnet nuget . . Acme/OrderService#","name":"OrderService","symbol_kind":"type","file":"src/Orders/OrderService.cs","language":"C#",
+ "implements":["scip-dotnet nuget . . Acme/IOrderService#","System.Runtime:System/IDisposable#"]}
+```
 
 ## Not done
 

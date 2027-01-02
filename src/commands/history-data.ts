@@ -25,12 +25,14 @@ function wrapped(head: string, names: readonly string[], cap: number): string[] 
   return lines;
 }
 
+const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+
 function textOf(u: DataUsage, long: boolean): string[] {
-  const out = [`${ident(u.name, 200)} (${u.kind})${u.gone ? ` [gone ${s(u.gone, 20)}]` : ''}: used directly by ${u.objects.length} database objects and ${u.repositories.length} repositories${u.through.length ? `; ${u.through.length} more repositories reach it through those objects` : ''}${u.truncated ? ' [clipped]' : ''}`];
+  const out = [`${ident(u.name, 200)} (${u.kind})${u.gone ? ` [gone ${s(u.gone, 20)}]` : ''}: used directly by ${count(u.objects.length, 'database object', 'database objects')} and ${count(u.repositories.length, 'repository', 'repositories')}${u.through.length ? `; ${count(u.through.length, 'more repository reaches', 'more repositories reach')} it through those objects` : ''}${u.truncated ? ' [clipped]' : ''}`];
   out.push(`database ${s(u.database, 200)}; users per way: ${Object.entries(u.counts).filter(([, n]) => n > 0).map(([k, n]) => `${k} ${n}`).join(', ') || 'none'}`);
   const repos = long ? u.repositories : u.repositories.slice(0, REPOS);
   for (const r of repos) out.push(`repository ${ident(r.name, 80)}: ${r.accesses.join(', ')} (${r.files.slice(0, long ? r.files.length : FILES).map((f) => s(f, 100)).join(', ')}${!long && r.files.length > FILES ? ', ...' : ''})`);
-  if (u.repositories.length > repos.length) out.push(`... ${u.repositories.length - repos.length} more repositories (use -v)`);
+  if (u.repositories.length > repos.length) out.push(`... ${count(u.repositories.length - repos.length, 'more repository', 'more repositories')} (use -v)`);
   if (u.through.length) out.push(...wrapped('through objects', u.through.map((t) => `${ident(t.name, 80)} (${t.objects.slice(0, 3).map((n) => ident(n, 120)).join(', ')}${t.objects.length > 3 ? `, +${t.objects.length - 3}` : ''})`), long ? u.through.length : REPOS));
   const named = (x: DataUser): string => ident(x.name, 200);
   for (const [access, word] of GROUPS) {

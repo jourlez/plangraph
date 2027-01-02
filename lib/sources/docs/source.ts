@@ -2,7 +2,7 @@
 // runbooks) from the object store of the default branch, through the injected GitExec, and writes
 //   doc   one row per markdown file: kind, title, headings, size, last change, ticket keys and repositories it names, capped text, hash of the full content
 //   edge  doc -> work item `documents` (a ticket key written in the text)
-// Read-only. A secret file (.env, keys, certificates) is never read. Secret-looking text is reported as an open item and stored as is (scanning is advisory).
+// Read-only. A secret file (.env, keys, certificates) is never read. A secret found in a text is removed before the text is hashed, cut or stored, and reported as an open item.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { HISTORY_VERSION, MAX_ROW_BYTES } from '../../history/kinds.ts';

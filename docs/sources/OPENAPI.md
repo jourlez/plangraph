@@ -20,7 +20,7 @@ Read-only adapter behind the source port (`lib/sources/port.ts`). It reads API c
 | `max_scan_files` | integer | 3000 | code files read per repository when scanning; a repository with more is named in an open item |
 | `aspnet_routes` | list of `{provider, strip_prefix}` (at most 20) | none (off) | read the routes of these repositories from their C# files (see "ASP.NET routes") |
 
-A source with no `openapi` key is not configured: `ingest source all` skips it.
+A source with no `openapi` key is not configured: `ingest source all` skips it. **Permissions**: none beyond reading the named files and the local clones; no network is used.
 
 ## Who calls an endpoint
 
@@ -39,6 +39,35 @@ A source with no `openapi` key is not configured: `ingest source all` skips it.
 ### ASP.NET routes
 
 `aspnet_routes` is for an API that commits no document. The reader takes the C# text of the provider's default branch and reads: `[Route]`, `[HttpGet]` and the other verb attributes of controllers (also inherited from a base class), templates built from string constants, `+`, `nameof` and interpolation, `[controller]`, `[action]` (without `Async`) and `[area]`, and direct `app.MapGet("...")` calls, also through a `MapGroup` kept in a variable of the same file. A parameter is written `{name}`: constraints, defaults, `?` and `*` are left out. Nothing is compiled or run. A route it cannot work out is counted in an open item and left out. Not read: conventional routing, route conventions that add a prefix, `UsePathBase`, groups passed to another method, `AcceptVerbs`, test projects. The rows have the spec key `<repo id>:aspnet-routes`; an operation that a configured document of the same provider already names is left to the document, and switching the reader off marks its rows gone.
+
+### Example
+
+`orders-api` declares its routes in C#, `web-portal` calls `'/orders/list'`:
+
+```text
+$ plangraph find /orders/list
+label api_operation github/acme/orders-api:aspnet-routes#GET /api/Orders/list /api/Orders/list [label,path]
+  path: /api/Orders/list
+
+$ plangraph impact "github/acme/orders-api:aspnet-routes#GET /api/Orders/list"
+github/acme/orders-api:aspnet-routes#GET /api/Orders/list: 1 nodes
+watch-outs (1 of 1):
+<untrusted src="watch-outs" n="f26d1a91" len="83">
+- web-portal README.md [Warnings]: `orders-api` caches the order list for a minute.
+</untrusted>
+down 1 repo github/acme/web-portal web-portal [inferred]
+```
+
+The operation id is case-sensitive: copy it from `find`.
+
+### Errors and what to do
+
+| You see | Do this |
+|---|---|
+| an open item about a skipped document (YAML, missing, a link, over 32 MiB) | give a JSON document, or use `aspnet_routes` |
+| an open item about a `provider` that is no clone under the roots | name the repository as it is cloned, or add its root |
+| `nothing found for ...` (exit 1) | take the id from `find`; run `plangraph ingest source openapi` |
+| no caller where you expect one | the path needs two fixed segments and must be one literal; see "Route literal" below |
 
 ## Contract formats
 

@@ -8,13 +8,55 @@ const ado = adoSource({ org: 'ORG', get: azRunner(proof, deps).get, projects: ['
 for (const unit of await ado.plan(ctx)) { const run = await ado.load(unit, sink, ctx); /* run.watermark, run.openItems, run.errors */ }
 ```
 
+## Settings
+
+```json
+{
+  "sources": {
+    "ado": {
+      "org": "acme-org",
+      "projects": ["Platform"],
+      "caps": { "recent_runs": 100 },
+      "keys": { "ignore": ["UTF", "SHA", "CVE"] }
+    }
+  }
+}
+```
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `ado.org` | text (letters, digits, hyphens, at most 50) | required | the organization |
+| `ado.projects` | list of project names, as the organization spells them | every project the login can list | only these are read |
+| `ado.branch_stats` | boolean | `true` | read the branch statistics of each repository (one request each) |
+| `ado.definitions` | boolean | `true` | read the YAML text of each pipeline (one request each) |
+| `ado.caps.threads` | integer, 1 to 100 times the default | 100 | threads kept per pull request |
+| `ado.caps.comments_per_thread` | integer, same range rule | 100 | comments kept per thread |
+| `ado.caps.comment_chars` | integer, same range rule | 4000 | characters kept per comment |
+| `ado.caps.commits_per_pr` | integer, same range rule | 500 | commit ids kept per pull request |
+| `ado.caps.recent_runs` | integer, same range rule | 50 | runs listed on the pipeline row |
+| `ado.caps.definition_bytes` | integer, same range rule | 262144 | characters of pipeline YAML kept |
+| `ado.caps.description_chars` | integer, same range rule | 100000 | characters of a pull request description kept |
+| `ado.keys.pattern` | regular expression | `\b[A-Z][A-Z0-9]+-\d+\b` | what a ticket key looks like in branch names, titles, descriptions and commit messages |
+| `ado.keys.tracker` | text | `jira` | the tracker of those keys |
+| `ado.keys.ignore` | list of prefixes | `UTF`, `ISO`, `SHA`, `CVE`, `RFC`, `TLS`, `SSL`, `AES`, `MD`, `HTTP`, `NET`, `PEP` | prefixes that are never keys. A list you give replaces this one |
+
+## Permissions and consent
+
+```text
+az login
+plangraph setup connect ado --org acme-org
+plangraph ingest source ado
+```
+
+The signed-in Azure CLI account needs read access to the projects: code (repositories, pull requests, policies) and build (pipelines and builds). The organization must be trusted on this machine (`ado:acme-org`); without that the step is skipped as refused and no token is asked for (docs/AZURE.md).
+
 ## Units
 
 | Unit id | What a load writes |
 |---|---|
 | `project:NAME` | the `project` row, every `repo` row of the project (with branch statistics, branch policies and pipeline ids), every `pipeline` row (with YAML text and run summaries), one `pipeline_run` row per finished build of the last 90 days |
 | `prs:NAME/REPO` | every `pull_request` row of the repository and the `edge` rows of those pull requests |
-| `denied:ORG` | no rows: `plan` returns it when the project list itself answered 401 or 403, and its load is one `access` open item |
+| `denied:ORG` | no rows: `plan` returns it when the project list could not be read (401 or 403, and also any other failure such as a network error), and its load is one `access` open item |
 
 A disabled repository has no `prs:` unit (its pull request endpoints answer 404); its `repo` row carries `disabled: true`.
 
@@ -32,6 +74,8 @@ A repository without a branch (the list gives it no `defaultBranch`: nobody has 
 | pipeline_run | `azure-devops:ORG/PROJECT/run/BUILD_ID` |
 | pull_request | `<repo id>#<number>` |
 | edge | `<type>\|<from>\|<to>` |
+
+The ids keep the spelling of `ado.org` and of the project and repository names. The git source writes repository ids in lower case, so for a repository whose names have capitals the rows of the two sources have different ids.
 
 ## What is read (api-version 7.1, all GET)
 
@@ -56,9 +100,41 @@ Never requested: variable groups, service connections, secure files, tokens (`li
 - **pipeline_run**: one row per finished build the builds list returned: `pipeline`, `project`, `org`, `build` (the build id), `number`, `result`, `started`, `finished`, `commit` (`sourceVersion`, when it is a commit hash), `branch`, `reason`, `requested_for` (a person id from `ctx.person`). A build the paged list returns twice is one row and counts once in the totals. The rows are what a deployment record is matched against (`docs/QUERY.md`, "Deployments of an app"), so they are written with `complete: false` and never marked gone: a run that has left the 90 days, or the last 50 of its pipeline, is still a fact. Classic releases are not read (their API is on another host, which the client does not contact); a deployment made by one names the build it deployed, and that build is matched.
 - **pull_request**: `state` is the raw status (`active`, `completed`, `abandoned`); `author` and each reviewer are person ids from `ctx.person` (group reviewers are skipped); `source_branch`/`target_branch` without `refs/heads/`; `closed`; `threads` (system comments and deleted ones dropped); `comment_count` counts every real comment even when `threads` is capped; `commit_shas`; `merge_commit`. `x['ado.comment_text_truncated']` and `x['ado.description_truncated']` mark a text cut at its cap. `x["ado.is_draft"]`, `x["ado.merge_status"]`, `x["ado.threads_truncated"]`, `x["ado.commits_truncated"]` appear when true or known. Caps (`AdoOptions.caps`): 100 threads, 100 comments a thread, 4,000 characters a comment, 500 commits. What is cut from the stored pull requests of a repository (threads left out for the size of a history file or past the cap, comments, comment text, commits, description) is one `limit` open item, `pr-cuts:<repo id>`, that names the pull requests (30 of a kind, then a count). It is read from the stored rows, so a delta run still names the older ones.
 - **edge** (type `references`, `confidence_history` empty: the link pass owns it):
-  - pull request to work item. A link the source states (the `workitems` endpoint, or `workItemRefs` on the pull request) is `deterministic` with evidence `pr_link`; a key found only in the source branch (`branch_name`), the title or description (`name_match`) or a commit message of the pull request (`commit_key`) is `inferred`. A key found in the text of a linked work item adds evidence to the same edge. Azure Boards ids are `azure-boards:N`; tracker keys are `jira:KEY` (`keys.tracker` and `keys.pattern` change this).
+  - pull request to work item. A link the source states (the `workitems` endpoint, or `workItemRefs` on the pull request) is `deterministic` with evidence `pr_link`; a key found only in the source branch (`branch_name`), the title or description (`name_match`) or a commit message of the pull request (`commit_key`) is `inferred`. A work item named by a link and also in the text keeps both kinds of evidence on one edge. Only the id of a linked work item is read, not its text. Azure Boards ids are `azure-boards:N`; tracker keys are `jira:KEY` (`keys.tracker` and `keys.pattern` change this).
   - pull request to commit: every commit of the pull request, `deterministic`, evidence `pr_link`. The `commit_ref` row itself comes from the git source and may not exist (the edge then points at a commit that is not stored).
 - Branch policies are attributes of the repo row, not edges: no edge type fits a policy.
+
+Secrets found in pipeline YAML, comments and descriptions are removed before the text is cut and stored (docs/HISTORY.md, Secrets).
+
+## Limits
+
+| Limit | What happens past it |
+|---|---|
+| the builds of the last 90 days, 100 pages of 1000 per project | the load of the project names an error: no `runs` on its pipeline rows, no `pipeline_run` rows, nothing marked gone |
+| the caps above | text or lists are cut; cuts to pull requests are one `limit` open item, `pr-cuts:<repo id>` |
+| an answer larger than 256 MiB | a `limit` open item; the rows that need the answer are left out, nothing is marked gone, no watermark passes a pull request list that was too large |
+| 4 units, 12 requests and 6 pull requests at a time; 120 s per request; 429 retried with `Retry-After` (at most 4 times, a wait over 120 s stops) | a request that still fails is in `errors` |
+| a history file of one month is full | the sink trims the largest rows; `pr-cuts` names pull requests left without threads |
+
+## Errors and what to do
+
+| What you see | What to do |
+|---|---|
+| `plangraph setup connect ado --org ...` in a refused step | the organization is not trusted: run that command |
+| `access` open item (`Read access to ... of the project`) | give the signed-in account that access, or list only the projects it can read in `ado.projects` |
+| `denied:ORG` with an access item | check `az login`, the account's tenant and the spelling of `ado.org`; for a network failure run again |
+| an `errors` line `<unit>: <what>: <code> <status>: ...` | that part failed; the run keeps the old rows and watermark, so run again |
+| `gap` open item "has no branch" | push a first branch or remove the repository |
+
+## Example
+
+After `plangraph ingest source ado`, one pipeline of a synthetic organization is a row like this (shortened):
+
+```json
+{"kind":"pipeline","id":"azure-devops:acme-org/Platform/pipeline/12","name":"api-ci","repo":"azure-devops/acme-org/platform/api","yaml_path":"/azure-pipelines.yml",
+ "runs":[{"window_days":30,"total":8,"succeeded":7,"failed":1},{"window_days":90,"total":21,"succeeded":18,"failed":3}],
+ "x":{"ado.success_rate_30d":0.875,"ado.success_rate_90d":0.857,"ado.queue_status":"enabled"}}
+```
 
 ## Incremental loads and gone
 

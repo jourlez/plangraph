@@ -25,9 +25,9 @@ before(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pg-data-'));
   writeFormat(dir, { format_version: FORMAT_VERSION, min_reader: FORMAT_VERSION, storage: 'entity' });
   const put = (kind: string, rows: R[]): void => { writeHistoryRows(dir, kind, rows as never, { seen: SEEN }); };
-  put('data_object', [obj('Orders', 'table'), obj('Lines', 'table'), obj('Orders', 'table', 'audit'), obj('usp_Place', 'procedure'), obj('usp_Outer', 'procedure'), obj('Lonely', 'table'), ...readers.map((n) => obj(n, 'view'))]);
+  put('data_object', [obj('Orders', 'table'), obj('Lines', 'table'), obj('Orders', 'table', 'audit'), obj('usp_Place', 'procedure'), obj('usp_Outer', 'procedure'), obj('Lonely', 'table'), obj('Busy', 'table'), ...readers.map((n) => obj(n, 'view'))]);
   put('edge', [...readers.map((n) => uses(id(n), id('Orders'), 'sql_read')), uses(id('usp_Place'), id('Orders'), 'sql_read', 'sql_write'), uses(id('usp_Outer'), id('usp_Place'), 'sql_exec'), uses(id('Lines'), id('Orders'), 'sql_foreign_key'),
-    uses('local/web', id('Orders'), 'ef_mapping'), uses('local/api', id('usp_Outer'), 'name_literal'), uses('local/lines-only', id('Lines'), 'sql_read')]);
+    uses('local/web', id('Orders'), 'ef_mapping'), uses('local/api', id('usp_Outer'), 'name_literal'), uses('local/lines-only', id('Lines'), 'sql_read'), ...Array.from({ length: 13 }, (_, i) => uses(`local/busy${String(i).padStart(2, '0')}`, id('Busy'), 'sql_read'))]);
   buildIndex({ dir });
 });
 after(() => { fs.rmSync(dir, { recursive: true, force: true }); });
@@ -53,10 +53,10 @@ test('impact of a table: exact totals, writers before readers, repositories dire
 
 test('impact prints within the 40 line bound with totals, and -v lists every user', async () => {
   const short = await run('impact', '[dbo].[Lines]');
-  assert.match(short.text, /used directly by 0 database objects and 1 repositories/);
+  assert.match(short.text, /used directly by 0 database objects and 1 repository$/m);
   const r = await run('impact', 'dbo.Orders');
   assert.ok(r.lines.length <= 42, `${r.lines.length} lines`);
-  assert.match(r.lines[0] as string, /used directly by 132 database objects and 1 repositories; 1 more repositories reach it through those objects/);
+  assert.match(r.lines[0] as string, /used directly by 132 database objects and 1 repository; 1 more repository reaches it through those objects$/);
   assert.match(r.text, /writes \(1\): dbo\.usp_Place/);
   assert.match(r.text, /reads \(130\):/);
   assert.match(r.text, /repository web: ef_mapping/);
@@ -65,6 +65,11 @@ test('impact prints within the 40 line bound with totals, and -v lists every use
   const all = await run('impact', 'dbo.Orders', '-v');
   for (const n of readers) assert.ok(all.text.includes(`dbo.${n}`), n);
   assert.ok(r.text.indexOf('writes (') < r.text.indexOf('reads ('));
+});
+
+test('impact counts of one are singular', async () => {
+  assert.match((await run('impact', 'dbo.usp_Place')).lines[0] as string, /used directly by 1 database object and 0 repositories; 1 more repository reaches it through those objects$/);
+  assert.match((await run('impact', 'dbo.Busy')).text, /^\.\.\. 1 more repository \(use -v\)$/m);
 });
 
 test('a bare name: one object answers; several are listed; --side keeps the plain walk', async () => {
