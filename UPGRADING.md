@@ -12,6 +12,7 @@ Run once after updating:
 
 1. With Azure DevOps repositories whose organization, project or repository name has capitals: `plangraph ingest source ado`. The lower-case rows are written and the rows with capitals are marked gone. Then `plangraph ingest source jira --full` if Jira issues link pull requests. A disabled repository is not read, so its pull requests keep their old ids.
 2. `plangraph ingest source docs` once. It reads every clone again, so a `docs` setting changed before the update is applied.
+3. With Azure DevOps projects or repositories that have spaces in their names and `ingest source azure`: run `plangraph ingest source azure`. It writes the `deployed_as` edges under the id git and ado use and marks the dashed ones gone.
 
 For `jira`, `confluence`, `ado`, `github` and `sharepoint`, a setting changed *before* this update is not noticed: run `plangraph ingest source SRC --full` once if you did.
 

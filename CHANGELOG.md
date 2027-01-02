@@ -10,6 +10,7 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 - Windows: the stat of a lock file that another process is deleting can answer `EPERM`, `EACCES` or `EBUSY`. It is retried like a held lock, and a permission problem that stays is reported as itself.
 - Azure DevOps repository ids are lower case, as the ids the git source reads off a clone: a repository with capitals in its names is one row, not two. An existing graph converges on the next `ingest source ado` (the pull requests of such a repository are read whole once); run `plangraph ingest source jira --full` too when Jira issues link pull requests. See UPGRADING.md.
+- `ingest source azure` kept dashes for the spaces of a repository id (`platform-apis`), so the deployments of a project with spaces in its name did not link to its repositories. It writes the id the git and ado sources use, and marks the dashed edges gone.
 - `ingest source ado`: only a refusal (401, 403, 404) of the project list is an `access` item. A network or server failure is reported as itself and the command exits 1.
 - A changed setting takes effect without `--full`: `docs` rereads an unchanged clone, and `jira`, `confluence`, `ado`, `github` and `sharepoint` read whole again when a setting that shapes their rows changed.
 - The index build, the status readers and the commands that write an observation cache take a cache of any size (they refused one over 64 MiB).

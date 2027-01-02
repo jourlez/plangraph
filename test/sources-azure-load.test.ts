@@ -10,6 +10,8 @@ import type { AzClient, AzExec } from '../lib/fetch/az.ts';
 import { proveTrusted, trust } from '../lib/fetch/trust.ts';
 import { validateRow } from '../lib/history/validate.ts';
 import { azureAccountId, azureResourceId, azureSource } from '../lib/sources/azure/index.ts';
+import { repoIdOf } from '../lib/sources/ado/map.ts';
+import { repoIdentity } from '../lib/sources/git/remote.ts';
 import type { AzureSourceDeps } from '../lib/sources/azure/index.ts';
 import type { HistoryRowDraft, SourceContext, SourceRun } from '../lib/sources/port.ts';
 import { ACME_ASOF } from './helpers/acme.ts';
@@ -338,4 +340,19 @@ test('through the real azRunner rules (trust binding, GET only, secret paths ref
     assert.equal(other.sink.rows('resource').length, 0);
     assert.equal(r.openItems.length, 1); assert.equal(r.errors.length, 1);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a project with spaces in its name: the edge names the repository as git and ado do, and the edge written with dashes is marked gone', async () => {
+  const sc = { properties: { repoUrl: 'https://dev.azure.com/Acme/Platform%20Apis/_git/Acme-API', branch: 'main' } };
+  const { sink, load } = setup({ fake: fakeArm({ override: { [`${SITES}/prod-acme-api/sourcecontrols/web`]: sc } }), deps: { resolveRepo: () => null } });
+  const app = RES(PROD, 'prod-acme-api'), old = `deployed_as|azure-devops/acme/platform-apis/acme-api|${app}`;
+  const seed = (id: string, to: string) => sink.put('edge', [{ v: 1, kind: 'edge', id, src: { system: 'azure' }, type: 'deployed_as', from: id.split('|')[1], to }], { seen: ACME_ASOF, source: 'azure', unit: PROD, complete: false });
+  const other = `deployed_as|azure-devops/acme/platform-apis/other|${app}`;
+  await seed(old, app);
+  await seed(other, app);
+  await load(PROD);
+  const from = repoIdentity('https://dev.azure.com/Acme/Platform%20Apis/_git/Acme-API', 'x').id;
+  assert.equal(from, repoIdOf('Acme', 'Platform Apis', 'Acme-API'), 'git and ado agree');
+  assert.ok(sink.rows('edge').some((r) => r.id === `deployed_as|${from}|${app}`), 'azure agrees with them');
+  assert.deepEqual(sink.gone('edge'), [old], 'only the dashed form of an edge written now goes');
 });

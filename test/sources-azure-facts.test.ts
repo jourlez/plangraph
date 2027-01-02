@@ -95,7 +95,7 @@ test('repositories: Azure DevOps and GitHub URLs are recognized, credentials in 
   const ado = repoFromUrl('https://acme-org:SECRETTOKEN@dev.azure.com/acme/Platform%20Apis/_git/Acme.Api');
   assert.deepEqual(ado, { host: 'azure-devops', org: 'acme', project: 'Platform Apis', repo: 'Acme.Api', url: 'https://dev.azure.com/acme/Platform%20Apis/_git/Acme.Api' });
   assert.equal(JSON.stringify(ado).includes('SECRETTOKEN'), false);
-  assert.equal(defaultRepoId(ado!), 'azure-devops/acme/platform-apis/acme.api');
+  assert.equal(defaultRepoId(ado!), 'azure-devops/acme/platform apis/acme.api');
   assert.deepEqual(repoFromUrl('https://acme.visualstudio.com/Proj/_git/repo1'), { host: 'azure-devops', org: 'acme', project: 'Proj', repo: 'repo1', url: 'https://acme.visualstudio.com/Proj/_git/repo1' });
   const gh = repoFromUrl('https://github.com/Acme/web.git');
   assert.equal(defaultRepoId(gh!), 'github/acme/web');

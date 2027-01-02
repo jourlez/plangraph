@@ -164,9 +164,9 @@ export function repoFromUrl(raw: string): RepoRef | null {
   if ((host === 'github.com' || host === 'www.github.com') && seg.length >= 2 && seg[0] && seg[1]) return { host: 'github', org: seg[0], repo: bare(seg[1]), url: `https://github.com/${encodeURIComponent(seg[0])}/${encodeURIComponent(bare(seg[1]))}` };
   return null;
 }
-/** The default repo id of a reference: `azure-devops/<org>/<project>/<repo>` and `github/<owner>/<repo>`, lower-case, spaces in a project as dashes. */
+/** The default repo id of a reference: `azure-devops/<org>/<project>/<repo>` and `github/<owner>/<repo>`, lower-case, spaces kept, as the git and ado sources write it. */
 export function defaultRepoId(r: RepoRef): string {
-  const p = (s: string): string => s.trim().toLowerCase().replace(/\s+/g, '-');
+  const p = (s: string): string => s.trim().toLowerCase();
   return r.host === 'azure-devops' ? `azure-devops/${p(r.org ?? '')}/${p(r.project ?? '')}/${p(r.repo)}` : `github/${p(r.org ?? '')}/${p(r.repo)}`;
 }
 
