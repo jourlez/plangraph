@@ -2,7 +2,37 @@
 
 Reads one Azure subscription at a time, read-only, and hands drafts of the history kinds `account`, `resource`, `deployment` and `edge` to a sink. It is built on `lib/fetch/az.ts` (`azRunner`: GET only, https only, secret paths refused, bound to one trusted `azure:SUBSCRIPTION`); it never starts a process, never holds a token and never touches storage. Trust, consent and the login model are in `docs/AZURE.md`; the access each call needs comes from `docs/superpowers/specs/2026-12-15-source-capability-probe.md`.
 
-## API
+## Settings
+
+```json
+{
+  "sources": {
+    "azure": {
+      "subscriptions": ["00000000-0000-0000-0000-000000000000"],
+      "env_rules": [{ "match": "group", "pattern": "^rg-live", "env": "prod" }, { "match": "tag", "tag": "tier", "pattern": "^gold$", "env": "prod" }],
+      "concurrency": 4
+    }
+  }
+}
+```
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `azure.subscriptions` | list of subscription ids (GUIDs) | required | the subscriptions to read. Each must also be trusted on this machine |
+| `azure.env_rules` | list of at most 200 rules `{match, pattern, env, tag}` | none | rules that decide the environment before tags and names. `match` is `subscription`, `group`, `name` or `tag` (`tag` names the tag and goes only with it), `pattern` a regular expression matched without case, `env` one of `prod`, `qa`, `dev`, `uat`, `staging`, `sandbox`, `nonprod` |
+| `azure.concurrency` | integer, 1 to 16 | 4 | apps read at once |
+
+## Permissions and consent
+
+```text
+az login
+plangraph setup connect azure --subscription 00000000-0000-0000-0000-000000000000
+plangraph ingest source azure
+```
+
+The signed-in Azure CLI account needs the Reader role on each subscription; it covers the resource list, the sites, the deployment history, the metrics and the activity log. A subscription that is not trusted is left out and named with its `setup connect` line; when none is trusted the step is refused (docs/AZURE.md).
+
+## Use from code
 
 ```ts
 import { azureSource } from './lib/sources/azure/index.ts';
@@ -48,7 +78,7 @@ Per subscription (the load unit):
 
 Extensions under `x` (namespace `azure.`): `created`, `env_detail`, `principal_id`, `sku_tier`, `provisioning_state`, `runtime_model_source`.
 
-Ids: the name is the id. When two resources of one subscription share a name (case-insensitive) the web site keeps the plain id and the others take `<name>@<lower-case type>` (a site and its Application Insights component). Children keep their ARM name (`app/slot`, `server/database`). Because the suffix depends on the set, an id can change when a same-name resource first appears.
+Ids: the name is the id. When two resources of one subscription share a name (case-insensitive) the web site keeps the plain id and the others take `<name>@<lower-case type>` (a site and its Application Insights component). Children keep their ARM name (`app/slot`, `server/database`). Two of the same name and type (in two resource groups) are `<name>@<type>@<group>`, and a still repeated id gets `~` and 8 hex characters of a hash of the full ARM id. Because the suffix depends on the set, an id can change when a same-name resource first appears.
 
 Tags: a tag named like a secret is dropped; a value that is an email address becomes `[email omitted]`.
 
@@ -93,7 +123,7 @@ One `deployment` row per record of `Microsoft.Web/sites/deployments`, for apps a
 - Who deployed is known only when the record names an author. The activity log does not say more for a zip, OneDeploy or pipeline deployment: it holds configuration writes and publish-profile reads and no event of such a deployment. It does hold every slot swap, which this list does not show: swaps are read from it ("Slot swaps" below).
 - Whether a deployment was made by a pipeline or by hand is not stored: `plangraph trace <app>` works it out from the `pipeline_run` rows of the Azure DevOps source (`docs/QUERY.md`, "Deployments of an app").
 - A history that cannot be read does not fail the load: a 403 gives an `access` open item of the app (`deployment history of <app> is not readable: AuthorizationFailed, needs Reader`), any other failure a `gap` open item (`deployment history of <app> could not be read (<code>)`); a list in which no record has a usable id and time a `gap` too (`deployment history of <app> could not be used: ...`); a 404 (the app vanished after it was listed) gives none. When the app itself could not be read its history is not asked, and the open item is the one of the app (`app <app> could not be read: ...`). `trace` of the app prints the open item in each case.
-- Cost: one more request per app and slot (`deployments: false` turns it off).
+- Cost: one more request per app and slot (a caller of `azureSource` can turn it off with `deployments: false`; there is no `config.json` key for it, nor for `swaps`).
 
 ## Slot swaps
 
@@ -115,6 +145,10 @@ How it is asked, and what it costs:
 - A log that cannot be read does not fail the load. A 403 is one `access` open item of the subscription (`slot swaps of subscription <name> are not readable: AuthorizationFailed on the activity log, needs Reader`) and no other app is asked: the permission (`Microsoft.Insights/eventtypes/values/read`, which Reader holds) is one of the subscription. Any other failure is a `gap` open item of that app (`slot swaps of <app> could not be read (<code>)`), and that app keeps its old watermark; an answer without a list of events is such a failure. What was open about the swaps of an app whose log was not read (a swap that could not be placed, days that were lost) stays open until its log is read again. The subject of every open item about swaps is the id of the app or of the account with `:swaps` after it, so it never replaces another item of the same class. A subscription whose resource list is refused has no apps to ask: its one `access` open item says that nothing of it was read. `trace` of an app prints these open items.
 - Not read: a swap of an app that has no slot left in the resource list, and a swap older than 90 days at the first load.
 
+## Function list
+
+When the function list of a function app answers 400 or times out (its host is down or misconfigured), the load goes on: the app row has no `functions` and an `unverified` open item says so.
+
 ## Edges
 
 | Edge | Evidence | Confidence |
@@ -133,6 +167,16 @@ A repository URL is recognized for Azure DevOps (`dev.azure.com`, `*.visualstudi
 - An app whose own read is refused is still a resource row (from the list) with `access: {readable: false, reason}` and an `access` open item; a 404 leaves it as listed.
 - `SourceRun`: `fetched` is the resource row count, `expected` the number of listed entries that could be used, `excluded` lists entries dropped (no id, name or type; a duplicate id). Every draft is checked with `validateRow(kind, row, {draft: true})`; a row that fails is dropped and reported in `errors`.
 - Open items are returned in `SourceRun.openItems` (`access`, `limit`, `unverified`, `gap`); the caller merges them with `lib/insight/openitems`.
+
+## Errors and what to do
+
+| What you see | What to do |
+|---|---|
+| refused, `no subscription of sources.azure is trusted on this machine` | run the `plangraph setup connect azure` line printed with it |
+| `access` open item, `AuthorizationFailed, needs Reader` | give the signed-in account Reader on the subscription, or take it out of `azure.subscriptions` |
+| `gap` open item and an error `resource list: ...` | the list could not be read to its end; nothing changed, run the load again |
+| `the Azure CLI` is missing or signed out | install it or run `az login` |
+| `dropped <kind> <id>: ...` in `errors` | that row failed validation and was left out; report it with the message |
 
 ## Tests
 

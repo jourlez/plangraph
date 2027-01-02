@@ -2,9 +2,31 @@
 
 `lib/sources/jira` reads Jira Cloud into the history tier (docs/HISTORY.md). It is a source adapter: it reads, maps what it reads to row drafts and hands them to a sink. It never writes to Jira, never stores a credential and never touches storage itself.
 
+## Settings and permissions
+
+```text
+plangraph setup connect jira --host acme.atlassian.net --jql "project = ACME" --alias acme
+plangraph ingest source jira
+```
+
+```json
+{ "sources": { "jira": { "projects": ["ACME", "WEB"], "jql": "cf[10045] = \"Acme\"", "overlap_minutes": 30 } } }
+```
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `jira.site_url` | `https://` origin | the address of the alias | the address used for browse links; required in scoped mode |
+| `jira.projects` | list of project keys | the projects the query names, else every project the account can read | only these projects are loaded |
+| `jira.jql` | JQL condition without `ORDER BY`, at most 1000 characters | the query of the connected alias | narrows every issue search |
+| `jira.remote_links` | boolean | `true` | read the remote links of each issue |
+| `jira.reconcile` | boolean | `false` | in a delta read, also find moved and deleted issues |
+| `jira.overlap_minutes` | 0 to 1440 | 10 | minutes subtracted from the watermark |
+
+The site must be trusted and connected on this machine, and the credentials are those of the alias (docs/JIRA.md). The account needs to browse each project; see below for workflows.
+
 ## What it reads
 
-Every read is a GET (or the one read-only POST, `search/jql`) on the allowlist in `lib/jira/client.ts`. Reads run one after the other. A 429 is waited out by the client: it sleeps at least the `Retry-After` time (through the injected sleep) and stops when the wait is longer than the client's limit.
+Every read is a GET (or one of the two read-only POSTs, `search/jql` and `search/approximate-count`) on the allowlist in `lib/jira/client.ts`. Reads run one after the other. A 429 is waited out by the client: it sleeps at least the `Retry-After` time (through the injected sleep), tries at most 4 times more and stops when the wait is longer than 120 seconds or the quota is used up.
 
 | Read | Path | Used for |
 |---|---|---|
@@ -46,8 +68,8 @@ Rows keep metadata only: id, file name, size, mime type, author, time, content a
 
 ## Modes
 
-- Full (default): every issue of the project. When the read is clean (no error, no page bound reached), the adapter compares the stored ids (`sink.existingIds('work_item', 'jira:<KEY>-')`) with what Jira returned. For each stored id that was not returned it asks Jira for the key: a 404 means deleted, an answer under another key means moved. Both are marked gone (`work_item` and `work_item_detail`) and listed in `SourceRun.excluded`; a move also writes the `supersedes` edge. A key Jira still has is left alone and reported as an open item.
-- Delta: pass `since` (an ISO time or a function of the unit id). Only issues with `updated >=` the watermark, minus `overlapMinutes` (default 10), are read; the time is written in the user's time zone with minute precision. Nothing is marked gone unless `reconcile: true`, which adds one key-only pass over the project first. `source.watermark(unitId)` returns the newest `updated` of the last clean load.
+- Full (default): every issue of the project. When the read is clean (no error, no page bound reached), the adapter compares the stored ids (`sink.existingIds('work_item', 'jira:<KEY>-')`) with what Jira returned. For each stored id that was not returned it asks Jira for the key: a 404 means deleted, an answer under another key means moved. Both are marked gone (`work_item` and `work_item_detail`) and listed in `SourceRun.excluded`; a move also writes the `supersedes` edge. A key Jira still has is left alone and reported as an open item; but with a `jql` condition it is marked gone, because it left the scope.
+- Delta: pass `since` (an ISO time or a function of the unit id). Only issues with `updated >=` the watermark, minus `overlapMinutes` (default 10), are read; the time is written in the user's time zone with minute precision (when the zone is unknown, UTC and one more day of overlap). Nothing is marked gone unless `reconcile: true`, which adds one key-only pass over the project first. `source.watermark(unitId)` returns the newest `updated` of the last clean load.
 - A load with any error never marks anything gone, so a partial read cannot remove rows.
 
 ## A saved result
@@ -89,6 +111,26 @@ What the file cannot say is listed, never left out silently: one `gap CODE` line
 ## Paging
 
 Search pages with `nextPageToken` only. If a token is refused, repeats, or a page that is not the last has no token, paging restarts from the last key read with a lower bound only (`key > "<last>"`, `ORDER BY key ASC`). Moved and deleted keys leave gaps, so the adapter never uses a key range and never relies on a total. `pageSize` is at most 100; `maxPages` bounds each pass.
+
+## Errors and what to do
+
+| What you see | What to do |
+|---|---|
+| refused, the site is not trusted | run the `plangraph setup connect jira` line printed with it |
+| skipped, `the connected query names no project` or `the site address is not known` | set `sources.jira.projects` or `sources.jira.site_url` |
+| `auth` (401), `forbidden` (403) or an anonymous identity | check the token and the auth mode (docs/JIRA.md); `plangraph setup doctor` |
+| `rate_limit_wait`, `rate_limited`, `quota` | wait until the time in the message and run again; nothing was marked gone |
+| `bad_request` on the search | the `jql` condition is not valid for that project |
+| `search paging stopped (...)` | the pass was not read to its end; run again. It is retried up to 50 times from the last key read |
+| `work_item jira:KEY: ...` | that one issue could not be mapped and was left out |
+
+## Example
+
+A work item row of a synthetic project (shortened):
+
+```json
+{"kind":"work_item","id":"jira:ACME-12","key":"ACME-12","summary":"Add export","status":"In Progress","status_category":"indeterminate","project":"ACME","updated":"2027-01-01T10:00:00.000Z"}
+```
 
 ## Limits and open items
 

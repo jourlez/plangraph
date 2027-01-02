@@ -2,6 +2,29 @@
 
 Reads the documents of SharePoint document libraries (and OneDrive libraries, through the address of the personal site) read-only, through Microsoft Graph, and writes `doc` rows (`docs/HISTORY.md`). The unit is a site; each document library (drive) of the site is read with driveItem delta, so a rerun reads only what changed. Facts below were checked against the Microsoft Graph documentation (driveItem delta, get content, Selected permissions overview, throttling guidance, get site by path).
 
+## Settings
+
+```json
+{
+  "sources": {
+    "sharepoint": {
+      "tenant": "00000000-0000-0000-0000-000000000000",
+      "sites": ["https://acme.sharepoint.com/sites/engineering"],
+      "caps": { "max_files": 5000, "max_text_bytes": 100000 }
+    }
+  }
+}
+```
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `sharepoint.tenant` | GUID | required | the directory the token is asked for |
+| `sharepoint.sites` | list of `https://<name>.sharepoint.com/...` site addresses (also `.us`, `.cn`, `.de`) | required | each site is one unit |
+| `caps.max_files` | 1 to 1000000 | 20000 | files read per document library |
+| `caps.max_text_bytes` | 1024 to 2000000 | 200000 | bytes of text kept per document |
+
+Ticket keys follow `git.projects` (else `jira.projects`) and `git.tracker` (docs/sources/CONFIG.md).
+
 ## Setup
 
 1. Trust the tenant: `plangraph setup connect sharepoint --tenant GUID` (approved by you). This is a target of its own, `sharepoint:GUID`, so trusting the Entra reader does not trust document reading.
@@ -48,7 +71,7 @@ One `doc` row per file; folders, packages and shared-in items (`remoteItem`) are
 - **Id**: `sharepoint/<tenant>/<site>/<library>:items/<driveItem id>`. `repo` is `sharepoint/<tenant>/<site>/<library>` (site and library are lower-case slugs of the site address and the library name; two libraries of one name get a short hash of the drive id) and `path` is `items/<driveItem id>`. The `doc` id rule `<repo>:<path>` is kept, but the path is the stable item id, not the item path: Graph says to track delta items by id because a renamed folder does not return its children, so an id built from the path would break on a rename. The readable path is in `x["sharepoint.path"]` (from the web address, below the library root), the file name in `x["sharepoint.name"]`, and the address in `src.url`. A rename or move changes that row; it never creates a second one or marks one gone.
 - Fields: `title` (file name without extension; the first Title paragraph of a `.docx`; the front-matter title or first `#` heading of Markdown), `size`, `last_modified`, `doc_kind` (from the path, as for repository documents), `headings` (Markdown headings; Word Heading 1-9 styles), `refs.work_items` (ticket keys named in the text, same rule and `sources.git.projects` / `tracker` as the docs source), `h_content` (sha256 of the full text), `text`.
 - `src` is `{system: "sharepoint", tenant, native_id: <item id>, url: <webUrl>}`.
-- **Text** only for `.md`, `.markdown`, `.txt`, `.csv` (up to 8 MiB read, `caps.max_text_bytes` kept, then `x["sharepoint.truncated"]`) and `.docx`. Every other type gets the row with title, size and modified time and no text. A file with a NUL byte under a text name gets no text. A password or key in the text is removed before it is stored and listed as an `unverified` open item (docs/HISTORY.md, Secrets).
+- **Text** only for `.md`, `.markdown`, `.txt`, `.csv` (up to 8 MiB read, `caps.max_text_bytes` kept, then `x["sharepoint.truncated"]`) and `.docx`. Every other type gets the row with title, size and modified time and no text. A file with a NUL byte under a text name gets no text. A password or key in the text is removed before it is stored, named by rule in `x["sharepoint.secret_hints"]` and listed as an `unverified` open item (docs/HISTORY.md, Secrets). At most 100 headings are kept.
 - `x["sharepoint.no_text"]` says why a text-type file has none: `too_large`, `refused`, `denied`, `not_text`, `stopped`.
 
 ### .docx
@@ -68,6 +91,26 @@ A `.docx` is a zip. `zip.ts` is a minimal reader that reads exactly one entry, `
 - `caps.max_files` (default 20000) files per library, and 100000 folders. Past it the library read stops, a `limit` open item says so, and no watermark is stored (the next run reads again). Memory is bounded by the cap.
 - 429 and 503 wait at least `Retry-After` (up to four retries with backoff; a `Retry-After` over 120 s stops the run); SharePoint throttles with either and Graph with 429. The tool makes one `/content` call per changed text file, so a first read of a large library is slow by design. A download that gives up on throttling keeps the rows (without text), reports an error and stores no watermark.
 - A site, library or file the identity cannot read is an `access` open item (`subject` the repo or row id, `needs` the grant above); a file that cannot be read keeps its row without text. Other failures go to `SourceRun.errors`. Nothing is marked gone for a library that was not read completely.
+
+## Errors and what to do
+
+| What you see | What to do |
+|---|---|
+| refused, `the tenant ... is not trusted for SharePoint` | run `plangraph setup connect sharepoint --tenant GUID` |
+| `access` open item on a site | check the address, and the grant of "Which identity reads" |
+| `access` open item on a library or a file | the identity cannot read it; grant it or leave it out |
+| `errors`: `... answered without a deltaLink` or a download error | run again; no watermark was stored, so the library is read again |
+| `errors` naming `rate_limited` or `rate_limit_wait` | wait and run again; later files of that library keep `x["sharepoint.no_text"]: "stopped"` |
+| `no_token` or a message naming `az login` | sign in (`az login`, with the tenant) |
+
+## Example
+
+A synthetic library gives rows like this (shortened):
+
+```json
+{"kind":"doc","id":"sharepoint/00000000-0000-0000-0000-000000000000/engineering/documents:items/01ABC","path":"items/01ABC","title":"Release plan",
+ "doc_kind":"other","size":18231,"refs":{"work_items":["jira:ACME-12"]},"x":{"sharepoint.name":"Release plan.docx","sharepoint.path":"Team/Release plan.docx"}}
+```
 
 ## What is not done
 

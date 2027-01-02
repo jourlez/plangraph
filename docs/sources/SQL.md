@@ -42,7 +42,7 @@ The repository `orders-api` runs a procedure that a view and a table of `shop-db
 
 ```text
 $ plangraph impact dbo.Orders
-dbo.Orders (table): used directly by 2 database objects and 1 repositories; 1 more repositories reach it through those objects
+dbo.Orders (table): used directly by 2 database objects and 1 repository; 1 more repository reaches it through those objects
 database github/acme/shop-db:Shop.sqlproj; users per way: sql_write 1, sql_read 2
 repository orders-api: sql_read (Data/OrderStore.cs)
 through objects: reports-job (dbo.usp_CloseOrder)

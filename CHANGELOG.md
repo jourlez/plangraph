@@ -4,9 +4,16 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [4.8.1] - 2027-01-01
+
 ### Added
 
 - Documentation: a docs index, a contributor guide for extending the tool (docs/EXTENDING.md), references for every `config.json` key and check code, pages for the `github` and `settings` sources, worked examples, and the 4.8.0 upgrade note. A test fails when a source, a setting key, a secret rule or a check code is undocumented.
+
+### Fixed
+
+- `impact` on a database object counts one as one: "1 database object", "1 repository", "1 more repository reaches it".
+- The pages of the git, Azure DevOps, Azure, Entra, Jira, SharePoint, catalog and symbols sources were checked against the code: settings, permissions, limits and errors are listed, and wrong statements are corrected (among them: the git and docs sources read nothing when the refs and options did not change; a changed `docs` setting needs `--full`; the history source uses the Jira query of the connected alias; a symbol id is at most 1,000 characters).
 
 ## [4.8.0] - 2027-01-01
 

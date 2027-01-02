@@ -80,6 +80,8 @@ An app whose history could not be read, or that could not be read at all, is lis
 
 ### impact
 
+The id of an API operation (`<spec key>#<METHOD> <path>`) is matched exactly, including case (`impact` does not fold it): copy it from `find`, which matches its text without case.
+
 `impact --file PATH` (instead of an id) reads the history index only: the tickets whose commits changed that exact path (from the `paths` of `commit_ref` rows; the commit's `work_items`, else its `references` edges), most commits first, 20 lines (100 with `-v`), each with the weakest confidence class of its commit links, plus the plan tasks whose `files` list the path. `ticket` prints a `files:` line (distinct paths, most touched) from the commits already linked to it. Paths exist only after `ingest source git` recorded file lists; otherwise the lines say so. Each ticket line also carries its plan task, owner, status and the requirements it satisfies when a plan ticket tracks it. `trace` and `impact` take a plan key (`sp:SLUG/N`, through its tracked_by xref) or a bare tracker key too, and print `resolved X -> jira:KEY`. Nothing is stored and the index is unchanged.
 
 Where a change to one id reaches (`downstream`) and what feeds it (`upstream`); `side` defaults to both. A hop is an edge of a flow type, or a field that names a repo:
