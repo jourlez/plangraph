@@ -62,8 +62,12 @@ const MUTATIONS: Array<[string, string, string, string[]]> = [
   // endless lock loops (the counter, the retry guard, the steal result, a held guard): killed by an attempt count, not by this runner's timeout
   ['lib/store.ts', '/* gone */ }\n    return false;', '/* gone */ }\n    return true;', ['test/lock-bound.test.ts']],
   ['lib/store.ts', 'for (let i = 0; ; i++) {', 'for (let i = 0; ; i--) {', ['test/lock-bound.test.ts']],
-  ['lib/store.ts', 'if (stealStale(lockPath, staleMs, onStealDecision)) continue;', 'if (!stealStale(lockPath, staleMs, onStealDecision)) continue;', ['test/lock-bound.test.ts']],
-  ['lib/store.ts', '      if (i >= retries) throw locked();\n      sleepMs(waitMs);', '      sleepMs(waitMs);', ['test/lock-bound.test.ts']],
+  ['lib/store.ts', 'if (stolen === true) continue;', 'if (stolen !== true) continue;', ['test/lock-bound.test.ts']],
+  ['lib/store.ts', '      if (i >= retries) throw refused ?? locked();\n      sleepMs(waitMs);', '      sleepMs(waitMs);', ['test/lock-bound.test.ts']],
+  // Windows "delete pending" on the steal guard: the refusal is retried like the lock's, and thrown as itself when the retries run out
+  ['lib/store.ts', 'if (createRefusedOnWindows((e as Coded).code, platform)) return e as Coded;', '', ['test/lock-windows-contention.test.ts']],
+  ['lib/store.ts', 'if (stolen !== false) refused = stolen;', '', ['test/lock-windows-contention.test.ts']],
+  ['lib/store.ts', "platform === 'win32' && (code === 'EPERM'", "(code === 'EPERM'", ['test/lock-windows-contention.test.ts']],
   // limitations wave: index content digest, swap races, 0-SP capacity
   ['src/db.ts', 'if (got !== want) throw new PlangraphError', 'if (got !== want && false) throw new PlangraphError', ['test/index-integrity.test.ts']],
   ['lib/jsonl.ts', 'if (pre && !sameFile(st, pre, { ctime: true })) throw', 'if (false) throw', ['test/toctou-race.test.ts']],
