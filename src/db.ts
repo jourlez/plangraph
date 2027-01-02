@@ -39,7 +39,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { SCHEMAS, withLock, lockHeld } from '../lib/store.ts';
 import type { Schema } from '../lib/store.ts';
-import { parseJsonl, readDataCapped, IngestError, DATA_REFUSALS } from '../lib/jsonl.ts';
+import { parseJsonl, readCacheRows, readDataCapped, cacheSha, IngestError, DATA_REFUSALS } from '../lib/jsonl.ts';
 import { validators } from '../lib/schema.ts';
 import { openStore, kindFile, kindOfFile, rowsText } from '../lib/planstore.ts';
 import type { PlanStore } from '../lib/planstore.ts';
@@ -246,12 +246,12 @@ const sha = (b: string | Buffer): string => crypto.createHash('sha256').update(b
 /** Table builders and the file hash, as one object so a test can spy on them: rows(t, textOf) is the one place a table's rows are built from text;
  * hash(abs) is the one place a source file is read for the change check. */
 export const builders = {
-  rows(t: Readonly<TableSpec>, textOf: (file: string) => string | null): readonly Record<string, unknown>[] {
-    return t.file === OBS_FILE ? obsRows(textOf) : GRAPH_SET.has(t.file) ? graphRows(t, textOf(t.file) ?? '') : parseJsonl(textOf(t.file) ?? '', t.file, { validate: validatorOf(t) });
+  rows(t: Readonly<TableSpec>, textOf: (file: string) => string | null, dir = ''): readonly Record<string, unknown>[] {
+    return t.file === OBS_FILE ? obsRows(dir) : GRAPH_SET.has(t.file) ? graphRows(t, textOf(t.file) ?? '') : parseJsonl(textOf(t.file) ?? '', t.file, { validate: validatorOf(t) });
   },
   /** sha256 of one source file (capped, never through a symlink). A file that cannot be read hashes to its refusal code: a change of state is a change. */
   hash(abs: string): string {
-    try { return sha(readDataCapped(abs, MAX_SOURCE_BYTES)); } catch (e) { return `unreadable:${(e as { code?: string }).code ?? 'ERR'}`; } // fs errno errors and readDataCapped's coded refusals
+    try { return path.basename(path.dirname(abs)) === 'cache' && abs.endsWith('.jsonl') ? cacheSha(abs) : sha(readDataCapped(abs, MAX_SOURCE_BYTES)); } catch (e) { return `unreadable:${(e as { code?: string }).code ?? 'ERR'}`; } // fs errno errors and readDataCapped's coded refusals
   },
 };
 
@@ -447,8 +447,10 @@ function graphRows(t: Readonly<TableSpec>, text: string): readonly Record<string
 }
 
 /** The rows of every cache file, in file order; each row is checked like any input (obsProblem), a duplicate sys+xid is refused by the table's key. */
-function obsRows(textOf: (file: string) => string | null): readonly Record<string, unknown>[] {
-  return CACHE_FILES.flatMap((f) => parseJsonl(textOf(f) ?? '', f, { validate: obsProblem }));
+function obsRows(dir: string): readonly Record<string, unknown>[] {
+  let c = null; try { c = fs.lstatSync(path.join(dir, 'cache')); } catch { /* no cache */ }
+  if (c?.isSymbolicLink()) throw new IngestError('cache: is a symlink, not a directory'); // the cache directory itself is never followed
+  return CACHE_FILES.flatMap((f) => readCacheRows(path.join(dir, f), f, { validate: obsProblem }));
 }
 
 /** The rows of every advisory table, from their sources, sorted for a stable build. A requirement, decision or team row is taken as stored (`plangraph check` reports a bad one). */
@@ -543,7 +545,7 @@ function buildIndexUnlocked(ctx: { dir: string }, opts: { file?: string; now?: n
   const histDrop = prior ? [...prior.rows.keys()].filter((rel) => historyKindOfRel(rel) !== null && !scan.has(rel)) : [];
   const histBytes = histLoad.reduce((n, rel) => n + (scan.get(rel)?.size ?? 0), 0);
   // parse everything before touching the database
-  const rows = [...TABLES.values()].filter((t) => dirty.has(t.name)).map((t) => ([t, builders.rows(t, textOf)] as const));
+  const rows = [...TABLES.values()].filter((t) => dirty.has(t.name)).map((t) => ([t, builders.rows(t, textOf, ctx.dir)] as const));
   const advisory = advChanged ? advisoryRows(ctx.dir, store, textOf) : new Map<string, readonly Record<string, unknown>[]>(); // parsed before the database is touched too
   // A usable old index is updated in place, in one transaction: the rows of a changed node, the tables of a changed file and the rows of a changed or gone history shard are replaced, every other
   // row stays where it is (a plan write never rewrites the history tables). A failure rolls back and keeps the old index. Only a first build, a full build and a rebuild after a refusal write a new file.

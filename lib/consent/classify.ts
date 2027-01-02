@@ -30,7 +30,7 @@ export type Origin = Classification & { cli?: true; /** a gated command the CLI 
 const MAX_DEPTH = 8;
 const MAX_INPUT = 16 * 1024; // characters of one command; longer is gated unread
 const MAX_STEPS = 1024 * 1024; // characters read plus path checks for one command, recursion included (deterministic)
-const MAX_MS = 800; // wall-clock deadline for one classification, far below the hook's 5 s timeout
+const MAX_MS = 800; // wall-clock deadline for one classification, far below the hook's 15 s timeout (hooks/hooks.json)
 const newBudget = (): Budget => new Budget(MAX_STEPS, MAX_MS);
 const GATED_WORDS = new Set(['setup', 'trust', 'connect', 'doctor', 'harden']);
 const PLANGRAPHISH = /plangraph|entry\.js/i;

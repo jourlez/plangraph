@@ -48,7 +48,7 @@ export interface AzureSourceDeps {
   envRules?: readonly EnvRule[];
   /** Turns a repository named by a bare tag value (`acme-api`) into the id of a known repo, or null when it is unknown or ambiguous. */
   resolveRepo?: (hint: string) => string | null;
-  /** Builds the repo id of a repository named by a URL. Default: `azure-devops/<org>/<project>/<repo>` and `github/<owner>/<repo>`, lower-case. */
+  /** Builds the repo id of a repository named by a URL. Default: `azure-devops/<org>/<project>/<repo>` and `github/<owner>/<repo>`, lower-case, spaces kept. */
   repoIdOf?: (ref: RepoRef) => string;
   /** How many apps are read at once (default 4). */
   concurrency?: number;
@@ -423,7 +423,10 @@ export function azureSource(deps: AzureSourceDeps): Source {
       const inEdges = (await sink.existingIds('edge', `in|azure:${sub}/`)).filter((i) => !edges.has(i));
       const goneSet = new Set(goneRes);
       const deployed = goneSet.size === 0 ? [] : (await sink.existingIds('edge', 'deployed_as|')).filter((i) => goneSet.has(i.slice(i.lastIndexOf('|') + 1)));
-      const goneEdges = [...new Set([...inEdges, ...deployed])];
+      // an edge written before with dashes for the spaces of a repository id goes once the edge it stood for is written under the id git and ado use
+      const dashed = new Set([...edges.values()].filter((e) => e.type === 'deployed_as').map((e) => `deployed_as|${String(e.from).replace(/\s+/g, '-')}|${String(e.to)}`).filter((i) => !edges.has(i)));
+      const renamed = dashed.size === 0 ? [] : (await sink.existingIds('edge', 'deployed_as|', { system: 'azure' })).filter((i) => dashed.has(i));
+      const goneEdges = [...new Set([...inEdges, ...deployed, ...renamed])];
       if (goneEdges.length > 0) await sink.markGone('edge', goneEdges, at);
       return run;
     },

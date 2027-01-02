@@ -102,7 +102,7 @@ Both files live in `cache/`, which the graph's `.gitignore` excludes, mode 0600:
 | `source-watermarks.json` | what each adapter read last: Jira `updated` per project (`jira:TENANT:UNIT`), the refs of a clone (`git:REPO`, `docs:REPO`), the Azure DevOps pull request mark (`ado:ORG:UNIT`) |
 | `source-identities.json` | the identity observations and the last grouping |
 
-They are derived: deleting them costs a full read (`plangraph ingest source all --full`; see "People" for the runs before it), never a wrong row. A run that finds a watermark reads only what is new; `--full` ignores them.
+A watermark of the docs, jira, confluence, ado, github and sharepoint sources is stored with a stamp of the settings that shape its rows (`settings-of:...`): after such a setting changes, the source reads whole again. They are derived: deleting them costs a full read (`plangraph ingest source all --full`; see "People" for the runs before it), never a wrong row. A run that finds a watermark reads only what is new; `--full` ignores them.
 
 A clone whose refs (names, tips, default branch) did not change since its mark is not read at all: its `git:REPO` mark ends in `#DIGEST.TIME`, and the clone is read again after 7 days so branch ages stay current. A history write that finds the store lock held by another process (a hook rebuilding the index) is retried.
 

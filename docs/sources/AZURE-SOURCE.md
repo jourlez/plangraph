@@ -158,7 +158,7 @@ When the function list of a function app answers 400 or times out (its host is d
 | repo `deployed_as` app, from the deployment source URL | `sourcecontrol` (URL without credentials) | deterministic |
 | repo `deployed_as` app, from a tag `repo`, `repository`, `git-repo` or `source-repo` | `tag` | declared |
 
-A repository URL is recognized for Azure DevOps (`dev.azure.com`, `*.visualstudio.com`) and GitHub; the default repo id is `azure-devops/<org>/<project>/<repo>` and `github/<owner>/<repo>`, lower-case, spaces in a project as dashes (`repoIdOf` overrides it). A bare tag value goes through `resolveRepo`; without a known id no edge is written and an `unverified` open item says which tag. Other hosts also give an `unverified` open item. Edges carry a one-entry `confidence_history` whose time is the load time, so a sink should keep an existing history when the confidence is unchanged.
+A repository URL is recognized for Azure DevOps (`dev.azure.com`, `*.visualstudio.com`) and GitHub; the default repo id is `azure-devops/<org>/<project>/<repo>` and `github/<owner>/<repo>`, lower-case, spaces kept, as the git and ado sources write it (`repoIdOf` overrides it). A load marks gone a `deployed_as` edge that was written with dashes for the spaces, once it writes the edge under this id. A bare tag value goes through `resolveRepo`; without a known id no edge is written and an `unverified` open item says which tag. Other hosts also give an `unverified` open item. Edges carry a one-entry `confidence_history` whose time is the load time, so a sink should keep an existing history when the confidence is unchanged.
 
 ## Reconciliation, errors, open items
 

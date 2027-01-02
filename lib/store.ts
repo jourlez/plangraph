@@ -139,7 +139,7 @@ const sleepMs = (ms: number): string => Atomics.wait(new Int32Array(new SharedAr
 // rename, to interleave a competing owner.
 /**
  * Windows: a file that was just deleted stays "delete pending" until the last handle closes, and creating it again then fails with EPERM (or EACCES, EBUSY), not EEXIST.
- * That is contention, not a verdict: both exclusive creates (the lock and the steal guard) retry it, and throw it unchanged when the retries run out.
+ * That is contention, not a verdict: both exclusive creates (the lock and the steal guard) and the stat of the lock retry it, and throw it unchanged when the retries run out.
  */
 const createRefusedOnWindows = (code: string | undefined, platform: string): boolean => platform === 'win32' && (code === 'EPERM' || code === 'EACCES' || code === 'EBUSY');
 const pidAlive = (pid: unknown): boolean => {
@@ -159,7 +159,7 @@ export function lockHeld(lockPath: string): boolean {
 }
 // Returns true when the stale lock was removed (retry the create now), false when the caller should wait and retry, and the error itself when Windows refused the guard
 // create: the caller waits and retries too, and throws that error, not "locked", once its retries are spent.
-function stealStale(lockPath: string, staleMs: number, open: typeof fs.openSync, platform: string, onStealDecision?: () => void): boolean | Coded {
+function stealStale(lockPath: string, staleMs: number, open: typeof fs.openSync, platform: string, lstat: typeof fs.lstatSync, onStealDecision?: () => void): boolean | Coded {
   const guard = `${lockPath}.steal`; let gfd: number;
   try { gfd = open(guard, 'wx'); fs.writeSync(gfd, JSON.stringify({ pid: process.pid })); }
   catch (e) {
@@ -169,7 +169,7 @@ function stealStale(lockPath: string, staleMs: number, open: typeof fs.openSync,
     return false;
   }
   try {
-    let st: fs.Stats; try { st = fs.lstatSync(lockPath); } catch (e) { if ((e as Coded).code === 'ENOENT') return true; throw e; } // whatever was thrown: its fields are read as before
+    let st: fs.Stats; try { st = lstat(lockPath) as fs.Stats; } catch (e) { const { code } = e as Coded; if (code === 'ENOENT') return true; if (createRefusedOnWindows(code, platform)) return e as Coded; throw e; } // whatever was thrown: its fields are read as before
     if (st.isSymbolicLink()) throw Object.assign(new Error(`lock path is a symlink: ${path.basename(lockPath)}`), { code: 'SYMLINK' });
     const owner = readLock(lockPath);
     if (!(Date.now() - st.mtimeMs > staleMs && !(owner && pidAlive(owner.pid)))) return false; // changed since the first look: not stale any more
@@ -197,8 +197,8 @@ export function lockPathIsLink(lockPath: string, readlink: (p: string) => string
   }
 }
 /** Take the lock; the returned object releases it on dispose (`using lock = acquireLock(p)`), only if the token is still ours. */
-export interface LockOptions { retries?: number; waitMs?: number; staleMs?: number; onStealDecision?: () => void; /** test seams: the create call and the platform */ open?: typeof fs.openSync; platform?: string }
-export function acquireLock(lockPath: string, { retries = 100, waitMs = 20, staleMs = 30000, onStealDecision, open = fs.openSync, platform = process.platform }: LockOptions = {}): Disposable {
+export interface LockOptions { retries?: number; waitMs?: number; staleMs?: number; onStealDecision?: () => void; /** test seams: the create call, the stat call and the platform */ open?: typeof fs.openSync; lstat?: typeof fs.lstatSync; platform?: string }
+export function acquireLock(lockPath: string, { retries = 100, waitMs = 20, staleMs = 30000, onStealDecision, open = fs.openSync, lstat = fs.lstatSync, platform = process.platform }: LockOptions = {}): Disposable {
   const token = crypto.randomBytes(12).toString('hex');
   for (let i = 0; ; i++) {
     // POSIX O_EXCL never follows a link at the path; Windows CREATE_NEW can, so a link there is refused by name before the create
@@ -208,14 +208,16 @@ export function acquireLock(lockPath: string, { retries = 100, waitMs = 20, stal
       const code = (e as Coded).code;
       if (createRefusedOnWindows(code, platform)) { if (i >= retries) throw e; sleepMs(waitMs); continue; }
       if (code !== 'EEXIST') throw e; // whatever was thrown: its fields are read as before
-      let st: fs.Stats | null; try { st = fs.lstatSync(lockPath); } catch (e2) { if ((e2 as Coded).code !== 'ENOENT') throw e2; st = null; } // whatever was thrown: its fields are read as before
+      let st: fs.Stats | null; try { st = lstat(lockPath) as fs.Stats; } catch (e2) {
+        if (createRefusedOnWindows((e2 as Coded).code, platform)) { if (i >= retries) throw e2; sleepMs(waitMs); continue; } // delete pending: the stat is refused as the create is
+        if ((e2 as Coded).code !== 'ENOENT') throw e2; st = null; } // whatever was thrown: its fields are read as before
       if (st?.isSymbolicLink()) throw Object.assign(new Error(`lock path is a symlink: ${path.basename(lockPath)}`), { code: 'SYMLINK' });
       const owner = st ? readLock(lockPath) : null;
       const locked = () => new Error(`could not take lock ${path.basename(lockPath)}: locked${owner && owner.pid ? ` by pid ${owner.pid}` : ''}`); // the file name only, never a path
       if (!st) { if (i >= retries) throw locked(); continue; } // vanished: try again, but never forever
       let refused: Coded | undefined;
       if (Date.now() - st.mtimeMs > staleMs && !(owner && pidAlive(owner.pid))) {
-        const stolen = stealStale(lockPath, staleMs, open, platform, onStealDecision);
+        const stolen = stealStale(lockPath, staleMs, open, platform, lstat, onStealDecision);
         if (stolen === true) continue;
         if (stolen !== false) refused = stolen;
       }

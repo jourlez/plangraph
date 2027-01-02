@@ -4,7 +4,7 @@
 // from the input. Re-importing the same input gives the same cache bytes (the `seen` day aside).
 import fs from 'node:fs';
 import path from 'node:path';
-import { readCapped, parseJsonl } from '../../lib/jsonl.ts';
+import { readCapped, readCacheRows } from '../../lib/jsonl.ts';
 import { oneLine, ident } from '../../lib/sanitize.ts';
 import { isoDay } from '../../lib/clock.ts';
 import { redactRows, RUN } from '../../lib/secrets/redact.ts';
@@ -53,8 +53,7 @@ async function importCmd(ctx: Ctx, args: Args<{ sys?: string; tenant?: string; l
   // what the cache holds now, keyed sys+xid (an unreadable or hand-damaged cache is a data error: delete the file and import again)
   const old = new Map<string, Record<string, unknown>>();
   try {
-    const text = fs.existsSync(file) ? readCapped(file, 64 * 1024 * 1024, { follow: false }) : '';
-    for (const r of parseJsonl(text, `cache/${v.sys}.jsonl`, { validate: obsProblem })) old.set(rowKey(r), r);
+    for (const r of readCacheRows(file, `cache/${v.sys}.jsonl`, { validate: obsProblem })) old.set(rowKey(r), r);
   } catch (e) { throw dataError(`cache/${v.sys}.jsonl: ${oneError(e)}`, 'delete the cache file and import again'); }
   if (v.sys === 'jira') {
     if (!tenant) { // no --tenant and no config tenant: the one alias already in the cache is the answer
@@ -168,7 +167,7 @@ async function dropCmd(ctx: Ctx, args: Args<{ sys?: string; 'dry-run'?: boolean 
   const cfgTenant = (ctx.config() as { jira?: { tenant?: unknown } }).jira?.tenant;
   if (cfgTenant === alias) throw new PlangraphError('REFUSED', `${ident(label, 80)} is the alias jira.tenant names, the one in force: dropping it would empty the cache this repository reads`, { hint: 'drop the old label instead, or change jira.tenant first' });
   const file = path.join(ctx.dir, 'cache', 'jira.jsonl'), rows: Array<Record<string, unknown>> = [];
-  try { const text = fs.existsSync(file) ? readCapped(file, 64 * 1024 * 1024, { follow: false }) : ''; for (const r of parseJsonl(text, 'cache/jira.jsonl', { validate: obsProblem })) rows.push(r); }
+  try { for (const r of readCacheRows(file, 'cache/jira.jsonl', { validate: obsProblem })) rows.push(r); }
   catch (e) { throw dataError(`cache/jira.jsonl: ${oneError(e)}`, 'delete the cache file and fetch again'); }
   const keep = rows.filter((r) => r.sys !== label), gone = rows.length - keep.length;
   const cursor = path.join(ctx.dir, 'cache', `${label.replace(/[:/]/g, '_')}.cursor`), hasCursor = fs.existsSync(cursor);

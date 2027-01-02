@@ -44,7 +44,8 @@ export async function settingNotes(ctx: Ctx, root: string | null, ids: readonly 
   if (!ids.some((i) => i.startsWith('setting:'))) return null;
   const { NOT_COVERED } = await import('../../lib/settings/names.ts'), lines: string[] = [];
   if (root?.startsWith('setting:')) {
-    const { edgesAt, SETTING_TYPES } = await import('../../lib/history/query-core.ts'), found = new Set(edgesAt(ctx.db(), 'to', root, SETTING_TYPES, 2000).filter((e) => e.gone === null).map((e) => e.type));
+    const { edgesAt, settingTwins, SETTING_TYPES } = await import('../../lib/history/query-core.ts'), also = settingTwins(ctx.db(), root).filter((i) => i !== root), found = new Set(edgesAt(ctx.db(), 'to', root, SETTING_TYPES, 2000).filter((e) => e.gone === null).map((e) => e.type));
+    if (also.length > 0) lines.push(`one setting to .NET and Windows, also spelled: ${also.map((i) => oneLine(i, 120)).join(', ')}`);
     for (const [type, what] of [['declares', 'declaration'], ['reads', 'read']] as const) if (!found.has(type)) lines.push(`no ${what} found in the files read (a candidate, not a fact)`);
   }
   return { lines: [...lines, NOT_COVERED], not_covered: NOT_COVERED };

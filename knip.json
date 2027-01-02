@@ -16,7 +16,6 @@
     "test/types-fixtures/*-bad.ts",
     "test/**/*.assure.ts"
   ],
-  "ignore": [".claude/**"],
   "ignoreFiles": [
     // a template for the Claude Code Workflow tool, run by that tool and never imported by the plugin
     "templates/audit.workflow.js"

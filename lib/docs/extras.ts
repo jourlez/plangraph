@@ -10,7 +10,7 @@ import { specSourced } from '../spec/source.ts';
 import { CACHE_FILES, obsProblem } from '../graph/obs.ts';
 import { globRe } from '../graph/repo.ts';
 import { parseActuals, parseHistory } from '../forecast.ts';
-import { parseJsonl, presentDataFile, readDataCapped } from '../jsonl.ts';
+import { parseJsonl, presentDataFile, readCacheRows, readDataCapped } from '../jsonl.ts';
 import { readModules } from '../modules/store.ts';
 import { readScope } from '../scope.ts';
 import { verdictLabels } from '../flow/verdict-store.ts';
@@ -46,9 +46,7 @@ const textOf = (f: string): string => { try { return presentDataFile(f) ? readDa
 function trackerLines(dir: string): string[] {
   const newest = new Map<string, string>();
   for (const f of CACHE_FILES) {
-    const text = textOf(path.join(dir, f));
-    if (text === '') continue;
-    try { for (const r of parseJsonl(text, f, { validate: obsProblem })) { const k = `${r.sys as string} ${r.xid as string}`, seen = r.seen as string, had = newest.get(k); if (had === undefined || seen >= had) newest.set(k, seen); } } catch { /* a damaged cache is check's business */ }
+    try { for (const r of readCacheRows(path.join(dir, f), f, { validate: obsProblem })) { const k = `${r.sys as string} ${r.xid as string}`, seen = r.seen as string, had = newest.get(k); if (had === undefined || seen >= had) newest.set(k, seen); } } catch { /* a damaged cache is check's business */ }
   }
   return [...newest].map(([k, seen]) => `${k} ${seen}`).sort();
 }

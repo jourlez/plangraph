@@ -720,7 +720,7 @@ Index columns: `pipeline`, `org`, `build`, `finished`, `commit`, `result`. Index
 
 The name of one setting that a repository declares or reads (`ingest source settings`). The row never holds a value.
 
-Id: `setting:<name>`, for example `setting:Smtp:Host`; `A__B`, as an environment variable writes it, is stored as `A:B`. Names that differ only in case are two rows. Shard: the first hex of sha256(id).
+Id: `setting:<name>`, for example `setting:Smtp:Host`; `A__B`, as an environment variable writes it, is stored as `A:B`. Names that differ only in case are two rows, each with its spelling; `find`, `trace` and `impact` answer them as one setting when a configuration file, Bicep file, C# or PowerShell code names one of them (.NET and Windows ignore case). Shard: the first hex of sha256(id).
 
 | Field | Type | Required | Notes |
 |---|---|---|---|

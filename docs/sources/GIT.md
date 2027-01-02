@@ -33,7 +33,7 @@ Both are configured by default: with no `sources.git` or `sources.docs` key in `
 | `docs.text_kinds` | list of `plan`, `spec`, `adr`, `readme`, `agent_instructions`, `runbook`, `register`, `other` | all | the kinds whose text is stored; the others keep title, headings and references |
 | `docs.last_modified` | boolean | `true` | read the last change of each document from the log |
 
-**A changed setting and the watermark.** A repository whose refs did not move is not read again. Changing `stats`, `projects` or `tracker` makes the git source rebuild the repository row, but commits already stored are not rewritten; changing any `docs` setting does nothing until the default branch moves (`docs.max_docs` is the exception: a run that hit it stores no watermark). Run `plangraph ingest source git --full` or `ingest source docs --full` to apply a change to what is already stored.
+**A changed setting and the watermark.** A repository whose refs did not move is not read again. Changing `stats`, `projects` or `tracker` makes the git source rebuild the repository row, but commits already stored are not rewritten; changing a `docs` setting that shapes the rows (`max_docs`, `max_text_bytes`, `text_kinds`, `last_modified`, or the git `projects` and `tracker`) makes the docs source read every clone again. Run `plangraph ingest source git --full` to apply a git change to commits already stored.
 
 ## Permissions
 

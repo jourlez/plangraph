@@ -7,7 +7,7 @@ import { CACHE_FILES, obsProblem } from './graph/obs.ts';
 import { sysOk } from './graph/files.ts';
 import { currentSprint } from './graph/sprint.ts';
 import { readHistory, scanHistory } from './history/shards.ts';
-import { parseJsonl, readDataCapped } from './jsonl.ts';
+import { readCacheRows } from './jsonl.ts';
 import { latestProof, readProofs } from './proof.ts';
 import type { PlanStore } from './planstore.ts';
 
@@ -19,7 +19,6 @@ export function pointsOf(v: unknown): number | null {
 }
 
 export interface Obs { sys: string; xid: string; fields: Rec; seen: string; links?: Rec[] }
-const CACHE_BYTES = 256 << 20;
 const MAX_ROWS = 250_000;
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 export const sysName = (s: string): string => (s.includes(':') ? s.slice(0, s.indexOf(':')) : s);
@@ -99,9 +98,7 @@ export function historyObservations(dir: string): Obs[] {
 export function newestObservations(dir: string, history: readonly Obs[] = historyObservations(dir)): Map<string, Obs> {
   const out = new Map<string, Obs>();
   for (const f of CACHE_FILES) {
-    let text: string;
-    try { text = readDataCapped(path.join(dir, f), CACHE_BYTES); } catch (e) { const c = (e as NodeJS.ErrnoException).code; if (c === 'ENOENT' || c === 'ENOTDIR') continue; throw e; } // a missing cache, or a path under a file, is no cache
-    for (const r of parseJsonl(text, f, { validate: obsProblem })) {
+    for (const r of readCacheRows(path.join(dir, f), f, { validate: obsProblem })) {
       const o: Obs = { sys: r.sys as string, xid: r.xid as string, fields: r.fields as Rec, seen: r.seen as string, links: Array.isArray(r.links) ? (r.links as Rec[]) : [] }, k = `${o.sys}\0${o.xid}`, p = out.get(k);
       if (!p || o.seen >= p.seen) out.set(k, o);
     }

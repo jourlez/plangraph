@@ -151,7 +151,7 @@ const MAX_EDGE_ID = 900;
 function remoteTarget(url: string): { to: string; kind: string } | null {
   const m = ADO_PR.exec(url);
   let to: string;
-  if (m) { try { to = `azure-devops/${decodeURIComponent(String(m[1]))}/${decodeURIComponent(String(m[2]))}/${decodeURIComponent(String(m[3]))}#${m[4]}`; } catch { return null; } return { to, kind: 'pr_link' }; }
+  if (m) { try { to = `azure-devops/${decodeURIComponent(String(m[1]))}/${decodeURIComponent(String(m[2]))}/${decodeURIComponent(String(m[3]))}#${m[4]}`.toLowerCase(); } catch { return null; } return { to, kind: 'pr_link' }; }
   return /^https?:\/\//.test(url) && url.length <= MAX_EDGE_ID ? { to: `url:${url}`, kind: 'declared' } : null;
 }
 /** The edge that says a moved issue replaced an old key. */

@@ -120,7 +120,7 @@ test('parents, subtasks, links and fix versions become edges, and a parent at le
 });
 
 test('remote links point at pull requests or addresses, and addresses that cannot be edge ids are skipped', () => {
-  const pr = 'https://dev.azure.com/org%20x/proj/_git/repo/pullrequest/42?_a=files';
+  const pr = 'https://dev.azure.com/Org%20X/Proj/_git/Repo/pullrequest/42?_a=files';
   const links = [
     { id: 1, object: { url: pr, title: 'PR' }, relationship: 'mentioned in', application: { name: 'App' } }, { id: 2, object: { url: 'https://dev.azure.com/%E0%A4%A/p/_git/r/pullrequest/1' } },
     { id: 3, object: { url: 'https://docs.example.test/page' } }, { id: 4, object: { url: 'ftp://files.example.test/x' } }, { id: 5, object: { url: `https://x.example.test/${'a'.repeat(900)}` } }, { id: 6, object: {} }, { id: 1, object: { url: pr } },

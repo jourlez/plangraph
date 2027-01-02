@@ -10,7 +10,7 @@
 // committed fallback when the alias sets none), fetch.max_items, fetch.max_bytes.
 import fs from 'node:fs';
 import path from 'node:path';
-import { readCapped, parseJsonl } from '../../lib/jsonl.ts';
+import { dataLines, readCacheRows } from '../../lib/jsonl.ts';
 import { oneLine } from '../../lib/sanitize.ts';
 import { isoDay } from '../../lib/clock.ts';
 import { redactRows, RUN } from '../../lib/secrets/redact.ts';
@@ -48,7 +48,8 @@ const rowKey = (r: Record<string, unknown>): string => `${String(r.sys)}\0${Stri
 /** Merge observations into cache/<file>.jsonl (upsert on sys and xid), the same cache `import` writes: git-ignored, 0600, canonical order. */
 /** The observations a cache file holds (its non-empty lines), or null when it is absent or unreadable. */
 function cacheRows(ctx: Ctx, file: string): number | null {
-  try { return readCapped(path.join(ctx.dir, 'cache', `${file}.jsonl`), 64 * 1024 * 1024, { follow: false }).split('\n').filter((l) => l.trim() !== '').length; } catch { return null; }
+  const f = path.join(ctx.dir, 'cache', `${file}.jsonl`);
+  try { fs.lstatSync(f); let n = 0; for (const l of dataLines(f)) if (l.trim() !== '') n++; return n; } catch { return null; }
 }
 
 /** `replaces`: a sys label whose rows this merge makes complete (a whole read of its query, never a capped or incremental one): its cached rows that `fresh` does not hold are dropped, and the count returned. */
@@ -57,8 +58,7 @@ async function mergeCache(ctx: Ctx, file: string, fresh: readonly Observation[],
   const cache = path.join(ctx.dir, 'cache'), f = path.join(cache, `${file}.jsonl`);
   const old = new Map<string, Obj>();
   try {
-    const text = fs.existsSync(f) ? readCapped(f, 64 * 1024 * 1024, { follow: false }) : '';
-    for (const r of parseJsonl(text, `cache/${file}.jsonl`, { validate: obsProblem })) old.set(rowKey(r), r);
+    for (const r of readCacheRows(f, `cache/${file}.jsonl`, { validate: obsProblem })) old.set(rowKey(r), r);
   } catch (e) { throw dataError(`cache/${file}.jsonl: ${note((e as Error)?.message)}`, 'delete the cache file and fetch again'); }
   const merged = new Map(old);
   let left = 0;
