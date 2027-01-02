@@ -4,6 +4,10 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+### Added
+
+- Documentation: a docs index, a contributor guide for extending the tool (docs/EXTENDING.md), references for every `config.json` key and check code, pages for the `github` and `settings` sources, worked examples, and the 4.8.0 upgrade note. A test fails when a source, a setting key, a secret rule or a check code is undocumented.
+
 ## [4.8.0] - 2027-01-01
 
 ### Added

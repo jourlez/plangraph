@@ -28,6 +28,8 @@ Contribute through issues and pull requests on the project's GitHub repository (
      - `npm run test:related`: while you work, runs only the tests that touch the files you changed
 4. Keep the version in the five places `test/packaging.test.ts` checks: `package.json`, `package-lock.json` (two entries), `.claude-plugin/plugin.json` and `SERVER_VERSION` in `src/mcp.ts`. The README `Status:` line names it, and `UPDATE_GOLDEN=1 node --test test/mutation-kills-src-core.test.ts` refreshes the one golden that embeds it. Add a line to `CHANGELOG.md` for user-visible changes.
 
+Adding a source, a history kind, an answer, a secret rule or a check code: [docs/EXTENDING.md](docs/EXTENDING.md) names the files and tests.
+
 ## Rules the code follows
 - No network or model calls outside the read-only Jira client (`lib/jira/`), the GET-only `gh` runner (`src/fetch-runners.ts`) and the GET-only Azure client (`lib/fetch/az.ts`: three fixed hosts, a token from the user's own `az`, bound to one trusted target); no telemetry, ever; never write, log or accept a credential. A new network path needs a test that pins its allowlist (`test/az-client.test.ts` is the pattern).
 - Data format: this tool reads and writes format 4 and migrates a format 3 graph in place (lib/migrate/steps.ts). A change to what is stored on disk raises `FORMAT_VERSION` and `min_reader` (docs/FORMAT.md section 6) and adds its migration step in the same release, with a test that a graph of the previous format keeps every file; only a graph below the oldest migratable format is refused with `TOO_OLD` and rebuilt with `plangraph setup takeover`.

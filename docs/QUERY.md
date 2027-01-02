@@ -178,6 +178,31 @@ The counts of the first line are exact. The second line names the people with th
 
 **Settings.** `ingest source settings` (`sources.settings`) stores setting names, never values, with `declares` and `reads` edges from the repository. `find`, `trace` and `impact` take a name (`trace Smtp:Host`). The trace of a repository leaves these edges out unless asked (`trace <repo> --type declares`). Declared by: `appsettings*.json`, `local.settings.json`, `launchSettings.json`, `.env.example` (`.sample`, `.template`), compose `environment:` blocks, Dockerfile `ENV`, Bicep `appSettings`, container `env` and `appsettings` configs. Read by: C#, JavaScript, TypeScript, Python, Go, Java, Rust and PowerShell calls that name the setting in a literal. Every answer about a setting says what is not covered: live app and slot settings, Key Vault, App Configuration, settings kept in a database, pipeline variables and `.env` files. "Declared and never read" or "read and never declared" is a candidate, not a fact: a section bound to a class, a name built at run time and another language are not seen.
 
+### Examples
+
+A synthetic workspace: `shop-db` (a database project), `orders-api` (an ASP.NET service), `web-portal` and `reports-job`, ingested with `git`, `docs`, `settings`, `openapi`, `sql` and `github`.
+
+A repository, with its watch-outs first:
+
+```text
+$ plangraph impact github/acme/orders-api
+github/acme/orders-api: 6 nodes
+watch-outs (3 of 3):
+<untrusted src="watch-outs" n="2447ce9e" len="273">
+- orders-api CLAUDE.md [Known landmines]: Gotcha: closing an order twice sends two mails.
+- orders-api CLAUDE.md [Known landmines]: Never rename a procedure parameter: callers bind by name.
+- web-portal README.md [Warnings]: `orders-api` caches the order list for a minute.
+</untrusted>
+down 1 resource github:acme/orders-api/production orders-api/Production [deterministic]
+down 1 pipeline github:acme/orders-api/workflow/55 Deploy [declared]
+up   1 commit_ref github/acme/orders-api@187cc26e6c1c179fb515ebb1f649a136a3ee7b1d ACME-1 first version [declared]
+up   1 data_object github/acme/shop-db:Shop.sqlproj#dbo.orders dbo.Orders [inferred]
+up   1 data_object github/acme/shop-db:Shop.sqlproj#dbo.usp_closeorder dbo.usp_CloseOrder [inferred]
+up   2 ? jira:ACME-1 [declared]
+```
+
+More worked answers: a database object ([sources/SQL.md](sources/SQL.md#example)), who calls an endpoint ([sources/OPENAPI.md](sources/OPENAPI.md#example)), a setting name ([sources/SETTINGS.md](sources/SETTINGS.md#example)), deployments ([sources/GITHUB.md](sources/GITHUB.md#example)) and removed secrets ([HISTORY.md](HISTORY.md#secrets)).
+
 ## 4. Cost
 
 Measured on the generated acceptance dataset (8,000 tickets with 10 KB detail rows, 130,000 commits, 10,000 edges, 171 repos, 250 resources: about 156,000 rows, a 283 MB index), worst of four calls including the first, on a laptop with a local SSD:

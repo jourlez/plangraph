@@ -4,6 +4,24 @@ This plangraph reads and writes data format 6 only (3.1.5 to 3.10 wrote 5, 3.0 t
 
 A graph written by a newer format than the tool supports is refused with `TOO_NEW` and one line, `this plangraph (X) is older than the graph (written by Y): update the plugin`. 3.1.5 raised the format to 5 because 3.1.0 had changed the history shard layout without raising it: plangraph 3.0 to 3.1.4 refuse a graph that 3.1.5 has migrated, instead of printing `WRONG_SHARD` for it. A graph that no 3.1.5 command has touched still reads wrongly in 3.0 (that binary cannot be changed); run any command with 3.1.5 first.
 
+## 4.8.0
+
+The data format stays 6; nothing is migrated.
+
+Run once after updating:
+
+1. `plangraph maintain build`. The history index gained a table for settings; a command that reads an old index says so (`ingest` rebuilds it too).
+2. If `plangraph check` fails with `SECRET_IN_HISTORY` (a graph loaded before 4.8.0 can hold passwords): `plangraph maintain scrub` to see them, `plangraph maintain scrub --write` to remove them, then rotate the real ones. Copies made earlier keep the value ([docs/HISTORY.md](docs/HISTORY.md#secrets)).
+3. To regroup people with the new merge rules: `plangraph ingest source all`, then `plangraph ingest source all --full` ([docs/INSIGHT.md](docs/INSIGHT.md)).
+
+Behaviour that changed:
+
+- A password or key is replaced by `[secret removed: <rule>]` before it is stored, and before a document's text is hashed or cut. Before, documents with one were reported and stored unchanged.
+- `ingest source openapi` with `scan_clients` also reads `.html` and `.htm` and files up to 2 MiB, ignores letter case, needs two fixed segments in a path, and skips tests, `docs/` and hidden folders. Links that only a skipped file or a one-segment path gave are marked gone on the next run.
+- `ingest source github` reads deployments by default: the token needs Deployments and Actions as read. `sources.github.deployments: false` turns it off. Pull requests beyond the first 100 are now read.
+- `check` warns `PERSON_SHARE` when one person holds more than `identity.max_share` of the commits or names.
+- The MCP server has an `impact` tool ([docs/MCP.md](docs/MCP.md)).
+
 ## Migrating source data
 
 Derived data (the index, `cache/`) is never migrated: `plangraph maintain build` rebuilds it, and an index with another stamp is refused with that command as the fix. Source data (nodes, events, runs, schedules, history, config) is migrated by `plangraph maintain migrate`, one step per format number. The registry (`lib/migrate/steps.ts`) holds three steps (3 to 4 and 4 to 5 rewrite no file; 5 to 6, `status-contract`, removes data): on a format 6 graph the command prints "nothing to migrate" and writes nothing. The 5 to 6 step removes the stored status copy (`jira_status` in `runs/fingerprints/`) and the `owner` and `sprint` of ticket nodes; the status is then derived when the index is built, from the tracker, the owner's reopenings and a done marker (`impl_status: done`, added to a task whose stored Done the tracker does not confirm). It refuses, before writing anything, a graph where the same ticket set or any task's status would not survive. Because it removes data, no command runs it unattended: run `plangraph maintain migrate --dry-run`, then the real command with a restore point. The files it would rewrite and the data it removes are listed by the dry run. To move a graph to format 6 (release 4.0.0), in this order. An older plangraph refuses the migrated graph with the one line `this plangraph (X) reads data format 5 and the graph is format 6 (needs reader >= 6): update the plugin`, so every checkout and every teammate must update the plugin first or at the same time:
